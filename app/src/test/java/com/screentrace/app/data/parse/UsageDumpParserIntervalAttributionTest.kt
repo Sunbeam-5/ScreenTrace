@@ -2,22 +2,19 @@ package com.screentrace.app.data.parse
 
 import com.screentrace.app.data.IngestSanity
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
 import java.time.ZoneId
 
 /**
- * CR-30-A5-R11「屏幕长亮后读不到时间」的**缺陷现状特征化测试**。
- *
- * ⚠️ 这里的断言**描述的是缺陷现状，不是期望行为**——GPT 评审定方案后，这两条必须改写为
- * 期望行为（届时它们应当变红，然后按新口径重写）。诊断全文见
- * `docs/CR-30-A5-R11-长亮屏读不到时间-诊断报告.md`。
- *
- * 两条分别锁住两条故障线：
- * · 线 1（漏算）：dump 里没有 SCREEN 事件时，解析器产不出任何亮屏会话 →
- *   该日亮屏记 0（真相是屏幕一直亮着）。这是「滚动缓冲把开机事件挤掉」的可见后果。
- * · 线 2（错日归属）：checkin 的 24 小时区间被**整体**记到区间结束日。
+ * CR-30-R11 期望行为回归测试（由原缺陷特征化测试按定稿口径重写）：
+ * - 线 2（方案甲）：跨自然日 checkin 24 小时区间（如 10:31 -> 次日 10:31）进入 `usageWindows`，
+ *   不再整段归属结束日，单日 `appUsage` 为空；
+ * - E3 / W1 隔离：仅有未闭合 SCREEN_INTERACTIVE 锚点或仅有 `screen-interactive` 聚合读数时，
+ *   只记入 `screenEvidence`（ANCHOR / WINDOW），不伪造 `screenSessions`；
+ * - 门禁保留 `>` 1440：单日恰好 1440 分钟是长亮屏真值，允许通过 `IngestSanity`。
  */
 class UsageDumpParserIntervalAttributionTest {
 
@@ -28,14 +25,14 @@ class UsageDumpParserIntervalAttributionTest {
     private fun ms(date: LocalDate, h: Int, m: Int, s: Int = 0): Long =
         date.atTime(h, m, s).atZone(zone).toInstant().toEpochMilli()
 
-    /** 线 2：24 小时 checkin 区间 → 整段记到区间结束日。 */
     @Test
-    fun defect_characterization_checkin24hIntervalBooksWholeWindowToEndDay() {
+    fun `线2 跨日24小时 checkin 区间进入 usageWindows 且不污染单日 appUsage`() {
         val begin = ms(d22, 10, 31)
         val end = ms(d23, 10, 31)
         val checkin = buildString {
             appendLine("user=0")
-            appendLine("  beginTime=" + begin + " endTime=" + end + " ")
+            appendLine("  beginTime=$begin endTime=$end ")
+            appendLine("    screen-interactive: 1x for 86400000")
             appendLine(
                 "      package=com.screentrace.app totalTimeUsed=86400000 lastTimeUsed=" +
                     end + " appLaunchCount=2"
@@ -44,29 +41,34 @@ class UsageDumpParserIntervalAttributionTest {
 
         val result = UsageDumpParser.parse(checkin, "", zone, null)
 
-        // 现状：24 小时整段落在这天（区间结束日），前一天一行都没有。
-        assertEquals(1, result.appUsage.size)
-        val row = result.appUsage.first()
-        assertEquals("com.screentrace.app", row.pkg)
-        assertEquals(d23, row.date)
-        assertEquals(86_400_000L, row.totalMs)   // 1440 分钟 = 整整一天
-        assertTrue(
-            "现状是错日归属（整段 24h 记到结束日），方案裁决后此断言应改写",
-            result.appUsage.none { it.date == d22 }
-        )
+        // 跨日窗口不再整段记入结束日单日 appUsage
+        assertTrue("跨日 checkin 区间不得落入单日 appUsage", result.appUsage.isEmpty())
+        assertEquals(1, result.usageWindows.size)
+        val w = result.usageWindows.single()
+        assertEquals("com.screentrace.app", w.pkg)
+        assertEquals(begin, w.startMs)
+        assertEquals(end, w.endMs)
+        assertEquals(86_400_000L, w.totalMs)
+        assertEquals(2, w.launches)
 
-        // 现状：当天没有任何屏幕指标（screenMin 缺失）。
-        assertTrue(result.days.isEmpty())
+        // W1 计数器读数进入 screenEvidence，永不进入 screenSessions
+        assertTrue("W1 不得写入精确 screenSessions", result.screenSessions.isEmpty())
+        val w1 = result.screenEvidence.single()
+        assertEquals("WINDOW", w1.evidenceType)
+        assertEquals("WINDOW", w1.quality)
+        assertEquals(86_400_000L, w1.measuredMs)
+    }
 
-        // 现状：入库自洽性校验不丢弃这行（两条门禁都恰好放行「正好 1440」）。
-        val verdict = IngestSanity.check(result.days, result.appUsage, result.hourMinutes)
-        assertTrue("现状是门禁未拦（> 24h 判据用严格大于）", verdict.droppedDates.isEmpty())
+    @Test
+    fun `单日恰好 1440 分钟属于长亮屏真值 IngestSanity 不得误杀`() {
+        val row = AppUsageRow(d23, "com.screentrace.app", totalMs = 86_400_000L, launches = 1)
+        val verdict = IngestSanity.check(emptyMap(), listOf(row), emptyMap())
+        assertTrue("恰好 1440 分钟应放行", verdict.droppedDates.isEmpty())
         assertEquals(1, verdict.appUsage.size)
     }
 
-    /** 线 1：dump 里没有 SCREEN 事件 → 产不出亮屏会话（该日亮屏记 0）。 */
     @Test
-    fun defect_characterization_dumpWithoutScreenEventsYieldsNoScreenSession() {
+    fun `线1 仅有未闭合 SCREEN_INTERACTIVE 锚点时记录 E3 ANCHOR_ONLY 且不伪造会话时长`() {
         val human = buildString {
             appendLine("user=0")
             appendLine("  In-memory daily stats")
@@ -76,13 +78,17 @@ class UsageDumpParserIntervalAttributionTest {
                 "      package=com.screentrace.app totalTimeUsed=\"1:15:19\" " +
                     "lastTimeUsed=\"2026-11-23 10:39:01\" appLaunchCount=2"
             )
+            appendLine("  Last 24 hour events (timeRange=\"2026/11/22 10:40 \u2013 2026/11/23 10:40\" )")
+            appendLine("    time=\"2026-11-23 09:23:00\" type=SCREEN_INTERACTIVE package=android flags=0x0")
         }
 
         val result = UsageDumpParser.parse("", human, zone, null)
 
-        // 现状：屏幕事件已滚出缓冲 → 亮屏会话为空 → 该日没有任何屏幕指标。
-        assertTrue("现状是没有亮屏会话（屏幕一直亮着但事件已过期）", result.screenSessions.isEmpty())
-        assertTrue(result.days.isEmpty())
-        assertTrue(result.hourMinutes.isEmpty())
+        assertTrue("E3 纯锚点不得伪造 screenSessions", result.screenSessions.isEmpty())
+        assertEquals(1, result.screenEvidence.size)
+        val e3 = result.screenEvidence.single()
+        assertEquals("ANCHOR", e3.evidenceType)
+        assertEquals("ANCHOR_ONLY", e3.quality)
+        assertNull("E3 纯锚点不得产出 endMs", e3.endMs)
     }
 }
