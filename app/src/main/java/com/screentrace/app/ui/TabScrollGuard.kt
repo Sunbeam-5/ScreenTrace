@@ -155,3 +155,119 @@ class TabScrollGuard {
             programmatic && index != target
     }
 }
+
+// ============================================================================
+// CR-30-R10-OBS2：取消原因两段式判定 + 稳定对齐策略 + 代际来源
+// （不改动上方 TabScrollGuard 的 token 与不可变快照实现）
+// ============================================================================
+
+/** 观测到的事实：这次取消看起来是什么原因。只用于日志与取证，不得作为行为判据。 */
+internal enum class ObservedCause {
+    NONE,
+    GESTURE,
+    SUPERSEDED,
+    SCOPE,
+    UNKNOWN
+}
+
+/** 实际采取的动作：唯一的行为判据。 */
+internal enum class EffectiveAction {
+    NO_ACTION,
+    GESTURE_COMPENSATE,
+    CONSERVATIVE_COMPENSATE,
+    NO_ALIGN_SUPERSEDED,
+    NO_ALIGN_SCOPE
+}
+
+/** 滚动协程收尾状态。 */
+internal enum class ScrollOutcome { SETTLED, CANCELLED }
+
+/** 代际推进来源（OBS-2 §6.3.6.3）。 */
+internal enum class GenSource { NONE, PROGRAMMATIC, GESTURE }
+
+/** 代际快照：单调递增编号 + 推进来源。 */
+internal data class ScrollGeneration(
+    val value: Long,
+    val source: GenSource
+)
+
+/** 线程安全的代际计数器：只在「新程序化滚动」与「用户手势接管」两处推进。 */
+internal class ScrollGenerationCounter {
+    private val lock = Any()
+    @Volatile
+    private var state = ScrollGeneration(value = 0L, source = GenSource.NONE)
+
+    val current: ScrollGeneration get() = state
+
+    fun advance(source: GenSource): ScrollGeneration = synchronized(lock) {
+        val next = ScrollGeneration(value = state.value + 1L, source = source)
+        state = next
+        next
+    }
+}
+
+/**
+ * OBS-2 两段式取消判定：
+ * 1. [observe] 返回观测事实（仅日志）；
+ * 2. [actionFor] 返回实际动作（唯一行为判据，UNKNOWN 必须走保守补偿）。
+ */
+internal object CancelCauseResolver {
+    fun observe(scopeActive: Boolean, tokenOwned: Boolean, userDragging: Boolean): ObservedCause =
+        when {
+            !scopeActive -> ObservedCause.SCOPE
+            !tokenOwned -> ObservedCause.SUPERSEDED
+            userDragging -> ObservedCause.GESTURE
+            else -> ObservedCause.UNKNOWN
+        }
+
+    fun actionFor(observed: ObservedCause): EffectiveAction =
+        when (observed) {
+            ObservedCause.NONE -> EffectiveAction.NO_ACTION
+            ObservedCause.GESTURE -> EffectiveAction.GESTURE_COMPENSATE
+            ObservedCause.SUPERSEDED -> EffectiveAction.NO_ALIGN_SUPERSEDED
+            ObservedCause.SCOPE -> EffectiveAction.NO_ALIGN_SCOPE
+            ObservedCause.UNKNOWN -> EffectiveAction.CONSERVATIVE_COMPENSATE
+        }
+}
+
+/**
+ * OBS-2 路由对齐纯函数策略（两条写入路径分离判定）。
+ */
+internal object ScrollAlignPolicy {
+
+    /** 路径一：程序化滚动正常收尾（finally）时是否允许对齐。 */
+    fun shouldAlignAtFinally(
+        tokenOwned: Boolean,
+        outcome: ScrollOutcome,
+        isScrollInProgress: Boolean,
+        currentPage: Int,
+        settledPage: Int,
+        routePage: Int
+    ): Boolean =
+        tokenOwned &&
+            outcome == ScrollOutcome.SETTLED &&
+            !isScrollInProgress &&
+            currentPage == settledPage &&
+            routePage != currentPage
+
+    /** 路径二：取消路径专属的稳定后对齐器是否允许写入。 */
+    fun shouldAlignAtSettle(
+        genValid: Boolean,
+        isScrollInProgress: Boolean,
+        currentPage: Int,
+        settledPage: Int,
+        routePage: Int
+    ): Boolean =
+        genValid &&
+            !isScrollInProgress &&
+            currentPage == settledPage &&
+            routePage != settledPage
+
+    /** 代际过期时的规范退出原因（与 OBS-2 §6.3.6.4 逐字一致）。 */
+    fun skipReasonForStaleGeneration(currentSource: GenSource): String =
+        when (currentSource) {
+            GenSource.GESTURE -> "gesture-takeover"
+            GenSource.PROGRAMMATIC -> "superseded"
+            GenSource.NONE -> "stale-generation"
+        }
+}
