@@ -163,13 +163,15 @@ class Batch14dAppDetailAndExclusionTest {
         val d3 = LocalDate.of(2026, 11, 27)
         val sel = DateSelection.Range(d1, d3)
 
+        // 故意区分物理亮屏 screenMin（100+200=300m）与扣锁屏 screenUnlockMin（80+160=240m），
+        // 锁定 sharePercent 分母必取物理亮屏 screenMin（120/300 = 40%，绝非 120/240 = 50%）
         db.daySummaryDao().upsert(
-            DaySummaryEntity(d1.toString(), 100, 100, 4, 8, 30, 1_000L, "dev1", DataQualityValues.EXACT)
+            DaySummaryEntity(d1.toString(), 100, 80, 4, 8, 30, 1_000L, "dev1", DataQualityValues.EXACT)
         )
         db.daySummaryDao().upsert(
-            DaySummaryEntity(d3.toString(), 200, 200, 6, 10, 50, 2_000L, "dev1", DataQualityValues.EXACT)
+            DaySummaryEntity(d3.toString(), 200, 160, 6, 10, 50, 2_000L, "dev1", DataQualityValues.EXACT)
         )
-        // d1=30m/5次，d2无记录，d3=90m/11次（两来源 60+30 合并）；同期总亮屏 300m -> 占比 120/300 = 40%
+        // d1=30m/5次，d2无记录，d3=90m/11次（两来源 60+30 合并）；同期物理亮屏 300m -> 占比 120/300 = 40%
         db.appUsageDao().insertAll(
             listOf(
                 AppUsageEntity(d1.toString(), "com.tencent.mm", "微信", 30, 5, AppCategory.SOCIAL.name, "dev1"),
@@ -189,7 +191,7 @@ class Batch14dAppDetailAndExclusionTest {
         assertEquals(16, detailNoNotif.totalLaunches)
         assertEquals(d3, detailNoNotif.peakDate)
         assertEquals(90, detailNoNotif.peakMinutes)
-        assertEquals(40, detailNoNotif.sharePercent)
+        assertEquals("分母必须取物理亮屏 screenMin(300) 得 40%，而非 screenUnlockMin(240) 的 50%", 40, detailNoNotif.sharePercent)
         assertEquals(3, detailNoNotif.dailyPoints.size)
         assertFalse(detailNoNotif.dailyPoints[1].recorded)
         assertFalse("无通知事件源时 hasNotificationSource 必为 false", detailNoNotif.hasNotificationSource)
