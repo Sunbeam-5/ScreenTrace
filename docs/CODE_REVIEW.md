@@ -2676,3 +2676,17 @@ checkin dump 头部 `Currently Active:com.screentrace.app`；今日 `day_summary
 | 单元测试（Debug + Release） | **115 suites / 777 tests / 0 fail / 0 err / 0 skip** | `.\gradlew.bat :app:testDebugUnitTest :app:testReleaseUnitTest "-Pksp.incremental=false" --rerun-tasks` 双变体全绿 |
 | APK 构建 | **通过** | `app-debug.apk` = **`14,523,969`** B；`app-release-unsigned.apk` = **`3,176,835`** B（含 R8 + `lintVitalRelease`） |
 | Redmi 真机实测（`GAQOHMNFQWFUPBQO`） | **通过** | 1）`TodayScreen` & `RankingScreen` 下钻 `屏迹` (`com.screentrace.app`)：`近 7 天`（`62小时`、占同期亮屏 `56%`、共 `7` 天、`63 次`、峰值 `19小时20分钟 11月29日`）切换 `近 30 天`（`249小时28分钟`、占同期亮屏 `67%`、共 `19` 天、`584 次`、峰值 `27小时32分钟`）均正常渲染；<br>2）`设置 -> 采集与数据 -> 统计排除列表` 开启排除 `系统桌面` 后首页应用构成由 `共 2小时49分钟` 降为 `共 2小时26分钟`（`系统桌面` 隐藏），而 `今日亮屏 2小时50分钟，目标 15小时，完成 18%` 物理亮屏口径不变；关闭排除后 `系统桌面` 完整恢复；`logcat -d -s AndroidRuntime:E FATAL:E` **0 crash** |
+
+---
+
+## P1 补丁：`instanceMismatch` 迟到关闭守卫与 `sharePercent` 去截断（`InstanceIdCloseGuard-P1Fix-942fe90` → `5d8db37`）
+
+> 复核范围：Drive `proposals/` 云端补丁 `InstanceIdCloseGuard-P1Fix-942fe90.patch` 合入本地 + `MultiDeviceAdaptationTest` 真实 vivo `57s` Golden 校准，提交为 `5d8db37`（4 files changed）。
+
+| 检查项 | 结论 | 详情 |
+| --- | --- | --- |
+| 红线核对 | **通过** | 仅改 `UsageDumpParser.kt`、`RoomUsageRepository.kt`、`UsageDumpParserTest.kt`、`MultiDeviceAdaptationTest.kt` 4 个文件；`README.md`、`app/proguard-rules.pro`、Room schema v12 与 Backup `schemaVersion = 7` 零改动；全部保持 CRLF（`bare_lf = 0`） |
+| 核心修复（`5d8db37`） | **通过** | 1）`UsageDumpParser.kt`：`foregroundFromEvents()` 处理 `ACTIVITY_PAUSED`/`ACTIVITY_STOPPED` 新增 `instanceMismatch` 守卫（`prev.instanceId != null && e.instanceId != null && prev.instanceId != e.instanceId` 时禁止提前闭合新会话），并在同包无中间 `PAUSED` 切 Activity 时推进活跃 `instanceId`（`open[e.user] = prev.copy(instanceId = e.instanceId)`）；<br>2）`UsageDumpParserTest.kt`：新增 `latePausedAndStoppedOfOldActivityInstanceDoNotTruncateNewSamePkgSession`（`599_000L`）与 `samePkgInnerActivitySwitchAdvancesActiveInstanceIdAndIgnoresOldLateStop`（`600_000L`）；<br>3）`RoomUsageRepository.kt`：`appDetail()` 中 `sharePercent` 由 `.coerceIn(0, 100)` 改为 `.coerceAtLeast(0)`，不再静默截断 >100% 比例 |
+| vivo `57s` Golden 校准 | **已校准** | `MultiDeviceAdaptationTest` `M-13R3 元信息 checkin 回退分支配 vivo 真实明文样本独立 Golden 断言` 初次运行暴露旧 Golden 基于 `2026-11-08` 错失 19s 的 `38s` 权重；经逐行核对 `reference/sample-human.txt` 第 515–553 行，`instanceMismatch` 找回 5 处同包异 `instanceId` 延迟 1s `ACTIVITY_STOPPED` 误截断（`4s+1s+1s+8s+5s = 19s`），还原物理真实 `57s`（`16:33:13~16:34:10`），同步将 `2026-11-09` 分摊权重 `950.0/(950.0+57.0/60.0)` 对应常量校准为 `com.example.piliplus = 4_343_656L`、`com.tencent.mm = 2_099_900L`、`tv.danmaku.bili = 1_211_788L` |
+| P1 专项行为变异测试 | **RED 拦截并字节级还原** | 临时移除 `UsageDumpParser.kt` 中 `!instanceMismatch` 后跑 `UsageDumpParserTest`：`MUTATION_GRADLE_RC=1`（44 tests / 2 failures），`latePausedAndStoppedOfOldActivityInstanceDoNotTruncateNewSamePkgSession` 报错 `expected:<599000> but was:<299000>`、`samePkgInnerActivitySwitchAdvancesActiveInstanceIdAndIgnoresOldLateStop` 报错 `expected:<600000> but was:<31000>`；逐字节还原（SHA-256 校验通过）后复跑全绿 |
+| 全量双变体单测与 APK 构建 | **通过** | `.\gradlew.bat :app:testDebugUnitTest :app:testReleaseUnitTest :app:assembleDebug :app:assembleRelease "-Pksp.incremental=false" --rerun-tasks`：<br>- `:app:testDebugUnitTest`：**115 suites / 779 tests / 0 fail / 0 error / 0 skip**（`realDumpReconciliationInvariants` PASS）<br>- `:app:testReleaseUnitTest`：**115 suites / 779 tests / 0 fail / 0 error / 0 skip**（`realDumpReconciliationInvariants` PASS）<br>- `app-debug.apk` = **`14,523,969`** B；`app-release-unsigned.apk` = **`3,176,835`** B（含 R8 + `lintVitalRelease`） |
