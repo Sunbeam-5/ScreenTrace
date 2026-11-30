@@ -1,0 +1,213 @@
+package com.screentrace.app.data
+
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.screentrace.app.contract.AppCategory
+import com.screentrace.app.contract.DateSelection
+import com.screentrace.app.contract.NotificationType
+import com.screentrace.app.data.backup.BackupCodec
+import com.screentrace.app.data.backup.BackupFile
+import com.screentrace.app.data.backup.BackupRepository
+import com.screentrace.app.data.backup.BackupSettings
+import com.screentrace.app.data.db.AppUsageEntity
+import com.screentrace.app.data.db.DataQualityValues
+import com.screentrace.app.data.db.DaySummaryEntity
+import com.screentrace.app.data.db.NotificationEventEntity
+import com.screentrace.app.data.db.ScreenTraceDatabase
+import com.screentrace.app.data.prefs.SettingsStore
+import java.io.File
+import java.time.LocalDate
+import java.time.ZoneId
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * 批 14d（1A 单应用详情页 + 2A 统计排除列表）回归与行为变异测试（M-14D1 ~ M-14D3）。
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
+class Batch14dAppDetailAndExclusionTest {
+
+    private lateinit var db: ScreenTraceDatabase
+    private lateinit var storeScope: CoroutineScope
+    private lateinit var storeFile: File
+    private lateinit var settings: SettingsStore
+    private lateinit var repo: RoomUsageRepository
+    private val zone: ZoneId = ZoneId.systemDefault()
+
+    @Before
+    fun setUp() {
+        db = Room.inMemoryDatabaseBuilder(
+            ApplicationProvider.getApplicationContext(),
+            ScreenTraceDatabase::class.java
+        )
+            .allowMainThreadQueries()
+            .setQueryExecutor { it.run() }
+            .setTransactionExecutor { it.run() }
+            .build()
+        storeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        storeFile = File.createTempFile("b14d_settings_", ".preferences_pb")
+        storeFile.delete()
+        val ds = PreferenceDataStoreFactory.create(scope = storeScope) { storeFile }
+        settings = SettingsStore(ds, defaultDeviceName = "TestPhone")
+        repo = RoomUsageRepository(db = db, settings = settings)
+    }
+
+    @After
+    fun tearDown() {
+        db.close()
+        storeScope.cancel()
+        storeFile.delete()
+    }
+
+    @Test
+    fun `M-14D1 统计排除名单DataStore持久化与BackupSettings v7向下兼容往返`() = runBlocking {
+        assertTrue(settings.excludedPackages.first().isEmpty())
+        settings.setPackageExcluded("com.miui.home", true)
+        settings.setPackageExcluded("com.android.systemui", true)
+        assertEquals(setOf("com.miui.home", "com.android.systemui"), settings.excludedPackages.first())
+
+        val backupRepo = BackupRepository(db = db, settings = settings)
+        val exported = backupRepo.buildFile("1.0")
+        assertEquals(
+            listOf("com.android.systemui", "com.miui.home"),
+            exported.settings?.excludedPackages
+        )
+
+        // 清空后勾选恢复设置 -> 排除名单完整恢复
+        settings.setExcludedPackages(emptySet())
+        assertTrue(settings.excludedPackages.first().isEmpty())
+        val decoded = BackupCodec.decode(BackupCodec.encode(exported)) as BackupCodec.DecodeResult.Ok
+        backupRepo.restore(decoded.file, strategy = BackupRepository.Strategy.MERGE, importSettings = true)
+        assertEquals(setOf("com.miui.home", "com.android.systemui"), settings.excludedPackages.first())
+
+        // 旧版 v7 备份 excludedPackages == null 时，恢复不得覆盖本地已有排除名单
+        val legacyBackup = BackupFile(
+            schemaVersion = 7,
+            exportedAt = "2026-11-28T10:00:00",
+            appVersion = "1.0",
+            settings = BackupSettings(dailyGoalMin = 300, excludedPackages = null)
+        )
+        backupRepo.restore(legacyBackup, strategy = BackupRepository.Strategy.MERGE, importSettings = true)
+        assertEquals(
+            "旧备份无 excludedPackages 字段时不得清空本地排除名单",
+            setOf("com.miui.home", "com.android.systemui"),
+            settings.excludedPackages.first()
+        )
+    }
+
+    @Test
+    fun `M-14D2 排除名单仅隐藏应用排行与每日Top_不动物理总亮屏与底层原始数据`() = runBlocking {
+        val d1 = LocalDate.of(2026, 11, 27)
+        val d2 = LocalDate.of(2026, 11, 28)
+        db.daySummaryDao().upsert(
+            DaySummaryEntity(d1.toString(), 120, 120, 5, 10, 40, 1_000L, "dev1", DataQualityValues.EXACT)
+        )
+        db.daySummaryDao().upsert(
+            DaySummaryEntity(d2.toString(), 180, 180, 8, 12, 60, 2_000L, "dev1", DataQualityValues.EXACT)
+        )
+        db.appUsageDao().insertAll(
+            listOf(
+                AppUsageEntity(d1.toString(), "com.miui.home", "系统桌面", 50, 20, AppCategory.TOOLS.name, "dev1"),
+                AppUsageEntity(d1.toString(), "com.tencent.mm", "微信", 70, 15, AppCategory.SOCIAL.name, "dev1"),
+                AppUsageEntity(d2.toString(), "com.miui.home", "系统桌面", 40, 18, AppCategory.TOOLS.name, "dev1"),
+                AppUsageEntity(d2.toString(), "tv.danmaku.bili", "哔哩哔哩", 140, 9, AppCategory.VIDEO.name, "dev1")
+            )
+        )
+
+        val sel = DateSelection.Range(d1, d2)
+        // 未排除前：3 个应用都在排行中
+        assertEquals(3, repo.appRanking(sel, limit = 20).size)
+
+        // 排除 com.miui.home
+        settings.setPackageExcluded("com.miui.home", true)
+
+        val rankingAfter = repo.appRanking(sel, limit = 20)
+        assertTrue("排行必须过滤掉已排除应用", rankingAfter.none { it.pkg == "com.miui.home" })
+        assertEquals(listOf("tv.danmaku.bili", "com.tencent.mm"), rankingAfter.map { it.pkg })
+
+        val topPerDay = repo.topAppsPerDay(sel, limit = 3)
+        assertTrue("每日 Top 必须过滤掉已排除应用", topPerDay.values.flatten().none { it.pkg == "com.miui.home" })
+
+        // 2A 核心红线：物理亮屏总时长、应用分类全集、底层 app_usage 均 100% 不动
+        assertEquals(300, repo.summary(sel).totalScreenUnlockMin)
+        assertTrue("应用分类/排除管理列表仍须保留已排除应用供恢复", repo.appCategories().any { it.pkg == "com.miui.home" })
+        assertEquals(4, db.appUsageDao().count())
+
+        // 取消排除 -> 历史立即完整回来
+        settings.setPackageExcluded("com.miui.home", false)
+        val restoredRanking = repo.appRanking(sel, limit = 20)
+        assertEquals(90, restoredRanking.single { it.pkg == "com.miui.home" }.minutes)
+    }
+
+    @Test
+    fun `M-14D3 单应用详情页精准聚合累计日均启动峰值占比与通知源诚实性`() = runBlocking {
+        val d1 = LocalDate.of(2026, 11, 25)
+        val d2 = LocalDate.of(2026, 11, 26)
+        val d3 = LocalDate.of(2026, 11, 27)
+        val sel = DateSelection.Range(d1, d3)
+
+        db.daySummaryDao().upsert(
+            DaySummaryEntity(d1.toString(), 100, 100, 4, 8, 30, 1_000L, "dev1", DataQualityValues.EXACT)
+        )
+        db.daySummaryDao().upsert(
+            DaySummaryEntity(d3.toString(), 200, 200, 6, 10, 50, 2_000L, "dev1", DataQualityValues.EXACT)
+        )
+        // d1=30m/5次，d2无记录，d3=90m/11次（两来源 60+30 合并）；同期总亮屏 300m -> 占比 120/300 = 40%
+        db.appUsageDao().insertAll(
+            listOf(
+                AppUsageEntity(d1.toString(), "com.tencent.mm", "微信", 30, 5, AppCategory.SOCIAL.name, "dev1"),
+                AppUsageEntity(d3.toString(), "com.tencent.mm", "微信", 60, 7, AppCategory.SOCIAL.name, "dev1"),
+                AppUsageEntity(d3.toString(), "com.tencent.mm", "微信", 30, 4, AppCategory.SOCIAL.name, "dev2")
+            )
+        )
+        settings.setPackageExcluded("com.tencent.mm", true)
+
+        // 1) 无任何通知事件时：hasNotificationSource == false（绝不把缺事件源当成 0 次）
+        val detailNoNotif = repo.appDetail("com.tencent.mm", sel)
+        assertNotNull(detailNoNotif)
+        assertEquals("微信", detailNoNotif.name)
+        assertEquals(120, detailNoNotif.totalMinutes)
+        assertEquals(2, detailNoNotif.activeDays)
+        assertEquals(60, detailNoNotif.dailyAverageMin)
+        assertEquals(16, detailNoNotif.totalLaunches)
+        assertEquals(d3, detailNoNotif.peakDate)
+        assertEquals(90, detailNoNotif.peakMinutes)
+        assertEquals(40, detailNoNotif.sharePercent)
+        assertEquals(3, detailNoNotif.dailyPoints.size)
+        assertFalse(detailNoNotif.dailyPoints[1].recorded)
+        assertFalse("无通知事件源时 hasNotificationSource 必为 false", detailNoNotif.hasNotificationSource)
+        assertTrue("排除应用仍可正常查看详情且标记 excluded=true", detailNoNotif.excluded)
+
+        // 2) 写入通知事件后：精确按 pkg 统计打扰与已查看
+        val tNotif = d3.atTime(10, 0).atZone(zone).toInstant().toEpochMilli()
+        db.notificationEventDao().insertIgnore(
+            listOf(
+                NotificationEventEntity(tNotif, NotificationType.INTERRUPTION.name, "com.tencent.mm", "ch1", "dev1", 0),
+                NotificationEventEntity(tNotif + 1000L, NotificationType.INTERRUPTION.name, "com.tencent.mm", "ch1", "dev1", 1),
+                NotificationEventEntity(tNotif + 2000L, NotificationType.SEEN.name, "com.tencent.mm", "ch1", "dev1", 0),
+                NotificationEventEntity(tNotif + 3000L, NotificationType.INTERRUPTION.name, "com.other", "ch2", "dev1", 0)
+            )
+        )
+        val detailWithNotif = repo.appDetail("com.tencent.mm", sel)
+        assertTrue(detailWithNotif.hasNotificationSource)
+        assertEquals(2, detailWithNotif.notificationInterruptions)
+        assertEquals(1, detailWithNotif.notificationSeen)
+    }
+}

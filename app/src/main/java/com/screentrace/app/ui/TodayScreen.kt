@@ -63,6 +63,7 @@ fun TodayScreen(
     state: LoadState<TodayData>,
     dailyGoalMin: Int,
     onOpenRanking: () -> Unit,
+    onOpenAppDetail: (String, String) -> Unit = { _, _ -> },
     onRetry: () -> Unit,
     onOpenUnlock: () -> Unit = {},
     onOpenNotification: () -> Unit = {},
@@ -85,6 +86,7 @@ fun TodayScreen(
             data = data,
             dailyGoalMin = dailyGoalMin,
             onOpenRanking = onOpenRanking,
+            onOpenAppDetail = onOpenAppDetail,
             onOpenUnlock = onOpenUnlock,
             onOpenNotification = onOpenNotification
         )
@@ -107,6 +109,7 @@ private fun TodayContent(
     data: TodayData,
     dailyGoalMin: Int,
     onOpenRanking: () -> Unit,
+    onOpenAppDetail: (String, String) -> Unit = { _, _ -> },
     onOpenUnlock: () -> Unit,
     onOpenNotification: () -> Unit
 ) {
@@ -234,7 +237,7 @@ private fun TodayContent(
         if (rows.isEmpty()) {
             EmptyState(title = "暂无应用数据")
         } else {
-            AppBreakdownSection(rows = rows, dayPercent = data.dayPercent)
+            AppBreakdownSection(rows = rows, dayPercent = data.dayPercent, onAppClick = onOpenAppDetail)
         }
         ViewAllButton(
             text = "查看全部应用",

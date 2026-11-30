@@ -9,6 +9,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.screentrace.app.contract.AppUsage
 import com.screentrace.app.contract.AppCategoryRow
+import com.screentrace.app.contract.AppDetailData
 import com.screentrace.app.contract.CalendarLevel
 import com.screentrace.app.contract.DateSelection
 import com.screentrace.app.contract.DailyPoint
@@ -94,6 +95,12 @@ sealed interface AppPage {
     /** §5.10 云端同步配置（二级页，真机反馈 #3：配置不平铺在设置页）。 */
     data class CloudSync(val returnTo: AppPage = Today) : AppPage
 
+    /** 批 14d（1A）：单应用详情页（可从今日页应用构成、排行页或排除列表进入）。 */
+    data class AppDetail(val pkg: String, val name: String, val returnTo: AppPage = Today) : AppPage
+
+    /** 批 14d（2A）：统计排除列表管理页（从设置 -> 采集与数据进入）。 */
+    data class ExcludedApps(val returnTo: AppPage = Settings()) : AppPage
+
     companion object {
         /** 底部导航选中态映射：二级页保持进入前主页面的选中（§5.5）。 */
         fun mainOf(page: AppPage): AppPage = when (page) {
@@ -103,8 +110,9 @@ sealed interface AppPage {
             is NotificationDetail -> page.returnTo
             is Period -> page.returnTo
             is AppCategories -> page.returnTo
-            // CloudSync 从设置页进入：返回目标可能是二级页（Settings），递归归位
             is CloudSync -> mainOf(page.returnTo)
+            is AppDetail -> mainOf(page.returnTo)
+            is ExcludedApps -> mainOf(page.returnTo)
             else -> page
         }
     }
@@ -356,6 +364,17 @@ class AppViewModel(
     private val _appCategories =
         mutableStateOf(LoadState<List<AppCategoryRow>>(loading = true))
     val appCategories: State<LoadState<List<AppCategoryRow>>> = _appCategories
+
+    /** 批 14d（2A）：统计排除包名集合。 */
+    private val _excludedPackages = mutableStateOf<Set<String>>(emptySet())
+    val excludedPackages: State<Set<String>> = _excludedPackages
+
+    /** 批 14d（1A）：单应用详情页状态与周期（7 / 30 天）。 */
+    private val _appDetailState = mutableStateOf<LoadState<AppDetailData>>(LoadState())
+    val appDetailState: State<LoadState<AppDetailData>> = _appDetailState
+    private val _appDetailDays = mutableStateOf(7)
+    val appDetailDays: State<Int> = _appDetailDays
+    private var appDetailJob: Job? = null
 
     /**
      * §5.8 首启向导是否已完成。`null` = 还没从 DataStore 读出来——
@@ -637,6 +656,16 @@ class AppViewModel(
         }
         viewModelScope.launch {
             runCatching {
+                store.excludedPackages.collect { pkgs ->
+                    if (pkgs != _excludedPackages.value) {
+                        _excludedPackages.value = pkgs
+                        loadAll()
+                    }
+                }
+            }
+        }
+        viewModelScope.launch {
+            runCatching {
                 store.themeVariant.collect { _themeVariant.value = it }
             }
         }
@@ -850,6 +879,8 @@ class AppViewModel(
             is AppPage.Period -> current.returnTo
             is AppPage.AppCategories -> current.returnTo
             is AppPage.CloudSync -> current.returnTo
+            is AppPage.AppDetail -> current.returnTo
+            is AppPage.ExcludedApps -> current.returnTo
             else -> current
         }
     }
@@ -1115,9 +1146,79 @@ class AppViewModel(
      * 不重算就会出现「分类页已经改了、排行页还是旧标签」。
      */
     fun setAppCategory(pkg: String, category: com.screentrace.app.contract.AppCategory) {
-        persist { it.setCategoryOverride(pkg, category) }
+        persist(
+            onDone = {
+                loadAppCategories()
+                val cur = _page.value
+                if (cur is AppPage.AppDetail && cur.pkg == pkg) {
+                    loadAppDetail(pkg, _appDetailDays.value)
+                }
+                loadAll()
+            }
+        ) { it.setCategoryOverride(pkg, category) }
+    }
+
+    /** 批 14d（1A）：打开单应用详情页（默认近 7 天）。 */
+    fun openAppDetail(pkg: String, name: String) {
+        if (pkg.isBlank()) return
+        _page.value = AppPage.AppDetail(pkg = pkg, name = name, returnTo = _page.value)
+        _appDetailDays.value = 7
+        loadAppDetail(pkg, 7)
+    }
+
+    fun setAppDetailDays(days: Int) {
+        val target = if (days == 30) 30 else 7
+        _appDetailDays.value = target
+        val cur = _page.value as? AppPage.AppDetail ?: return
+        loadAppDetail(cur.pkg, target)
+    }
+
+    fun loadAppDetail(pkg: String? = null, days: Int = _appDetailDays.value) {
+        val targetPkg = pkg ?: (_page.value as? AppPage.AppDetail)?.pkg ?: return
+        val selection = DateSelection.lastDays(days)
+        val hasExisting = _appDetailState.value.data?.pkg == targetPkg
+        if (!hasExisting) {
+            _appDetailState.value = LoadState(loading = true)
+        }
+        appDetailJob?.cancel()
+        appDetailJob = viewModelScope.launch {
+            try {
+                val detail = withContext(Dispatchers.IO) {
+                    repository.appDetail(targetPkg, selection)
+                }
+                _appDetailState.value = LoadState(data = detail)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _appDetailState.value = LoadState(error = e.message ?: "加载应用详情失败")
+            }
+        }
+    }
+
+    /** 批 14d（2A）：打开统计排除列表页。 */
+    fun openExcludedApps() {
+        _page.value = AppPage.ExcludedApps(returnTo = _page.value)
         loadAppCategories()
-        loadAll()
+    }
+
+    fun setPackageExcluded(pkg: String, excluded: Boolean) {
+        val clean = pkg.trim()
+        if (clean.isEmpty()) return
+        _excludedPackages.value = if (excluded) {
+            _excludedPackages.value + clean
+        } else {
+            _excludedPackages.value - clean
+        }
+        persist(
+            onDone = {
+                val cur = _page.value
+                if (cur is AppPage.AppDetail && cur.pkg == clean) {
+                    loadAppDetail(clean, _appDetailDays.value)
+                }
+                loadAll()
+            }
+        ) { it.setPackageExcluded(clean, excluded) }
+        showNotice(if (excluded) "已保存 · 已从统计展示中排除" else "已保存 · 已恢复计入统计展示")
     }
 
     /**

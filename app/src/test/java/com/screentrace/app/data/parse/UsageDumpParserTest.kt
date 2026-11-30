@@ -679,6 +679,37 @@ class UsageDumpParserTest {
     }
 
     @Test
+    fun handoffPauseWindowBoundary2000msAcceptedAnd2001msRejected() {
+        // GPT 31bf6b9 边界测试：恰好 2000ms 内到达的无 instanceId 延迟 PAUSED 允许闭合，2001ms 必须拒绝
+        val t0 = ms(day1, 9, 0)
+        val tSwitch = ms(day1, 9, 20)
+        val exact2000 = listOf(
+            ev(t0, "ACTIVITY_RESUMED", "com.old"),
+            ev(tSwitch, "ACTIVITY_RESUMED", "com.new"),
+            ev(tSwitch + 2_000L, "ACTIVITY_PAUSED", "com.old"),
+            ev(ms(day1, 9, 30), "ACTIVITY_PAUSED", "com.new")
+        )
+        val res2000 = parseOf(checkin(emptyList(), exact2000))
+        assertEquals(
+            "恰好 2000ms 交接窗口内应确认 com.old 20 分钟",
+            20 * 60_000L,
+            res2000.appUsage.single { it.pkg == "com.old" }.totalMs
+        )
+
+        val over2001 = listOf(
+            ev(t0, "ACTIVITY_RESUMED", "com.old"),
+            ev(tSwitch, "ACTIVITY_RESUMED", "com.new"),
+            ev(tSwitch + 2_001L, "ACTIVITY_PAUSED", "com.old"),
+            ev(ms(day1, 9, 30), "ACTIVITY_PAUSED", "com.new")
+        )
+        val res2001 = parseOf(checkin(emptyList(), over2001))
+        assertTrue(
+            "超出 2000ms（2001ms）交接窗口且无 instanceId/E1 时绝不得反向确认 com.old",
+            res2001.appUsage.none { it.pkg == "com.old" }
+        )
+    }
+
+    @Test
     fun reenteredAppPausedWithinHandoffWindowDoesNotRetroactivelyConfirmOldSession() {
         // P2-3 因果非重入校验：com.old 10:00 RESUMED -> com.new 10:10 RESUMED -> com.old 10:10:00.500 再次 RESUMED -> 10:10:01 PAUSED
         // 10:10:01 的 PAUSED 属于新会话，绝不能反向确认 10:00-10:10 的旧区间

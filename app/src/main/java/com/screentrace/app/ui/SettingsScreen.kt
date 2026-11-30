@@ -115,6 +115,8 @@ fun SettingsScreen(
     onRefreshStatuses: () -> Unit,
     coverage: HistoryCoverage?,
     onOpenAppCategories: () -> Unit,
+    excludedAppsCount: Int = 0,
+    onOpenExcludedApps: () -> Unit = {},
     themeVariant: ThemeVariant,
     onOpenStyleSheet: () -> Unit,
     /** §5.4 CR-04：自定义主题入口（种子色取色器）。 */
@@ -240,6 +242,8 @@ fun SettingsScreen(
                 onRefreshStatuses = onRefreshStatuses,
                 coverage = coverage,
                 onOpenAppCategories = onOpenAppCategories,
+                excludedAppsCount = excludedAppsCount,
+                onOpenExcludedApps = onOpenExcludedApps,
                 appVersion = appVersion,
                 buildReport = buildReport,
                 onNotice = onNotice
@@ -600,6 +604,8 @@ private fun PermissionGroup(
     onRefreshStatuses: () -> Unit,
     coverage: HistoryCoverage?,
     onOpenAppCategories: () -> Unit,
+    excludedAppsCount: Int = 0,
+    onOpenExcludedApps: () -> Unit = {},
     appVersion: String,
     buildReport: suspend (Boolean) -> Pair<String, String>?,
     onNotice: (String) -> Unit
@@ -700,6 +706,12 @@ private fun PermissionGroup(
             label = "应用分类",
             value = "按包名查看与修改",
             onClick = onOpenAppCategories
+        )
+
+        ActionRow(
+            label = "统计排除列表",
+            value = if (excludedAppsCount > 0) "已排除 ${excludedAppsCount} 个应用" else "按包名排除展示",
+            onClick = onOpenExcludedApps
         )
 
         Text(text = "数据覆盖", style = FreshType.body, color = palette.onSurface)

@@ -94,7 +94,9 @@ data class BackupSettings(
     /** `pkg -> AppCategory.name`。 */
     val categoryOverrides: Map<String, String> = emptyMap(),
     /** §5.12 CR-04：目标超时提醒开关（批 11 落地后才有真实写入方）。 */
-    val alertEnabled: Boolean? = null
+    val alertEnabled: Boolean? = null,
+    /** 批 14d（2A）：统计排除包名列表（可空兼容旧 v7 备份，null 时恢复不覆盖本地设置）。 */
+    val excludedPackages: List<String>? = null
 )
 
 @Serializable
