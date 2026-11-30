@@ -334,17 +334,18 @@ class MultiDeviceAdaptationTest {
 
         val res = loaded.result
         val oct31 = LocalDate.of(2026, 10, 31)
-        // 仅产出 2026-10-31 单日：09:05:21~09:06:10 (49s) + 09:06:46~09:07:36 (50s) = 99s -> 2m，绝非 894m
+        // 仅产出 2026-10-31 单日：09:05:21 smarthome 在 09:06:10 切桌面后 37.3s 才 PAUSED（超出 2s 交接窗口，P2-3 保守不确认），
+        // 仅 09:06:46~09:07:36（手势交接 45ms/1150ms 闭合 + 直接 PAUSED）= 50s -> 1m，绝非 894m
         assertEquals(setOf(oct31), res.days.keys)
-        assertEquals(2, res.days[oct31]?.screenMin)
-        assertEquals(2, res.days[oct31]?.screenUnlockMin)
+        assertEquals(1, res.days[oct31]?.screenMin)
+        assertEquals(1, res.days[oct31]?.screenUnlockMin)
         assertEquals(6, res.days[oct31]?.launches)
         assertEquals(0, res.days[oct31]?.unlocks)
 
         val oct31Hours = res.hourMinutes[oct31]
         assertNotNull(oct31Hours)
-        assertEquals(2, oct31Hours!![9])
-        assertEquals("除 09 时外其余 23 桶必须全为 0", 2, oct31Hours.sum())
+        assertEquals(1, oct31Hours!![9])
+        assertEquals("除 09 时外其余 23 桶必须全为 0", 1, oct31Hours.sum())
 
         // 7 条通知打扰明细不变
         assertEquals(7, res.notificationEvents.size)
@@ -455,7 +456,7 @@ class MultiDeviceAdaptationTest {
             assertNull("跨 8 天错配输入绝不得伪造 $midDay 的日聚合", res.days[midDay])
             assertNull("跨 8 天错配输入绝不得伪造 $midDay 的小时分布", res.hourMinutes[midDay])
         }
-        assertEquals(2, res.days[oct31]?.screenMin)
+        assertEquals(1, res.days[oct31]?.screenMin)
         assertEquals(1, res.days[nov8]?.screenMin)
         assertTrue(nov8 in res.truncatedScreenDates)
 

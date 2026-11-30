@@ -176,6 +176,13 @@ object UsageDumpParser {
     private const val MIRROR_TOLERANCE_MS = 1000L
 
     /**
+     * 手势切换/应用交接时，旧应用延迟到达的 ACTIVITY_PAUSED/STOPPED 最大容差（毫秒）。
+     * 实测 OriginOS/HyperOS 手势回桌面期间新应用 RESUMED 可早于旧应用 PAUSED 约 45ms~1150ms；
+     * 超过 2 秒的未来 PAUSED 绝不反向确认旧区间，避免非因果误判。
+     */
+    private const val HANDOFF_PAUSE_WINDOW_MS = 2_000L
+
+    /**
      * 「当天应用合计」允许超出屏幕时长的比例。
      *
      * 取 15%，与真机样本对账用的不变式（应用合计 ≤ 亮屏 × 1.15）保持一致：滚动日界
@@ -368,6 +375,20 @@ object UsageDumpParser {
                     )
                 )
             }
+        (checkinScreen.kgAnchorsMs + humanScreen.kgAnchorsMs)
+            .distinct()
+            .sorted()
+            .forEach { anchorMs ->
+                evidenceRows.add(
+                    ScreenEvidenceRow(
+                        startMs = anchorMs,
+                        endMs = null,
+                        kind = "KEYGUARD",
+                        evidenceType = "ANCHOR",
+                        quality = "ANCHOR_ONLY"
+                    )
+                )
+            }
 
         // ---------- 应用前台区间：分通道 + 块断档 + 屏幕生命周期门控（R11 裁断二）----------
         // 应用在前台时屏幕必然是亮的（MIUI 早间 SCREEN 滚出缓冲时靠正常闭合前台补下界），
@@ -385,7 +406,7 @@ object UsageDumpParser {
             e1ScreensMs = humanScreen.screensMs,
             blockBreaksMs = emptyList()
         )
-        val foreground = mergeChannelForegrounds(checkinFg, humanFg)
+        val foreground = mergeChannelForegrounds(checkinFg, humanFg, zone)
         // W1：checkin 区间内出现的 screen-interactive 聚合读数只入独立证据表（永不进 screenSessions）
         intervals.filter { it.screenAggMs > 0L }.forEach { iv ->
             evidenceRows.add(
@@ -786,7 +807,8 @@ object UsageDumpParser {
         val screensSec: List<Pair<Long, Long>>,
         val screensMs: List<Pair<Long, Long>>,
         val kgSec: List<Pair<Long, Long>>,
-        val anchorsMs: List<Long>
+        val anchorsMs: List<Long>,
+        val kgAnchorsMs: List<Long>
     )
 
     /**
@@ -797,7 +819,7 @@ object UsageDumpParser {
      */
     private fun pairChannelScreensAndKeyguard(events: List<RawEvent>): ChannelScreenResult {
         if (events.isEmpty()) {
-            return ChannelScreenResult(emptyList(), emptyList(), emptyList(), emptyList())
+            return ChannelScreenResult(emptyList(), emptyList(), emptyList(), emptyList(), emptyList())
         }
         val screenEvents = events.filter {
             it.type == "SCREEN_INTERACTIVE" || it.type == "SCREEN_NON_INTERACTIVE"
@@ -857,21 +879,33 @@ object UsageDumpParser {
             .sortedWith(compareBy<Pair<Long, String>>({ it.first }, { if (it.second == "KEYGUARD_HIDDEN") 0 else 1 }))
             .toList()
         val kgSec = mutableListOf<Pair<Long, Long>>()
+        val kgAnchorsMs = mutableListOf<Long>()
         var kgOn: Long? = null
         for ((sec, type) in kgEvents) {
-            when {
-                type == "KEYGUARD_SHOWN" && kgOn == null -> kgOn = sec
-                type == "KEYGUARD_HIDDEN" && kgOn != null -> {
-                    if (sec > kgOn!!) kgSec.add(kgOn!! to sec)
-                    kgOn = null
+            when (type) {
+                "KEYGUARD_SHOWN" -> {
+                    val prevKg = kgOn
+                    if (prevKg == null) {
+                        kgOn = sec
+                    } else if (sec - prevKg > 1L) {
+                        // 连续未闭合 KEYGUARD_SHOWN：旧孤儿仅记诊断锚点，绝不延伸扣减亮屏时长
+                        kgAnchorsMs.add(prevKg * 1000L)
+                        kgOn = sec
+                    }
+                }
+                "KEYGUARD_HIDDEN" -> {
+                    val prevKg = kgOn
+                    if (prevKg != null) {
+                        if (sec > prevKg) kgSec.add(prevKg to sec)
+                        kgOn = null
+                    }
                 }
             }
         }
-        val channelLastSec = events.maxOf { it.ms / 1000 }
-        kgOn?.let { openKgSec ->
-            if (channelLastSec > openKgSec) kgSec.add(openKgSec to channelLastSec)
-        }
-        return ChannelScreenResult(screensSec, screensMs, kgSec, anchorsMs)
+        // P2-1 修复：尾部未闭合 KEYGUARD_SHOWN 绝不延伸至 channelLastSec 扣减 screenUnlockMin/小时分布，
+        // 仅记录为 KEYGUARD ANCHOR_ONLY 诊断证据
+        kgOn?.let { openKgSec -> kgAnchorsMs.add(openKgSec * 1000L) }
+        return ChannelScreenResult(screensSec, screensMs, kgSec, anchorsMs, kgAnchorsMs)
     }
 
     /**
@@ -909,27 +943,41 @@ object UsageDumpParser {
         val ms: Map<Triple<Int, LocalDate, String>, Long>,
         val launches: Map<Triple<Int, LocalDate, String>, Int>,
         /** 原始前台区间（秒），用于并入屏幕会话 */
-        val spans: List<Pair<Long, Long>>
+        val spans: List<Pair<Long, Long>>,
+        /** 按 (user, pkg) 记录的毫秒级闭合前台区间，用于跨通道按时间区间并集去重合并（P2-2） */
+        val pkgSpans: Map<Pair<Int, String>, List<Pair<Long, Long>>> = emptyMap()
     )
 
-    private fun mergeChannelForegrounds(a: ForegroundResult, b: ForegroundResult): ForegroundResult {
+    /**
+     * P2-2 修复：双通道前台时长按 (user, pkg) 原始时间区间执行 [SessionUnion.union] 并集去重，
+     * 再按自然日切分汇总毫秒数，既不丢失双通道非重叠时段，也不重复计算重叠时段。
+     */
+    private fun mergeChannelForegrounds(
+        a: ForegroundResult,
+        b: ForegroundResult,
+        zone: ZoneId
+    ): ForegroundResult {
         val ms = mutableMapOf<Triple<Int, LocalDate, String>, Long>()
-        for (k in a.ms.keys + b.ms.keys) {
-            ms[k] = maxOf(a.ms[k] ?: 0L, b.ms[k] ?: 0L)
+        val mergedPkgSpans = mutableMapOf<Pair<Int, String>, List<Pair<Long, Long>>>()
+        for (key in a.pkgSpans.keys + b.pkgSpans.keys) {
+            val combined = (a.pkgSpans[key].orEmpty() + b.pkgSpans[key].orEmpty())
+                .map { SessionUnion.Span(it.first, it.second) }
+            val unioned = SessionUnion.union(combined)
+            mergedPkgSpans[key] = unioned.map { it.startMs to it.endMs }
+            for (span in unioned) {
+                addSpanToDay(ms, key.first, key.second, span.startMs, span.endMs, zone)
+            }
         }
         val launches = mutableMapOf<Triple<Int, LocalDate, String>, Int>()
         for (k in a.launches.keys + b.launches.keys) {
             launches[k] = maxOf(a.launches[k] ?: 0, b.launches[k] ?: 0)
         }
-        return ForegroundResult(ms = ms, launches = launches, spans = a.spans + b.spans)
-    }
-
-    private fun fgTypePriority(type: String): Int = when (type) {
-        "SCREEN_NON_INTERACTIVE" -> 0
-        "ACTIVITY_PAUSED", "ACTIVITY_STOPPED" -> 1
-        "SCREEN_INTERACTIVE" -> 2
-        "ACTIVITY_RESUMED" -> 3
-        else -> 4
+        return ForegroundResult(
+            ms = ms,
+            launches = launches,
+            spans = a.spans + b.spans,
+            pkgSpans = mergedPkgSpans
+        )
     }
 
     private fun foregroundFromEvents(
@@ -941,6 +989,17 @@ object UsageDumpParser {
         val ms = mutableMapOf<Triple<Int, LocalDate, String>, Long>()
         val launches = mutableMapOf<Triple<Int, LocalDate, String>, Int>()
         val spans = mutableListOf<Pair<Long, Long>>()
+        val pkgSpans = mutableMapOf<Pair<Int, String>, MutableList<Pair<Long, Long>>>()
+        fun recordClosedSpan(user: Int, pkg: String, startMs: Long, endMs: Long) {
+            if (endMs <= startMs) return
+            spans.add(startMs / 1000 to endMs / 1000)
+            pkgSpans.getOrPut(user to pkg) { mutableListOf() }.add(startMs to endMs)
+            addSpanToDay(ms, user, pkg, startMs, endMs, zone)
+        }
+
+        // 稳定按时间戳排序：同毫秒/同秒事件严格保留原始日志因果序，
+        // 严禁把同秒内的 `RESUMED -> PAUSED/STOPPED -> SCREEN_NON_INTERACTIVE` 倒排成悬空 `RESUMED`
+        //（真机 human dump 仅精确到秒，倒排会把 0 秒闪现拉长到下一次息屏/切包）。
         val sorted = events.asSequence()
             .filter {
                 it.type == "SCREEN_NON_INTERACTIVE" ||
@@ -949,7 +1008,7 @@ object UsageDumpParser {
                     it.type == "ACTIVITY_PAUSED" ||
                     it.type == "ACTIVITY_STOPPED"
             }
-            .sortedWith(compareBy<RawEvent>({ it.ms }, { fgTypePriority(it.type) }, { it.user }))
+            .sortedBy { it.ms }
             .toList()
 
         val silentGapMaxMs = 6L * 3600L * 1000L
@@ -961,26 +1020,31 @@ object UsageDumpParser {
         fun hasBlockBreakBetween(fromMs: Long, toMs: Long): Boolean =
             blockBreaksMs.any { it > fromMs && it <= toMs }
 
-        fun hasClosingInWakeSegment(startIdx: Int, user: Int, pkg: String): Boolean {
+        /**
+         * P2-3 修复：仅接受紧邻交接窗口（`<= HANDOFF_PAUSE_WINDOW_MS = 2s`）内到达、
+         * 且位于同包任何下一次 `ACTIVITY_RESUMED` 之前的 `PAUSED`/`STOPPED` 作为手势交接延迟闭合证据；
+         * 超过 2 秒的未来 `PAUSED` 或新会话的 `PAUSED` 绝不反向确认旧区间。
+         */
+        fun hasImmediateHandoffClose(startIdx: Int, user: Int, pkg: String): Boolean {
             val anchorMs = sorted[startIdx].ms
             var scanPrevMs = anchorMs
             for (j in (startIdx + 1) until sorted.size) {
                 val ev = sorted[j]
+                if (ev.ms - anchorMs > HANDOFF_PAUSE_WINDOW_MS) return false
                 if (hasBlockBreakBetween(scanPrevMs, ev.ms)) return false
-                if (ev.ms - scanPrevMs > silentGapMaxMs && !inE1(anchorMs, ev.ms)) return false
                 scanPrevMs = ev.ms
                 if (ev.type == "SCREEN_NON_INTERACTIVE") return false
                 if (ev.type == "SCREEN_INTERACTIVE" && ev.ms - anchorMs > MIRROR_TOLERANCE_MS) return false
-                if (ev.user == user && ev.pkg == pkg &&
-                    (ev.type == "ACTIVITY_PAUSED" || ev.type == "ACTIVITY_STOPPED")
-                ) {
-                    return true
+                if (ev.user == user && ev.pkg == pkg) {
+                    if (ev.type == "ACTIVITY_RESUMED") return false
+                    if (ev.type == "ACTIVITY_PAUSED" || ev.type == "ACTIVITY_STOPPED") return true
                 }
             }
             return false
         }
 
         val open = mutableMapOf<Int, RawEvent>() // user → 当前前台的 RESUMED 事件
+        val lastPausedMs = mutableMapOf<Pair<Int, String>, Long>() // (user, pkg) → 最近一次 PAUSED 时间戳
         var prevEvMs: Long? = null
 
         for (idx in sorted.indices) {
@@ -1000,10 +1064,7 @@ object UsageDumpParser {
             when (e.type) {
                 "SCREEN_NON_INTERACTIVE" -> {
                     for (prev in open.values) {
-                        if (e.ms > prev.ms) {
-                            spans.add(prev.ms / 1000 to e.ms / 1000)
-                            addSpanToDay(ms, prev.user, prev.pkg, prev.ms, e.ms, zone)
-                        }
+                        recordClosedSpan(prev.user, prev.pkg, prev.ms, e.ms)
                     }
                     open.clear()
                 }
@@ -1018,10 +1079,9 @@ object UsageDumpParser {
                     val prev = open[e.user]
                     if (prev != null && prev.pkg != e.pkg) {
                         val hasEvidence = inE1(prev.ms, e.ms) ||
-                            hasClosingInWakeSegment(idx, prev.user, prev.pkg)
-                        if (hasEvidence && e.ms > prev.ms) {
-                            spans.add(prev.ms / 1000 to e.ms / 1000)
-                            addSpanToDay(ms, prev.user, prev.pkg, prev.ms, e.ms, zone)
+                            hasImmediateHandoffClose(idx, prev.user, prev.pkg)
+                        if (hasEvidence) {
+                            recordClosedSpan(prev.user, prev.pkg, prev.ms, e.ms)
                         }
                         open[e.user] = e
                         val key = Triple(e.user, Instant.ofEpochMilli(e.ms).atZone(zone).toLocalDate(), e.pkg)
@@ -1039,18 +1099,27 @@ object UsageDumpParser {
                 }
                 else -> {
                     val prev = open[e.user]
-                    if (prev != null && prev.pkg == e.pkg) {
-                        if (e.ms > prev.ms) {
-                            spans.add(prev.ms / 1000 to e.ms / 1000)
-                            addSpanToDay(ms, prev.user, prev.pkg, prev.ms, e.ms, zone)
-                        }
+                    if (e.type == "ACTIVITY_PAUSED") {
+                        lastPausedMs[e.user to e.pkg] = e.ms
+                    }
+                    // 同秒内同包切 Activity（PAUSED(A) -> RESUMED(B) -> STOPPED(A)）：
+                    // 若本秒已出现同包 PAUSED 且当前 open 是本秒刚打开的新 RESUMED，
+                    // 则尾随 STOPPED 属于旧 Activity A，不得误杀刚打开的新 Activity B。
+                    val isTrailingStopOfPreviousActivity =
+                        e.type == "ACTIVITY_STOPPED" &&
+                            prev != null &&
+                            prev.pkg == e.pkg &&
+                            prev.ms == e.ms &&
+                            lastPausedMs[e.user to e.pkg] == e.ms
+                    if (!isTrailingStopOfPreviousActivity && prev != null && prev.pkg == e.pkg) {
+                        recordClosedSpan(prev.user, prev.pkg, prev.ms, e.ms)
                         open.remove(e.user)
                     }
                 }
             }
         }
         // R11 裁断二：尾部未闭合 ACTIVITY_RESUMED 仅保留启动次数，绝不延展至 endMs 伪造时长
-        return ForegroundResult(ms, launches, spans)
+        return ForegroundResult(ms, launches, spans, pkgSpans)
     }
 
     /** 把 [startMs, endMs) 按自然日切碎后累加到 [out]（毫秒）。 */

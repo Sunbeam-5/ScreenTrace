@@ -597,6 +597,110 @@ class UsageDumpParserTest {
     }
 
     @Test
+    fun unclosedKeyguardDoesNotDeductScreenUnlockMin() {
+        // P2-1：09:00 亮屏 -> 09:20 KEYGUARD_SHOWN（缺 KEYGUARD_HIDDEN）-> 10:00 息屏 -> 11:00 通知
+        // 未闭合锁屏绝不能延伸到 11:00 并从 09:00-10:00 亮屏中扣除 40m，只落 KEYGUARD ANCHOR_ONLY 诊断证据
+        val events = listOf(
+            ev(ms(day1, 9, 0), "SCREEN_INTERACTIVE"),
+            ev(ms(day1, 9, 20), "KEYGUARD_SHOWN"),
+            ev(ms(day1, 10, 0), "SCREEN_NON_INTERACTIVE"),
+            ev(ms(day1, 11, 0), "NOTIFICATION_INTERRUPTION", "com.other")
+        )
+        val result = parseOf(checkin(emptyList(), events))
+        assertEquals(60, result.days.getValue(day1).screenMin)
+        assertEquals("未闭合 KEYGUARD 不得错误扣减 screenUnlockMin", 60, result.days.getValue(day1).screenUnlockMin)
+        assertEquals(60, result.hourMinutes.getValue(day1)[9])
+        assertTrue("未闭合 KEYGUARD 不得进入 keyguardSessions", result.keyguardSessions.isEmpty())
+        val kgAnchor = result.screenEvidence.single { it.kind == "KEYGUARD" }
+        assertEquals("ANCHOR", kgAnchor.evidenceType)
+        assertEquals("ANCHOR_ONLY", kgAnchor.quality)
+        assertEquals(ms(day1, 9, 20), kgAnchor.startMs)
+        assertTrue(kgAnchor.endMs == null)
+    }
+
+    @Test
+    fun dualChannelForegroundUnionsDisjointAndOverlappingIntervals() {
+        // P2-2：双通道同包同日——非重叠合并相加、部分重叠取并集、完全重叠去重不双计
+        val checkinText = checkin(
+            emptyList(),
+            listOf(
+                ev(ms(day1, 8, 0), "ACTIVITY_RESUMED", "com.disjoint"),
+                ev(ms(day1, 8, 30), "ACTIVITY_PAUSED", "com.disjoint"),
+                ev(ms(day1, 12, 0), "ACTIVITY_RESUMED", "com.overlap"),
+                ev(ms(day1, 12, 30), "ACTIVITY_PAUSED", "com.overlap"),
+                ev(ms(day1, 14, 0), "ACTIVITY_RESUMED", "com.same"),
+                ev(ms(day1, 14, 30), "ACTIVITY_PAUSED", "com.same")
+            )
+        )
+        val humanText = listOf(
+            humanEv(ms(day1, 10, 0), "ACTIVITY_RESUMED", "com.disjoint"),
+            humanEv(ms(day1, 10, 40), "ACTIVITY_PAUSED", "com.disjoint"),
+            humanEv(ms(day1, 12, 20), "ACTIVITY_RESUMED", "com.overlap"),
+            humanEv(ms(day1, 13, 0), "ACTIVITY_PAUSED", "com.overlap"),
+            humanEv(ms(day1, 14, 0), "ACTIVITY_RESUMED", "com.same"),
+            humanEv(ms(day1, 14, 30), "ACTIVITY_PAUSED", "com.same")
+        ).joinToString("\n")
+
+        val result = parseOf(checkinText, humanText)
+        fun pkgMs(pkg: String) = result.appUsage.single { it.date == day1 && it.pkg == pkg }.totalMs
+        assertEquals("非重叠 30m + 40m 必须并集得 70m 而非 MAX 40m", 70 * 60_000L, pkgMs("com.disjoint"))
+        assertEquals("部分重叠 12:00-12:30 ∪ 12:20-13:00 = 60m", 60 * 60_000L, pkgMs("com.overlap"))
+        assertEquals("完全重叠 14:00-14:30 去重保持 30m", 30 * 60_000L, pkgMs("com.same"))
+    }
+
+    @Test
+    fun futurePausedOutsideHandoffWindowDoesNotRetroactivelyConfirmOldApp() {
+        // P2-3：无 E1 亮屏区间兜底时，旧应用 RESUMED -> 新应用 RESUMED -> 5 分钟后旧应用 PAUSED
+        // 超出 2s 手势交接窗口的未来 PAUSED 绝不得反向确认旧区间 09:00-09:30
+        val human = listOf(
+            humanEv(ms(day1, 9, 0), "ACTIVITY_RESUMED", "com.old"),
+            humanEv(ms(day1, 9, 30), "ACTIVITY_RESUMED", "com.new"),
+            humanEv(ms(day1, 9, 35), "ACTIVITY_PAUSED", "com.old"),
+            humanEv(ms(day1, 9, 40), "ACTIVITY_PAUSED", "com.new")
+        ).joinToString("\n")
+
+        val result = parseOf("", human)
+        assertTrue("超出交接窗口的未来 PAUSED 不得反向确认 com.old 旧区间", result.appUsage.none { it.pkg == "com.old" })
+        assertEquals(10 * 60_000L, result.appUsage.single { it.pkg == "com.new" }.totalMs)
+        assertEquals(10, result.days.getValue(day1).screenMin)
+    }
+
+    @Test
+    fun reenteredAppPausedWithinHandoffWindowDoesNotRetroactivelyConfirmOldSession() {
+        // P2-3 因果非重入校验：com.old 10:00 RESUMED -> com.new 10:10 RESUMED -> com.old 10:10:00.500 再次 RESUMED -> 10:10:01 PAUSED
+        // 10:10:01 的 PAUSED 属于新会话，绝不能反向确认 10:00-10:10 的旧区间
+        val t1000 = ms(day1, 10, 0)
+        val t1010 = ms(day1, 10, 10)
+        val events = listOf(
+            ev(t1000, "ACTIVITY_RESUMED", "com.old"),
+            ev(t1010, "ACTIVITY_RESUMED", "com.new"),
+            ev(t1010 + 500L, "ACTIVITY_RESUMED", "com.old"),
+            ev(t1010 + 1_000L, "ACTIVITY_PAUSED", "com.old")
+        )
+        val result = parseOf(checkin(emptyList(), events))
+        val oldMs = result.appUsage.firstOrNull { it.pkg == "com.old" }?.totalMs ?: 0L
+        assertTrue("新会话的 PAUSED 不得反向确认旧 10 分钟区间（实际 ${oldMs}ms）", oldMs < 60_000L)
+    }
+
+    @Test
+    fun sameSecondResumedPausedDoesNotLeakOpenForeground() {
+        // 真机 human dump 仅精确到秒：同秒内 RESUMED -> PAUSED -> STOPPED 必须保留原始因果序立即闭合，
+        // 绝不得因类型重排倒置成 PAUSED -> RESUMED 导致悬空到 24 分钟后息屏伪造前景时长
+        val human = listOf(
+            humanEv(ms(day1, 12, 54, 29), "ACTIVITY_RESUMED", "com.bbk.launcher2"),
+            humanEv(ms(day1, 12, 54, 29), "ACTIVITY_PAUSED", "com.bbk.launcher2"),
+            humanEv(ms(day1, 12, 54, 29), "ACTIVITY_STOPPED", "com.bbk.launcher2"),
+            humanEv(ms(day1, 13, 18, 20), "SCREEN_NON_INTERACTIVE")
+        ).joinToString("\n")
+
+        val result = parseOf("", human)
+        assertTrue(
+            "同秒 RESUMED->PAUSED->STOPPED 不得泄漏悬空 open 伪造 24 分钟前景时长",
+            result.appUsage.none { it.pkg == "com.bbk.launcher2" }
+        )
+    }
+
+    @Test
     fun eventDerivedAppDurationSplitsAcrossMidnight() {
         val day2 = day1.plusDays(1)
         val human = listOf(
