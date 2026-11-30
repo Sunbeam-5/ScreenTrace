@@ -261,4 +261,59 @@ class Batch14dAppDetailAndExclusionTest {
             db.daySummaryDao().get(day.toString(), "redmi-test")?.screenQuality
         )
     }
+
+    @Test
+    fun `M-LIVE-3 跨自然日实时封口应用时长不得标EXACT且正常闭合历史日不受误伤`() = runBlocking {
+        val d28 = LocalDate.of(2026, 11, 28)
+        val d29 = LocalDate.of(2026, 11, 29)
+        val d30 = LocalDate.of(2026, 11, 30)
+        val pulledAt = d30.atTime(2, 0).atZone(zone).toInstant().toEpochMilli()
+        val pipeline = IngestPipeline(db = db, localDeviceId = { "redmi-live" }, zone = zone)
+
+        // 1) 11-28 正常闭合历史日 + 11-29 23:00 起跨午夜至 11-30 02:00 实时封口
+        val human = listOf(
+            "user=0",
+            "    time=\"2026-11-28 10:00:00\" type=ACTIVITY_RESUMED package=com.closed.app flags=0x0",
+            "    time=\"2026-11-28 11:00:00\" type=ACTIVITY_PAUSED package=com.closed.app flags=0x0",
+            "    time=\"2026-11-29 23:00:00\" type=ACTIVITY_RESUMED package=com.screentrace.app flags=0x0",
+            "  Currently Active:com.screentrace.app, "
+        ).joinToString("\n")
+
+        val parsed = com.screentrace.app.data.parse.UsageDumpParser.parse(
+            "", human, zone, today = null, capturedAtMs = pulledAt
+        )
+        assertTrue(d29 in parsed.liveClosedDates)
+        assertTrue(d30 in parsed.liveClosedDates)
+        assertFalse("正常闭合历史日 11-28 不得进入 liveClosedDates", d28 in parsed.liveClosedDates)
+
+        assertTrue(pipeline.ingest(parsed, source = "shizuku", pulledAtMs = pulledAt).ok)
+
+        // 11-29 受跨午夜实时封口影响：screenQuality 与 app_usage.minutesQuality 均必为 PARTIAL，绝不得为 EXACT
+        assertEquals(
+            DataQualityValues.PARTIAL,
+            db.daySummaryDao().get(d29.toString(), "redmi-live")?.screenQuality
+        )
+        assertEquals(
+            "跨日实时封口涉及的 11-29 应用时长绝不得标 EXACT",
+            DataQualityValues.PARTIAL,
+            db.appUsageDao().get(d29.toString(), "com.screentrace.app", "redmi-live")?.minutesQuality
+        )
+        // 正常闭合历史日 11-28 不受误伤，保持 EXACT
+        assertEquals(
+            "正常闭合历史日 11-28 应用时长应保持 EXACT",
+            DataQualityValues.EXACT,
+            db.appUsageDao().get(d28.toString(), "com.closed.app", "redmi-live")?.minutesQuality
+        )
+
+        // 2) 不满足实时封口条件（无 Currently Active）时，11-29 不会凭空产出 com.screentrace.app
+        val humanNoActive = listOf(
+            "user=0",
+            "    time=\"2026-11-29 23:00:00\" type=ACTIVITY_RESUMED package=com.screentrace.app flags=0x0"
+        ).joinToString("\n")
+        val parsedNoActive = com.screentrace.app.data.parse.UsageDumpParser.parse(
+            "", humanNoActive, zone, today = null, capturedAtMs = pulledAt
+        )
+        assertTrue(parsedNoActive.liveClosedDates.isEmpty())
+        assertTrue(parsedNoActive.appUsage.none { it.pkg == "com.screentrace.app" })
+    }
 }

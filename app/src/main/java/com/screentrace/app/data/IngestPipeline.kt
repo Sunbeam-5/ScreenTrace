@@ -185,7 +185,12 @@ class IngestPipeline(
                         // P1-1：内置分类映射写库，用户覆盖在仓库读取层叠加
                         category = AppNames.categoryOf(row.pkg).name,
                         sourceDeviceId = src,
-                        minutesQuality = if (isPrimaryChannel && row.date.isBefore(pullDate) && row.date !in verdict.droppedDates) {
+                        minutesQuality = if (
+                            isPrimaryChannel &&
+                            row.date.isBefore(pullDate) &&
+                            row.date !in verdict.droppedDates &&
+                            row.date !in result.liveClosedDates
+                        ) {
                             DataQualityValues.EXACT
                         } else {
                             DataQualityValues.PARTIAL
@@ -321,9 +326,8 @@ class IngestPipeline(
                 // 仅对 ANCHOR_ONLY（endMs == null）按 (startMs, kind, evidenceType, sourceDeviceId) 幂等去重，
                 // 避免多次下拉刷新因 sourceDumpAt 变化重复堆叠同一锚点行（W1 WINDOW 读数仍按 sourceDumpAt 完整保留）。
                 if (result.screenEvidence.isNotEmpty()) {
-                    val existingAnchors = db.screenEvidenceDao().getAll()
+                    val existingAnchors = db.screenEvidenceDao().anchorsForDevice(src)
                         .asSequence()
-                        .filter { it.endMs == null && it.sourceDeviceId == src }
                         .map { Triple(it.startMs, it.kind, it.evidenceType) }
                         .toSet()
                     val seenIncomingAnchors = mutableSetOf<Triple<Long, String, String>>()

@@ -529,6 +529,10 @@ interface ScreenEvidenceDao {
     @Query("SELECT * FROM screen_evidence ORDER BY startMs")
     suspend fun getAll(): List<ScreenEvidenceEntity>
 
+    /** 按设备仅查未闭合锚点（endMs IS NULL），避免随 W1 WINDOW 行累积每次全表加载。 */
+    @Query("SELECT * FROM screen_evidence WHERE endMs IS NULL AND sourceDeviceId = :sourceDeviceId")
+    suspend fun anchorsForDevice(sourceDeviceId: String): List<ScreenEvidenceEntity>
+
     @Query("DELETE FROM screen_evidence")
     suspend fun deleteAll()
 
