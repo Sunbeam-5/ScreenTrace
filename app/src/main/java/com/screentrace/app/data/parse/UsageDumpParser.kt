@@ -1140,6 +1140,10 @@ object UsageDumpParser {
                         // 无 E1 保护且同包重复 RESUMED 间隔 > 60s 时重置起点，防跨夜孤儿虚增
                         if (!inE1(prev.ms, e.ms) && e.ms - prev.ms > 60_000L) {
                             open[e.user] = e
+                        } else if (prev.instanceId != null && e.instanceId != null && prev.instanceId != e.instanceId) {
+                            // 同包内切到新 Activity（无中间 PAUSED）：保留原起点 prev.ms，
+                            // 更新活跃 instanceId 为新 Activity，防旧 Activity 迟到 PAUSED/STOPPED 误关新会话
+                            open[e.user] = prev.copy(instanceId = e.instanceId)
                         }
                     }
                 }
@@ -1157,7 +1161,14 @@ object UsageDumpParser {
                             prev.pkg == e.pkg &&
                             prev.ms == e.ms &&
                             lastPausedMs[e.user to e.pkg] == e.ms
-                    if (!isTrailingStopOfPreviousActivity && prev != null && prev.pkg == e.pkg) {
+                    // P1 修复：当双方均携带 instanceId 且不相等时，e 属于同包旧 Activity 的迟到 PAUSED/STOPPED，
+                    // 严禁提前关闭当前活跃的新 Activity 会话
+                    val instanceMismatch =
+                        prev != null &&
+                            prev.instanceId != null &&
+                            e.instanceId != null &&
+                            prev.instanceId != e.instanceId
+                    if (!isTrailingStopOfPreviousActivity && !instanceMismatch && prev != null && prev.pkg == e.pkg) {
                         recordClosedSpan(prev.user, prev.pkg, prev.ms, e.ms)
                         open.remove(e.user)
                     } else if (!isTrailingStopOfPreviousActivity && e.instanceId != null) {

@@ -498,7 +498,7 @@ class RoomUsageRepository(
         val screenTotalMin = database.daySummaryDao().sumRange(start.toString(), end.toString())
             .sumOf { it.screenUnlockMin }
         val sharePercent = if (screenTotalMin > 0 && totalMinutes > 0) {
-            ((totalMinutes * 100.0) / screenTotalMin).roundToInt().coerceIn(0, 100)
+            ((totalMinutes * 100.0) / screenTotalMin).roundToInt().coerceAtLeast(0)
         } else {
             null
         }
