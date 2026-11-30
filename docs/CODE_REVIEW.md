@@ -2662,3 +2662,17 @@ checkin dump 头部 `Currently Active:com.screentrace.app`；今日 `day_summary
 | 核心修复（`f3e0fd1`） | **通过** | ① **`instanceId` 挂起栈恢复**：`UsageDumpParser` 提取可选 `instanceId`，`foregroundFromEvents()` 按 `(user, pkg, instanceId)` 挂起无 E1 兜底或 E1 内非紧邻手势打断的旧 Activity，等待其同 `instanceId` 的 `PAUSED`/`STOPPED` 闭合（保留同包重入清除守卫、`SCREEN_NON_INTERACTIVE`/块断档/`>6h` 清理与尾部不延展红线），同步恢复 `sample-checkin.txt` `2026-10-31` Golden 为 `2m`；② **跨账户 `SCREEN_INTERACTIVE` 隔离**：`SCREEN_INTERACTIVE` 仅清理本 `user`（或无独立 `SCREEN_INTERACTIVE` 流的 `user`）超时开放段，防止 `user=999` 开机延迟 2s 镜像误杀 `user=0` 已打开的桌面/应用会话；③ **同日 `HUMAN_RANGE` 兼容**：支持 `timeRange="YYYY/M/D H:mm–H:mm"` 省略右端日期格式 |
 | 单元测试与双变体构建 | **通过** | `UsageDumpParserTest` 新增 5 条回归用例；`:app:testDebugUnitTest` 与 `:app:testReleaseUnitTest`（`-Pksp.incremental=false --rerun-tasks`，含 `realDumpReconciliationInvariants`）均 **114 suites / 773 tests / 0 fail / 0 err / 0 skip**；`:app:assembleDebug`（`15,098,597` B）、`:app:assembleRelease`（`3,160,451` B，R8 + `lintVitalRelease` 通过） |
 | Redmi 真机实测 | **通过** | Redmi（`GAQOHMNFQWFUPBQO`）覆盖安装 Debug APK 并于 `10:07:29` 手动下拉刷新（`shizuku` 明文主导）：原丢失的 `09:17:02 -> 09:37:05` 20m 会话成功恢复并与前后合并为 `screen_session` `09:08:28 -> 10:06:36`（`58.13 min`）；`day_summary`（`2026-11-30`）`screenMin = 120`、`screenUnlockMin = 120`、`longestSessionMin = 58`；`hour_usage` `08/09/10 = 54/60/7`；`app_usage` `屏迹 95m + 系统桌面 23m + 小米设置 1m = 119m`；UI 实见 `今日亮屏 2小时` / `最长连续 58分钟` / `应用构成 共 1小时59分钟`；`logcat` **0 crash** |
+
+---
+
+## 批 14d：单应用详情页与统计排除列表（`Batch14d-AppDetailExclusion-0c76fd0` → `ead6e87`）
+
+> 复核范围：Drive `proposals/` 云端提案 `Batch14d-AppDetailExclusion-0c76fd0.patch` 合入本地并完成 3 项本地审校修复 + 3 项编译适配，提交为 `ead6e87`（16 files changed）。
+
+| 检查项 | 结论 | 详情 |
+| --- | --- | --- |
+| 本地审校与编译修复 | **已修复** | 1）`AppBreakdown.kt`：`BreakdownRowItem` 点击拦截修正为 `row.pkg != "_other_" && row.pkg != "other"`（对齐 `AppBreakdownMath.rows` 的 `"_other_"`）；<br>2）`AppViewModel.kt`：`loadAppDetail(...)` 增加 `appDetailJob?.cancel()`，且 `setAppCategory` / `setPackageExcluded` 的 `loadAppCategories()` / `loadAppDetail()` / `loadAll()` 移入 `persist(onDone = { ... })` 避免 DataStore 写前竞态；<br>3）`RoomUsageRepository.kt`：`appDetail(...)` 复用 `daySummaryDao().sumRange(...).sumOf { it.screenUnlockMin }` 保持快照一致，空行分类回退改为 `AppNames.categoryOf(pkg)`；<br>4）编译适配：`AppDetailScreen.kt` 改用顶层 `performTickHaptic(view)`，`AppNav.kt` 修正 `when (val p = page)` smart cast，`Batch14dAppDetailAndExclusionTest.kt` 改用 `Strategy.MERGE` |
+| 行为变异测试（`M-14D1 ~ M-14D3`） | **3/3 RED 拦截并字节级还原** | `M-14D1`（禁用 `BackupRepository` `restored.excludedPackages?.let`）、`M-14D2`（移除 `RoomUsageRepository.appRanking` 排除过滤）、`M-14D3`（硬编码 `hasNotifSource = true`）均触发 `*Batch14dAppDetailAndExclusionTest` FAIL（`rc=1`），随后源码 100% 还原 |
+| 单元测试（Debug + Release） | **115 suites / 777 tests / 0 fail / 0 err / 0 skip** | `.\gradlew.bat :app:testDebugUnitTest :app:testReleaseUnitTest "-Pksp.incremental=false" --rerun-tasks` 双变体全绿 |
+| APK 构建 | **通过** | `app-debug.apk` = **`14,523,969`** B；`app-release-unsigned.apk` = **`3,176,835`** B（含 R8 + `lintVitalRelease`） |
+| Redmi 真机实测（`GAQOHMNFQWFUPBQO`） | **通过** | 1）`TodayScreen` & `RankingScreen` 下钻 `屏迹` (`com.screentrace.app`)：`近 7 天`（`62小时`、占同期亮屏 `56%`、共 `7` 天、`63 次`、峰值 `19小时20分钟 11月29日`）切换 `近 30 天`（`249小时28分钟`、占同期亮屏 `67%`、共 `19` 天、`584 次`、峰值 `27小时32分钟`）均正常渲染；<br>2）`设置 -> 采集与数据 -> 统计排除列表` 开启排除 `系统桌面` 后首页应用构成由 `共 2小时49分钟` 降为 `共 2小时26分钟`（`系统桌面` 隐藏），而 `今日亮屏 2小时50分钟，目标 15小时，完成 18%` 物理亮屏口径不变；关闭排除后 `系统桌面` 完整恢复；`logcat -d -s AndroidRuntime:E FATAL:E` **0 crash** |
