@@ -496,7 +496,7 @@ class RoomUsageRepository(
         val peak = dailyPoints.filter { it.recorded && it.minutes > 0 }.maxByOrNull { it.minutes }
 
         val screenTotalMin = database.daySummaryDao().sumRange(start.toString(), end.toString())
-            .sumOf { it.screenUnlockMin }
+            .sumOf { it.screenMin }
         val sharePercent = if (screenTotalMin > 0 && totalMinutes > 0) {
             ((totalMinutes * 100.0) / screenTotalMin).roundToInt().coerceAtLeast(0)
         } else {

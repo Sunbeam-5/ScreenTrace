@@ -218,7 +218,7 @@ data class AppDetailData(
     val totalLaunches: Int,
     val peakDate: LocalDate?,
     val peakMinutes: Int,
-    /** 占同期物理亮屏总时长百分比（0..100），无同期亮屏数据时为 null。 */
+    /** 占同期物理亮屏总时长（`screenMin`，不扣锁屏）百分比（>= 0，不静默截断 >100% 异常值）；无同期亮屏数据时为 null。 */
     val sharePercent: Int?,
     val dailyPoints: List<AppDetailDay>,
     /** 是否有通知事件源（false 时 UI 显示「暂无通知记录」，严禁画假 0）。 */
