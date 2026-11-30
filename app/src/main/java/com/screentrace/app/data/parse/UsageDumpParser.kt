@@ -93,6 +93,8 @@ data class ParseResult(
     val observedWindow: BoundedObservedWindow? = null,
     /** D-07 Review 修复（P1-2）：屏幕状态机命中截断/异常的自然日集合（不计入 [isEmpty]）。 */
     val truncatedScreenDates: Set<LocalDate> = emptySet(),
+    /** 方案 2 实时封口涉及的自然日：供 IngestPipeline 独立降级 app_usage.minutesQuality 为 PARTIAL（不混同纯屏幕异常）。 */
+    val liveClosedDates: Set<LocalDate> = emptySet(),
     /** 批 13（§2.3 / §7-32）：多账户镜像事件跨账户收敛自检报告（不计入 [isEmpty]）。 */
     val mirrorAudit: MirrorConvergenceReport? = null
 ) {
@@ -741,6 +743,7 @@ object UsageDumpParser {
             rawEventMaxMs = merged.maxOfOrNull { it.ms },
             observedWindow = observedWindow,
             truncatedScreenDates = truncatedScreenDates,
+            liveClosedDates = foreground.liveClosedDates,
             mirrorAudit = converged.audit
         )
     }
