@@ -2628,3 +2628,21 @@ checkin dump 头部 `Currently Active:com.screentrace.app`；今日 `day_summary
 | 三项必做行为变异 | **通过** | **M-C1**（恢复尾部未闭合 `ON` 延展入 `screens`）→ `UsageDumpParserTest.unclosedScreenIntervalTruncatedToLastEvent` + `MultiDeviceAdaptationTest` 转红（2 failed）；**M-C2**（注释 `SCREEN_NON_INTERACTIVE` 收口 `open`）→ `UsageDumpParserTest.screenNonInteractiveTruncatesOpenForegroundApp` 转红（1 failed）；**M-C3**（恢复 `foregroundFromEvents` 尾部 `open.values -> endMs` 延展）→ `UsageDumpParserTest.trailingUnclosedForegroundDoesNotExtendToEndMs` 转红（1 failed）；逐字节还原（`BYTE_EXACT_EXIT=0`）后复跑全绿 |
 | 双变体全量单测与构建 | **通过** | `:app:testDebugUnitTest` 与 `:app:testReleaseUnitTest`（`-Pksp.incremental=false --rerun-tasks`，含 `realDumpReconciliationInvariants`）均 **114 suites / 763 tests / 0 fail / 0 err / 0 skip**；`:app:assembleDebug`（`14,474,817` B）、`:app:assembleRelease`（`3,144,067` B，R8 + `lintVitalRelease` 通过） |
 | Redmi 真机冒烟 | **通过** | Redmi（`GAQOHMNFQWFUPBQO`）覆盖安装 Debug APK，冷启动自动触发 Shizuku 明文主导拉取；「设置 → 关于与诊断」实见 `最近成功拉取：今天 17:31`、`来源 shizuku · 状态 OK · checkin 无数据（0.4MB/plain-nodata），本次明文主导；明文 1.0MB/plain+data`、`已入库 11月10日 – 11月28日，共 19 天`、`近 7 天无拉取缺口（失败记录 0 次）`；`logcat` **0 crash** |
+
+---
+
+## Batch 13 GPT 复审三项 P2Fix + 本地 10 天真机对账同秒因果序修复补记（2026-11-30，代码提交 `e80c31d`）
+
+> 审阅基线：`main` 代码提交 `e80c31d`（基于 `36c4329`，Room 保持 `v12`、备份保持 `schemaVersion = 7`）
+> 审阅结论：**通过（P2-1 / P2-2 / P2-3 + 同秒因果序泄漏修复全部落地闭环；M-P2-1 ~ M-P2-4 四项行为变异全部真红后逐字节还原；Debug / Release 双变体 114 suites / 768 tests / 0 fail / 0 err / 0 skip；Redmi 真机覆盖安装冷启动存活、logcat 0 crash）**
+
+### 1. 核验摘要
+
+| 核验维度 | 结果 | 依据 |
+|---|---|---|
+| 红线核对 | **通过** | 仅改 `UsageDumpParser.kt`、`UsageDumpParserTest.kt`、`MultiDeviceAdaptationTest.kt` 3 个文件；`README.md`、`app/proguard-rules.pro`、Room schema、备份格式、CR-28 / D-07 / RL-14 与小组件红线零改动；未引入 `android.widget.Toast` |
+| P2-1 ~ P2-3 核心修复 | **通过** | ① **P2-1**：`pairChannelScreensAndKeyguard()` 删除尾部 `kgOn -> channelLastSec` 延伸，仅显式闭合锁屏参与 `subKg()` 扣减，流内连续非镜像与尾部未闭合 `KEYGUARD_SHOWN` 统一落 `ScreenEvidenceRow(kind = "KEYGUARD", evidenceType = "ANCHOR", quality = "ANCHOR_ONLY", endMs = null)`；② **P2-2**：`ForegroundResult` 增 `pkgSpans`，`mergeChannelForegrounds()` 改按 `(user, pkg)` 执行 `SessionUnion.union()` 后按自然日切分汇总（非重叠保留、部分重叠取并集、完全重叠零双计）；③ **P2-3**：`hasImmediateHandoffClose` 将异包交接延迟闭合严格收紧为 `<= 2_000L` 且位于同包下次 `ACTIVITY_RESUMED` 之前，同步更新 `sample-checkin.txt` Golden（`09:06:46~09:07:36` = `1m`） |
+| 本地 10 天真机对账真 bug 捕获与根治 | **通过** | 首跑 `UsageDumpParserTest.realDumpReconciliationInvariants` 触发 `[2026-11-09] 应用合计 397min 超过亮屏 336min×1.15`；逐包溯源确认 P2-2 正确还原了 `user=999` `com.xiaomi.smarthome` 上午 `16.7m`（`30.8m → 47.46m`），从而暴露原有隐藏缺陷：`fgTypePriority` 将 `SCREEN_NON_INTERACTIVE (0)`、`PAUSED/STOPPED (1)` 排在 `RESUMED (3)` 之前，把秒级 `human` dump 中同秒闪现 `RESUMED -> PAUSED -> STOPPED`（`10:59:29`、`12:54:29` `com.bbk.launcher2`）倒排成悬空 `RESUMED`，多算约 `+30m`。修复：移除 `fgTypePriority` 改用稳定 `.sortedBy { it.ms }` 保留同秒原始日志因果序，并增 `lastPausedMs` 守卫避免同包同秒切 Activity（`PAUSED(A) -> RESUMED(B) -> STOPPED(A)`）时旧 `STOPPED` 误关新 `RESUMED`，补充 `sameSecondResumedPausedDoesNotLeakOpenForeground` 单测 |
+| 四项行为变异（M-P2-1 ~ M-P2-4） | **通过** | **M-P2-1**（恢复尾部未闭合 `KEYGUARD` 入 `kgSec`）→ `UsageDumpParserTest.kt:611` RED；**M-P2-2**（退回 `maxOf` 合并）→ `UsageDumpParserTest.kt:646` RED；**M-P2-3**（禁用 `2s` 交接窗口）→ `UsageDumpParserTest.kt:663` RED；**M-P2-4**（恢复 `foregroundFromEvents` 同秒 `PAUSED` 先于 `RESUMED` 倒排）→ `UsageDumpParserTest.kt:697` RED；4/4 逐字节还原（`RESTORED BYTE-EXACT: OK`） |
+| 双变体全量单测与构建 | **通过** | `:app:testDebugUnitTest` 与 `:app:testReleaseUnitTest`（`-Pksp.incremental=false --rerun-tasks`，含 `realDumpReconciliationInvariants`）均 **114 suites / 768 tests / 0 fail / 0 err / 0 skip**；`:app:assembleDebug`（`14,474,817` B）、`:app:assembleRelease`（`3,160,451` B，R8 + `lintVitalRelease` 通过） |
+| Redmi 真机冒烟 | **通过** | Redmi（`GAQOHMNFQWFUPBQO`）覆盖安装 Debug APK 并冷启动，进程稳定存活（PID `20663`），`logcat -d -s AndroidRuntime:E FATAL:E` **0 crash** |
