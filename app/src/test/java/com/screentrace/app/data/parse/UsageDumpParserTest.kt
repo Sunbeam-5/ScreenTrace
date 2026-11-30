@@ -23,14 +23,27 @@ class UsageDumpParserTest {
     private fun ms(date: LocalDate, hour: Int, minute: Int = 0, second: Int = 0): Long =
         date.atTime(hour, minute, second).atZone(zone).toInstant().toEpochMilli()
 
-    private fun ev(ms: Long, type: String, pkg: String = "android", channel: String? = null): String =
+    private fun ev(
+        ms: Long,
+        type: String,
+        pkg: String = "android",
+        channel: String? = null,
+        instanceId: String? = null
+    ): String =
         "      time=$ms type=$type package=$pkg" +
-            (channel?.let { " channelId=$it" } ?: "") + " flags=0x0"
+            (channel?.let { " channelId=$it" } ?: "") +
+            (instanceId?.let { " instanceId=$it" } ?: "") + " flags=0x0"
 
-    private fun humanEv(ms: Long, type: String, pkg: String = "android"): String =
+    private fun humanEv(
+        ms: Long,
+        type: String,
+        pkg: String = "android",
+        instanceId: String? = null
+    ): String =
         "    time=\"" + java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
             .format(java.time.Instant.ofEpochMilli(ms).atZone(zone)) +
-            "\" type=$type package=$pkg flags=0x0"
+            "\" type=$type package=$pkg" +
+            (instanceId?.let { " instanceId=$it" } ?: "") + " flags=0x0"
 
     private fun checkin(intervalLines: List<String>, events: List<String>, pkgs: List<String> = emptyList()): String =
         (intervalLines + events + pkgs).joinToString("\n")
@@ -698,6 +711,111 @@ class UsageDumpParserTest {
             "同秒 RESUMED->PAUSED->STOPPED 不得泄漏悬空 open 伪造 24 分钟前景时长",
             result.appUsage.none { it.pkg == "com.bbk.launcher2" }
         )
+    }
+
+    @Test
+    fun hyperosQuickstepBounceOverTwoSecondsRecoversFullSessionByInstanceId() {
+        // 真机 HyperOS 3 复现（2026-11-30 09:17:02 -> 09:37:05，无 SCREEN_NON_INTERACTIVE）：
+        // 09:37:02 手势切桌面并跳变两次，3s 后（>2s 交接窗口）原 instanceId=12864010 才到达 PAUSED/STOPPED
+        val iidApp = "12864010"
+        val iidHome = "35164118"
+        val human = listOf(
+            humanEv(ms(day1, 9, 17, 2), "ACTIVITY_RESUMED", "com.screentrace.app", instanceId = iidApp),
+            humanEv(ms(day1, 9, 37, 2), "ACTIVITY_RESUMED", "com.miui.home", instanceId = iidHome),
+            humanEv(ms(day1, 9, 37, 4), "ACTIVITY_PAUSED", "com.miui.home", instanceId = iidHome),
+            humanEv(ms(day1, 9, 37, 4), "ACTIVITY_STOPPED", "com.miui.home", instanceId = iidHome),
+            humanEv(ms(day1, 9, 37, 4), "ACTIVITY_RESUMED", "com.miui.home", instanceId = iidHome),
+            humanEv(ms(day1, 9, 37, 5), "ACTIVITY_PAUSED", "com.screentrace.app", instanceId = iidApp),
+            humanEv(ms(day1, 9, 37, 5), "ACTIVITY_STOPPED", "com.screentrace.app", instanceId = iidApp),
+            humanEv(ms(day1, 9, 37, 6), "ACTIVITY_PAUSED", "com.miui.home", instanceId = iidHome)
+        ).joinToString("\n")
+
+        val result = parseOf("", human)
+        val app = result.appUsage.single { it.date == day1 && it.pkg == "com.screentrace.app" }
+        assertEquals("09:17:02 -> 09:37:05 共 20 分 03 秒", 1_203_000L, app.totalMs)
+        assertEquals(20, result.days.getValue(day1).screenMin)
+    }
+
+    @Test
+    fun reenteredAppWithInstanceIdDoesNotRetroactivelyConfirmOldSuspendedSession() {
+        // 非重入守卫（带 instanceId）：旧会话 instanceId=101 被切走后，同包新会话 instanceId=202 再次 RESUMED，
+        // 旧挂起项必须立即作废，新会话的 PAUSED(202) 与迟到的 PAUSED(101) 均不得反向确认 10:00-10:10 旧区间
+        val t1000 = ms(day1, 10, 0)
+        val t1010 = ms(day1, 10, 10)
+        val events = listOf(
+            ev(t1000, "ACTIVITY_RESUMED", "com.old", instanceId = "101"),
+            ev(t1010, "ACTIVITY_RESUMED", "com.new", instanceId = "303"),
+            ev(t1010 + 500L, "ACTIVITY_RESUMED", "com.old", instanceId = "202"),
+            ev(t1010 + 1_000L, "ACTIVITY_PAUSED", "com.old", instanceId = "202"),
+            ev(t1010 + 1_500L, "ACTIVITY_PAUSED", "com.old", instanceId = "101")
+        )
+        val result = parseOf(checkin(emptyList(), events))
+        val oldMs = result.appUsage.firstOrNull { it.pkg == "com.old" }?.totalMs ?: 0L
+        assertTrue("同包重入后旧挂起实例不得反向确认 10 分钟区间（实际 ${oldMs}ms）", oldMs < 60_000L)
+    }
+
+    @Test
+    fun unclosedSuspendedInstanceDoesNotExtendToScreenOffOrEndMs() {
+        // 被挂起但从未收到自身 PAUSED/STOPPED（如进程被杀）的实例，在息屏或流尾不得延展伪造时长
+        val human = listOf(
+            humanEv(ms(day1, 9, 0, 0), "ACTIVITY_RESUMED", "com.killed", instanceId = "111"),
+            humanEv(ms(day1, 9, 10, 0), "ACTIVITY_RESUMED", "com.other", instanceId = "222"),
+            humanEv(ms(day1, 9, 15, 0), "ACTIVITY_PAUSED", "com.other", instanceId = "222"),
+            humanEv(ms(day1, 9, 30, 0), "SCREEN_NON_INTERACTIVE"),
+            humanEv(ms(day1, 10, 0, 0), "ACTIVITY_RESUMED", "com.tail", instanceId = "333"),
+            humanEv(ms(day1, 10, 20, 0), "ACTIVITY_RESUMED", "com.tailnext", instanceId = "444"),
+            humanEv(ms(day1, 10, 25, 0), "ACTIVITY_PAUSED", "com.tailnext", instanceId = "444")
+        ).joinToString("\n")
+
+        val result = parseOf("", human)
+        assertTrue("息屏前未闭合挂起实例 com.killed 不得伪造时长", result.appUsage.none { it.pkg == "com.killed" })
+        assertTrue("流尾未闭合挂起实例 com.tail 不得伪造时长", result.appUsage.none { it.pkg == "com.tail" })
+        assertEquals(5 * 60_000L, result.appUsage.single { it.pkg == "com.other" }.totalMs)
+        assertEquals(5 * 60_000L, result.appUsage.single { it.pkg == "com.tailnext" }.totalMs)
+    }
+
+    @Test
+    fun crossUserBootDelayedScreenInteractiveDoesNotClearPrimaryUserOpenForeground() {
+        // 真机 HyperOS 3 开机现象：user=0 在 08:06:23 SCREEN_INTERACTIVE + RESUMED 桌面，
+        // user=999 在 08:06:25 延迟 2s 发出镜像 SCREEN_INTERACTIVE（> 1000ms），不得清掉 user=0 的桌面开放段；
+        // 同时同一 user=0 自身延迟到达的 SCREEN_INTERACTIVE（> 1000ms）仍必须清理 user=0 的旧孤儿。
+        val human = listOf(
+            "user=0",
+            humanEv(ms(day1, 8, 6, 23), "SCREEN_INTERACTIVE"),
+            humanEv(ms(day1, 8, 6, 23), "ACTIVITY_RESUMED", "com.miui.home", instanceId = "10"),
+            humanEv(ms(day1, 8, 26, 39), "ACTIVITY_PAUSED", "com.miui.home", instanceId = "10"),
+            humanEv(ms(day1, 9, 0, 0), "ACTIVITY_RESUMED", "com.stale", instanceId = "20"),
+            humanEv(ms(day1, 9, 5, 0), "SCREEN_INTERACTIVE"),
+            humanEv(ms(day1, 9, 6, 0), "ACTIVITY_PAUSED", "com.stale", instanceId = "20"),
+            "user=999",
+            humanEv(ms(day1, 8, 6, 25), "SCREEN_INTERACTIVE")
+        ).joinToString("\n")
+
+        val result = parseOf("", human)
+        val home = result.appUsage.single { it.date == day1 && it.pkg == "com.miui.home" }
+        assertEquals("08:06:23 -> 08:26:39 共 20 分 16 秒", 1_216_000L, home.totalMs)
+        assertTrue("同 user 自身延迟 5m 的 SCREEN_INTERACTIVE 仍应清理孤儿 com.stale", result.appUsage.none { it.pkg == "com.stale" })
+        assertEquals(20, result.days.getValue(day1).screenMin)
+    }
+
+    @Test
+    fun sameDayHumanInMemoryTimeRangeParsesCorrectly() {
+        // HyperOS 3 同日 In-memory timeRange 省略右端日期：timeRange="2026/11/03 09:26–09:40"
+        val day2 = day1.plusDays(1)
+        val human = listOf(
+            humanEv(ms(day2, 8, 0, 0), "SCREEN_INTERACTIVE"),
+            humanEv(ms(day2, 8, 1, 0), "SCREEN_NON_INTERACTIVE"),
+            "  In-memory daily stats",
+            "  timeRange=\"${day1.year}/${day1.monthValue}/${day1.dayOfMonth} 09:26–09:40\"",
+            "    packages",
+            "      package=com.screentrace.app totalTimeUsed=\"11:02\" lastTimeUsed=\"2026-11-03 09:38:30\" appLaunchCount=2",
+            "  In-memory weekly stats"
+        ).joinToString("\n")
+
+        val result = parseOf("", human)
+        val row = result.appUsage.single { it.pkg == "com.screentrace.app" }
+        assertEquals("同日 timeRange 应归属到 2026-11-03 而非末条事件所在日 2026-11-04", day1, row.date)
+        assertEquals(662_000L, row.totalMs)
     }
 
     @Test

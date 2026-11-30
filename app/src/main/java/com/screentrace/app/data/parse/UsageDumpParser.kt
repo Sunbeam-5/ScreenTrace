@@ -153,17 +153,19 @@ object UsageDumpParser {
     private val SCREEN_CHECKIN = Regex("""screen-interactive: (\d+)x for (\d+)""")
     private val SCREEN_HUMAN = Regex("""screen-interactive: (\d+)x for "([\d:]+)"""")
     private val CHANNEL = Regex("""channelId=(\S+)""")
+    private val INSTANCE_ID = Regex("""instanceId=(\d+)""")
     private val USER_HEADER = Regex("""^\s*user=(\d+)""")
     private val HUMAN_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
 
     /**
-     * 明文 `In-memory daily stats` 段的时间窗：`timeRange="2026/11/10 09:15 – 2026/11/11 08:55"`。
+     * 明文 `In-memory daily stats` 段的时间窗：`timeRange="2026/11/10 09:15 – 2026/11/11 08:55"`
+     * 或同日简写 `timeRange="2026/11/30 09:26–09:40"`（HyperOS 3 实测同日省略右端日期）。
      *
      * 分隔符在不同 ROM / Android 版本上见过 en dash（U+2013）、连字符、波浪号三种，
      * 一律按「任意非数字非空格符号」接受，别把解析挂在排版字符上。
      */
     private val HUMAN_RANGE = Regex(
-        """timeRange="(\d{4}/\d{1,2}/\d{1,2} \d{1,2}:\d{2})\s*[^\d\s]\s*(\d{4}/\d{1,2}/\d{1,2} \d{1,2}:\d{2})""""
+        """timeRange="(\d{4}/\d{1,2}/\d{1,2}) (\d{1,2}:\d{2})\s*[^\d\s]\s*(?:(\d{4}/\d{1,2}/\d{1,2}) )?(\d{1,2}:\d{2})""""
     )
     private val HUMAN_RANGE_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy/M/d H:mm")
 
@@ -196,7 +198,8 @@ object UsageDumpParser {
         val type: String,
         val pkg: String,
         val channelId: String?,
-        val user: Int
+        val user: Int,
+        val instanceId: String? = null
     )
 
     private data class PkgAgg(val pkg: String, val totalMs: Long, val launches: Int)
@@ -249,13 +252,15 @@ object UsageDumpParser {
                         val type = EventTypes.normalize(evMatch.groupValues[2])
                         if (type != null) {
                             val ch = if (line.contains("channelId=")) CHANNEL.find(line)?.groupValues?.get(1) else null
+                            val iid = if (line.contains("instanceId=")) INSTANCE_ID.find(line)?.groupValues?.get(1) else null
                             checkinEvents.add(
                                 RawEvent(
                                     evMatch.groupValues[1].toLong(),
                                     type,
                                     evMatch.groupValues[3],
                                     ch,
-                                    currentUser
+                                    currentUser,
+                                    iid
                                 )
                             )
                         }
@@ -299,10 +304,14 @@ object UsageDumpParser {
                 } else {
                     // 窗口边界只认 In-memory 段内的那一行
                     if (line.contains("timeRange=")) {
-                        HUMAN_RANGE.find(line)?.let {
-                            val s = LocalDateTime.parse(it.groupValues[1], HUMAN_RANGE_TIME)
+                        HUMAN_RANGE.find(line)?.let { m ->
+                            val startDate = m.groupValues[1]
+                            val startTime = m.groupValues[2]
+                            val endDate = m.groupValues[3].ifEmpty { startDate }
+                            val endTime = m.groupValues[4]
+                            val s = LocalDateTime.parse("$startDate $startTime", HUMAN_RANGE_TIME)
                                 .atZone(zone).toInstant().toEpochMilli()
-                            val e = LocalDateTime.parse(it.groupValues[2], HUMAN_RANGE_TIME)
+                            val e = LocalDateTime.parse("$endDate $endTime", HUMAN_RANGE_TIME)
                                 .atZone(zone).toInstant().toEpochMilli()
                             if (e > s) humanRanges[humanUser] = s to e
                         }
@@ -328,13 +337,15 @@ object UsageDumpParser {
                     val type = EventTypes.normalize(evMatch.groupValues[2])
                     if (type != null) {
                         val ch = if (line.contains("channelId=")) CHANNEL.find(line)?.groupValues?.get(1) else null
+                        val iid = if (line.contains("instanceId=")) INSTANCE_ID.find(line)?.groupValues?.get(1) else null
                         humanEvents.add(
                             RawEvent(
                                 LocalDateTimeMs(evMatch.groupValues[1], zone),
                                 type,
                                 evMatch.groupValues[3],
                                 ch,
-                                humanUser
+                                humanUser,
+                                iid
                             )
                         )
                     }
@@ -1043,7 +1054,14 @@ object UsageDumpParser {
             return false
         }
 
+        val usersWithScreenInteractive = sorted.asSequence()
+            .filter { it.type == "SCREEN_INTERACTIVE" }
+            .map { it.user }
+            .toSet()
+
         val open = mutableMapOf<Int, RawEvent>() // user → 当前前台的 RESUMED 事件
+        // 被异包手势切换/浮窗暂时压后台的 Activity（按 (user, pkg, instanceId) 挂起，等待自身同 instanceId 的 PAUSED/STOPPED）
+        val suspended = mutableMapOf<Triple<Int, String, String>, RawEvent>()
         val lastPausedMs = mutableMapOf<Pair<Int, String>, Long>() // (user, pkg) → 最近一次 PAUSED 时间戳
         var prevEvMs: Long? = null
 
@@ -1053,9 +1071,13 @@ object UsageDumpParser {
             if (lastMs != null) {
                 if (hasBlockBreakBetween(lastMs, e.ms)) {
                     open.clear()
+                    suspended.clear()
                 } else if (e.ms - lastMs > silentGapMaxMs) {
                     for ((u, prev) in open.entries.toList()) {
                         if (!inE1(prev.ms, e.ms)) open.remove(u)
+                    }
+                    for ((k, sp) in suspended.entries.toList()) {
+                        if (!inE1(sp.ms, e.ms)) suspended.remove(k)
                     }
                 }
             }
@@ -1067,21 +1089,45 @@ object UsageDumpParser {
                         recordClosedSpan(prev.user, prev.pkg, prev.ms, e.ms)
                     }
                     open.clear()
+                    // 被压住且未收到自身 PAUSED/STOPPED 的条目绝不延伸到息屏（防进程被杀后伪造时长）
+                    suspended.clear()
                 }
                 "SCREEN_INTERACTIVE" -> {
+                    // 仅清理当前用户自身的开放会话（以及没有独立 SCREEN_INTERACTIVE 流的用户）；
+                    // 防止 user=999 开机延迟 2s 到达的镜像 SCREEN_INTERACTIVE 误杀 user=0 已开始的前台会话。
                     for ((u, prev) in open.entries.toList()) {
-                        if (e.ms - prev.ms > MIRROR_TOLERANCE_MS) {
+                        if ((u == e.user || u !in usersWithScreenInteractive) &&
+                            e.ms - prev.ms > MIRROR_TOLERANCE_MS
+                        ) {
                             open.remove(u)
+                        }
+                    }
+                    for ((k, sp) in suspended.entries.toList()) {
+                        if ((sp.user == e.user || sp.user !in usersWithScreenInteractive) &&
+                            e.ms - sp.ms > MIRROR_TOLERANCE_MS
+                        ) {
+                            suspended.remove(k)
                         }
                     }
                 }
                 "ACTIVITY_RESUMED" -> {
+                    // 非重入守卫：同 (user, pkg) 再次进入前台时，作废尚未闭合的旧挂起实例，绝不用新会话的 PAUSED 反向确认旧段
+                    for (k in suspended.keys.filter { it.first == e.user && it.second == e.pkg }) {
+                        suspended.remove(k)
+                    }
                     val prev = open[e.user]
                     if (prev != null && prev.pkg != e.pkg) {
-                        val hasEvidence = inE1(prev.ms, e.ms) ||
-                            hasImmediateHandoffClose(idx, prev.user, prev.pkg)
+                        val immediateHandoff = hasImmediateHandoffClose(idx, prev.user, prev.pkg)
+                        val hasEvidence = inE1(prev.ms, e.ms) || immediateHandoff
                         if (hasEvidence) {
                             recordClosedSpan(prev.user, prev.pkg, prev.ms, e.ms)
+                            if (!immediateHandoff && prev.instanceId != null) {
+                                // E1 内非紧邻交接（如取消手势上滑/浮窗）：保留剩余段至自身 PAUSED/STOPPED
+                                suspended[Triple(prev.user, prev.pkg, prev.instanceId)] = prev.copy(ms = e.ms)
+                            }
+                        } else if (prev.instanceId != null) {
+                            // 无 E1 兜底且交接窗口 >2s（如 HyperOS QuickStep 悬停 3s）：挂起等待同 instanceId 闭合事件
+                            suspended[Triple(prev.user, prev.pkg, prev.instanceId)] = prev
                         }
                         open[e.user] = e
                         val key = Triple(e.user, Instant.ofEpochMilli(e.ms).atZone(zone).toLocalDate(), e.pkg)
@@ -1114,11 +1160,16 @@ object UsageDumpParser {
                     if (!isTrailingStopOfPreviousActivity && prev != null && prev.pkg == e.pkg) {
                         recordClosedSpan(prev.user, prev.pkg, prev.ms, e.ms)
                         open.remove(e.user)
+                    } else if (!isTrailingStopOfPreviousActivity && e.instanceId != null) {
+                        val sp = suspended.remove(Triple(e.user, e.pkg, e.instanceId))
+                        if (sp != null) {
+                            recordClosedSpan(sp.user, sp.pkg, sp.ms, e.ms)
+                        }
                     }
                 }
             }
         }
-        // R11 裁断二：尾部未闭合 ACTIVITY_RESUMED 仅保留启动次数，绝不延展至 endMs 伪造时长
+        // R11 裁断二：尾部未闭合 ACTIVITY_RESUMED（含 open 与 suspended）仅保留启动次数，绝不延展至 endMs 伪造时长
         return ForegroundResult(ms, launches, spans, pkgSpans)
     }
 
