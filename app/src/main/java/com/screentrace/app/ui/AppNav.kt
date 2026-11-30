@@ -257,6 +257,9 @@ fun AppNav(
     val collectionVerdict by viewModel.collectionVerdict
     val diagnosticSnapshot by viewModel.diagnosticSnapshot
     val appCategories by viewModel.appCategories
+    val excludedPackages by viewModel.excludedPackages
+    val appDetailState by viewModel.appDetailState
+    val appDetailDays by viewModel.appDetailDays
     val onboardingDone by viewModel.onboardingDone
     val customThemeSeed by viewModel.customThemeSeed
     val webdavUrl by viewModel.webdavUrl
@@ -287,9 +290,11 @@ fun AppNav(
     // §5.8：进设置页时重探一次两条通道的授权状态——用户常是「去 Shizuku 里点完授权再切回来」，
     // 只在冷启动时探一次会一直显示「未授权」。分类页每次进入重读，改完立刻能看到新分类。
     LaunchedEffect(page, pulling) {
-        when (page) {
+        when (val p = page) {
             is AppPage.Settings -> viewModel.refreshChannelStatuses()
             is AppPage.AppCategories -> viewModel.loadAppCategories()
+            is AppPage.ExcludedApps -> viewModel.loadAppCategories()
+            is AppPage.AppDetail -> viewModel.loadAppDetail(p.pkg, appDetailDays)
             else -> Unit
         }
     }
@@ -709,6 +714,7 @@ fun AppNav(
                                     // 首次 dump 要十几秒：这期间显示「正在读取」，而不是「尚无使用记录」
                                     pulling = pulling,
                                     onOpenRanking = viewModel::openRanking,
+                                    onOpenAppDetail = viewModel::openAppDetail,
                                     onRetry = viewModel::reload,
                                     onOpenUnlock = viewModel::openUnlockDetail,
                                     onOpenNotification = viewModel::openNotificationDetail
@@ -834,6 +840,16 @@ fun AppNav(
                                     subtitle = null,
                                     onBack = viewModel::goBack
                                 )
+                                is AppPage.ExcludedApps -> AppHeader(
+                                    title = "统计排除列表",
+                                    subtitle = null,
+                                    onBack = viewModel::goBack
+                                )
+                                is AppPage.AppDetail -> AppHeader(
+                                    title = detail.name.ifBlank { detail.pkg },
+                                    subtitle = "近 ${appDetailDays} 天",
+                                    onBack = viewModel::goBack
+                                )
                                 is AppPage.UnlockDetail -> AppHeader(
                                     title = "解锁详情",
                                     subtitle = null,
@@ -865,7 +881,8 @@ fun AppNav(
                             when (detail) {
                                 is AppPage.Ranking -> RankingScreen(
                                     state = rankingState,
-                                    onRetry = viewModel::reload
+                                    onRetry = viewModel::reload,
+                                    onAppClick = viewModel::openAppDetail
                                 )
                                 is AppPage.Settings -> SettingsScreen(
                                     dailyGoalMin = dailyGoalMin,
@@ -879,6 +896,8 @@ fun AppNav(
                                     onRefreshStatuses = viewModel::refreshChannelStatuses,
                                     coverage = coverage,
                                     onOpenAppCategories = viewModel::openAppCategories,
+                                    excludedAppsCount = excludedPackages.size,
+                                    onOpenExcludedApps = viewModel::openExcludedApps,
                                     themeVariant = variant,
                                     onOpenStyleSheet = { showStyleSheet = true },
                                     customThemeEnabled = customThemeSeed != null,
@@ -967,6 +986,21 @@ fun AppNav(
                                     state = appCategories,
                                     onSetCategory = viewModel::setAppCategory,
                                     onRetry = viewModel::loadAppCategories
+                                )
+                                is AppPage.ExcludedApps -> ExcludedAppsScreen(
+                                    state = appCategories,
+                                    excludedPackages = excludedPackages,
+                                    onToggleExcluded = viewModel::setPackageExcluded,
+                                    onOpenAppDetail = viewModel::openAppDetail,
+                                    onRetry = viewModel::loadAppCategories
+                                )
+                                is AppPage.AppDetail -> AppDetailScreen(
+                                    state = appDetailState,
+                                    days = appDetailDays,
+                                    onDaysChange = viewModel::setAppDetailDays,
+                                    onSetCategory = viewModel::setAppCategory,
+                                    onSetExcluded = viewModel::setPackageExcluded,
+                                    onRetry = { viewModel.loadAppDetail(detail.pkg, appDetailDays) }
                                 )
                                 is AppPage.UnlockDetail -> UnlockDetailScreen(
                                     state = unlockDetail,
@@ -1222,6 +1256,8 @@ private fun detailOf(page: AppPage): AppPage? = when (page) {
     is AppPage.Period -> page
     is AppPage.AppCategories -> page
     is AppPage.CloudSync -> page
+    is AppPage.AppDetail -> page
+    is AppPage.ExcludedApps -> page
     else -> null
 }
 

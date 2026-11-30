@@ -195,6 +195,40 @@ data class NotificationCounts(val interruptions: Int, val seen: Int)
  */
 data class AppCategoryRow(val pkg: String, val name: String, val category: AppCategory)
 
+/** 批 14d（1A）：单应用详情页逐日数据点（分钟与启动次数）。 */
+data class AppDetailDay(
+    val date: LocalDate,
+    val minutes: Int,
+    val launches: Int,
+    val recorded: Boolean
+)
+
+/**
+ * 批 14d（1A）：单应用详情页统一聚合结果（基于现有 `app_usage` / `notification_event` / `day_summary`，
+ * 零数据库 schema 迁移，不编造单应用分小时分布）。
+ */
+data class AppDetailData(
+    val pkg: String,
+    val name: String,
+    val category: AppCategory,
+    val selection: DateSelection,
+    val totalMinutes: Int,
+    val activeDays: Int,
+    val dailyAverageMin: Int?,
+    val totalLaunches: Int,
+    val peakDate: LocalDate?,
+    val peakMinutes: Int,
+    /** 占同期物理亮屏总时长百分比（0..100），无同期亮屏数据时为 null。 */
+    val sharePercent: Int?,
+    val dailyPoints: List<AppDetailDay>,
+    /** 是否有通知事件源（false 时 UI 显示「暂无通知记录」，严禁画假 0）。 */
+    val hasNotificationSource: Boolean,
+    val notificationInterruptions: Int,
+    val notificationSeen: Int,
+    /** 当前是否位于统计排除列表（排除不影响详情页查看历史，仅隐藏于应用构成与排行）。 */
+    val excluded: Boolean
+)
+
 /**
  * 数据层契约（§6「定契约」第一步）。UI / ViewModel 只依赖这个接口，
  * 不直接执行 Room 查询、日期聚合或业务计算。
@@ -298,6 +332,9 @@ interface UsageRepository {
      * 而不是画一个空壳列表（§6 不画假界面）。
      */
     suspend fun appCategories(): List<AppCategoryRow> = emptyList()
+
+    /** 批 14d（1A）：单应用详情查询（默认 null 兼容既有测试 Fake）。 */
+    suspend fun appDetail(pkg: String, selection: DateSelection): AppDetailData? = null
 
     suspend fun pullLatest(): PullResult
 }

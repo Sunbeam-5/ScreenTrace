@@ -135,6 +135,29 @@ class SettingsStore(
         prefs[CATEGORY_OVERRIDES] = current.filterNot { it.startsWith("$pkg=") }.toSet() + "$pkg=${category.name}"
     }
 
+    /**
+     * 批 14d（2A）：统计排除包名集合（仅影响应用构成/排行展示，不删改底层原始入库数据，
+     * 也不扣减设备级物理亮屏总时长）。随备份 `BackupSettings.excludedPackages` 导出恢复。
+     */
+    val excludedPackages: Flow<Set<String>> = dataStore.data.map { prefs ->
+        (prefs[EXCLUDED_PACKAGES] ?: emptySet())
+            .asSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .toSet()
+    }
+
+    suspend fun setExcludedPackages(pkgs: Set<String>) = dataStore.edit { prefs ->
+        prefs[EXCLUDED_PACKAGES] = pkgs.asSequence().map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+    }
+
+    suspend fun setPackageExcluded(pkg: String, excluded: Boolean) = dataStore.edit { prefs ->
+        val clean = pkg.trim()
+        if (clean.isEmpty()) return@edit
+        val current = prefs[EXCLUDED_PACKAGES] ?: emptySet()
+        prefs[EXCLUDED_PACKAGES] = if (excluded) current + clean else current - clean
+    }
+
     // ---- CR-15 ③ 批 C：本机设备身份（§5.10；只存 DataStore，不进 Room / 备份 settings）----
 
     /**
@@ -361,6 +384,7 @@ class SettingsStore(
         private val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
         private val LOW_USAGE_THRESHOLD_MIN = intPreferencesKey("low_usage_threshold_min")
         private val CATEGORY_OVERRIDES = stringSetPreferencesKey("category_overrides")
+        private val EXCLUDED_PACKAGES = stringSetPreferencesKey("excluded_packages")
         private val ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
         private val CUSTOM_THEME_SEED = androidx.datastore.preferences.core.longPreferencesKey("custom_theme_seed")
         private val WEBDAV_URL = stringPreferencesKey("webdav_url")

@@ -56,7 +56,8 @@ import kotlin.math.sin
 fun AppBreakdownSection(
     rows: List<BreakdownRow>,
     dayPercent: Int?,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onAppClick: ((pkg: String, name: String) -> Unit)? = null
 ) {
     if (rows.isEmpty()) return
     val palette = LocalFreshPalette.current
@@ -85,7 +86,7 @@ fun AppBreakdownSection(
 
         // 行式图例：高 34，圆点 → 真应用图标 → 名称 → 时长 → 占比
         Column(modifier = Modifier.fillMaxWidth()) {
-            rows.forEach { row -> BreakdownRowItem(row = row, dotColor = colors[row.colorIndex]) }
+            rows.forEach { row -> BreakdownRowItem(row = row, dotColor = colors[row.colorIndex], onAppClick = onAppClick) }
         }
 
         DayNightBar(dayPercent = dayPercent)
@@ -93,12 +94,25 @@ fun AppBreakdownSection(
 }
 
 @Composable
-private fun BreakdownRowItem(row: BreakdownRow, dotColor: Color) {
+private fun BreakdownRowItem(
+    row: BreakdownRow,
+    dotColor: Color,
+    onAppClick: ((pkg: String, name: String) -> Unit)? = null
+) {
     val palette = LocalFreshPalette.current
+    val clickable = onAppClick != null && row.pkg.isNotBlank() && row.pkg != "_other_" && row.pkg != "other"
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 34.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .then(
+                if (clickable) {
+                    Modifier.clickable(role = Role.Button) { onAppClick?.invoke(row.pkg, row.name) }
+                } else {
+                    Modifier
+                }
+            )
             .semantics(mergeDescendants = true) {}
             .padding(vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,

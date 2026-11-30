@@ -258,7 +258,8 @@ class BackupRepository(
             customThemeSeed = runCatching { store.customThemeSeed.first() }.getOrNull(),
             pullFrequency = runCatching { store.pullFrequency.first().name }.getOrNull(),
             categoryOverrides = overrides.mapValues { it.value.name },
-            alertEnabled = null // 批 11 才有真实开关
+            alertEnabled = null, // 批 11 才有真实开关
+            excludedPackages = runCatching { store.excludedPackages.first().sorted() }.getOrNull()
         )
     }
 
@@ -914,6 +915,9 @@ class BackupRepository(
                 runCatching { AppCategory.valueOf(name) }.getOrNull()?.let { pkg to it }
             }.toMap()
             store.setCategoryOverrides(overrides)
+        }
+        restored.excludedPackages?.let { list ->
+            store.setExcludedPackages(list.asSequence().map { it.trim() }.filter { it.isNotEmpty() }.toSet())
         }
         return true
     }

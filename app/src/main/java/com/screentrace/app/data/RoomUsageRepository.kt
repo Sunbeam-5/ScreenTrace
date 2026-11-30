@@ -2,6 +2,8 @@ package com.screentrace.app.data
 
 import com.screentrace.app.contract.AppUsage
 import com.screentrace.app.contract.AppCategoryRow
+import com.screentrace.app.contract.AppDetailData
+import com.screentrace.app.contract.AppDetailDay
 import com.screentrace.app.contract.CalendarLevel
 import com.screentrace.app.contract.DateSelection
 import com.screentrace.app.contract.DailyPoint
@@ -25,6 +27,7 @@ import kotlinx.coroutines.flow.first
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlin.math.roundToInt
 import java.time.temporal.TemporalAdjusters
 
 /**
@@ -202,9 +205,11 @@ class RoomUsageRepository(
         limit: Int
     ): Map<LocalDate, List<AppUsage>> {
         val overrides = settings?.categoryOverrides?.first() ?: emptyMap()
+        val excluded = settings?.excludedPackages?.first() ?: emptySet()
         return com.screentrace.app.uikit.PerfProbe.measure("Room/topAppsPerDay") {
             db.appUsageDao()
                 .rowsBetween(selection.startDate.toString(), selection.endDate.toString())
+                .filterNot { it.pkg in excluded }
             .groupBy { it.date }
             .mapNotNull { (dateKey, rows) ->
                 val date = runCatching { LocalDate.parse(dateKey) }.getOrNull() ?: return@mapNotNull null
@@ -238,11 +243,13 @@ class RoomUsageRepository(
     }
 
     override suspend fun appRanking(selection: DateSelection, limit: Int): List<AppUsage> {
-        // 分类覆盖（用户修改）读取层叠加，优先于库内默认（§4，6a 评审 P1-1）
+        // 分类覆盖（用户修改）与统计排除名单（批 14d 2A）均在读取层叠加，不动底层原始入库数据
         val overrides = settings?.categoryOverrides?.first() ?: emptyMap()
+        val excluded = settings?.excludedPackages?.first() ?: emptySet()
         return com.screentrace.app.uikit.PerfProbe.measure("Room/appRanking") {
             db.appUsageDao()
                 .sumBetween(selection.startDate.toString(), selection.endDate.toString())
+                .filterNot { it.pkg in excluded }
                 .take(limit)
                 .map {
                     AppUsage(
@@ -437,6 +444,96 @@ class RoomUsageRepository(
                 ?.takeIf { it.isNotBlank() }
                 ?: AppNames.nameOf(pkg)
         }
+
+    override suspend fun appDetail(pkg: String, selection: DateSelection): AppDetailData {
+        val database = db
+        val overrides = settings?.categoryOverrides?.first() ?: emptyMap()
+        val excluded = settings?.excludedPackages?.first() ?: emptySet()
+        val start = selection.startDate
+        val end = selection.endDate
+
+        val rawRows = database.appUsageDao()
+            .rowsBetween(start.toString(), end.toString())
+            .filter { it.pkg == pkg }
+
+        // 按自然日跨来源合并（SUM 分钟与启动数），真名优先
+        val byDate = rawRows.groupBy { it.date }.mapValues { (_, sameDay) ->
+            val minutes = sameDay.sumOf { it.minutes }
+            val launches = sameDay.sumOf { it.launches }
+            val bestName = sameDay.firstOrNull { it.name.isNotBlank() && it.name != it.pkg }?.name
+                ?: sameDay.first().name
+            val cat = sameDay.first().category
+            Triple(minutes, launches, bestName to cat)
+        }
+
+        val resolvedName = rawRows
+            .firstOrNull { it.name.isNotBlank() && it.name != it.pkg }
+            ?.let { displayName(pkg, it.name) }
+            ?: displayName(pkg, "")
+        val resolvedCategory = overrides[pkg] ?: rawRows.firstOrNull()?.category?.let { raw ->
+            runCatching { com.screentrace.app.contract.AppCategory.valueOf(raw) }.getOrNull()
+        } ?: AppNames.categoryOf(pkg)
+
+        val dailyPoints = mutableListOf<AppDetailDay>()
+        var d = start
+        while (!d.isAfter(end)) {
+            val agg = byDate[d.toString()]
+            dailyPoints.add(
+                AppDetailDay(
+                    date = d,
+                    minutes = agg?.first ?: 0,
+                    launches = agg?.second ?: 0,
+                    recorded = agg != null
+                )
+            )
+            d = d.plusDays(1)
+        }
+
+        val totalMinutes = dailyPoints.sumOf { it.minutes }
+        val activeDays = dailyPoints.count { it.recorded && it.minutes > 0 }
+        val dailyAverageMin = if (activeDays > 0) (totalMinutes.toDouble() / activeDays).roundToInt() else null
+        val totalLaunches = dailyPoints.sumOf { it.launches }
+        val peak = dailyPoints.filter { it.recorded && it.minutes > 0 }.maxByOrNull { it.minutes }
+
+        val screenTotalMin = database.daySummaryDao().sumRange(start.toString(), end.toString())
+            .sumOf { it.screenUnlockMin }
+        val sharePercent = if (screenTotalMin > 0 && totalMinutes > 0) {
+            ((totalMinutes * 100.0) / screenTotalMin).roundToInt().coerceIn(0, 100)
+        } else {
+            null
+        }
+
+        val hasNotifSource = database.notificationEventDao().minMs() != null
+        val zone = ZoneId.systemDefault()
+        val startMs = start.atStartOfDay(zone).toInstant().toEpochMilli()
+        val endMs = end.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1L
+        val notifEvents = if (hasNotifSource) {
+            database.notificationEventDao().between(startMs, endMs).filter { it.pkg == pkg }
+        } else {
+            emptyList()
+        }
+        val interruptions = notifEvents.count { it.type != com.screentrace.app.contract.NotificationType.SEEN.name }
+        val seen = notifEvents.count { it.type == com.screentrace.app.contract.NotificationType.SEEN.name }
+
+        return AppDetailData(
+            pkg = pkg,
+            name = resolvedName,
+            category = resolvedCategory,
+            selection = selection,
+            totalMinutes = totalMinutes,
+            activeDays = activeDays,
+            dailyAverageMin = dailyAverageMin,
+            totalLaunches = totalLaunches,
+            peakDate = peak?.date,
+            peakMinutes = peak?.minutes ?: 0,
+            sharePercent = sharePercent,
+            dailyPoints = dailyPoints,
+            hasNotificationSource = hasNotifSource,
+            notificationInterruptions = interruptions,
+            notificationSeen = seen,
+            excluded = pkg in excluded
+        )
+    }
 
     override suspend fun pullLatest(): PullResult =
         pull?.invoke() ?: PullResult(ok = false, message = "当前环境未接入拉取通道")

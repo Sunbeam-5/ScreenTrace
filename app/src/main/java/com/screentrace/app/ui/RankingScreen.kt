@@ -1,6 +1,7 @@
 package com.screentrace.app.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,6 +33,7 @@ import com.screentrace.app.theme.FreshType
 import com.screentrace.app.theme.LocalFreshPalette
 import com.screentrace.app.uikit.FreshCard
 import com.screentrace.app.theme.ScreenTimeTheme
+import com.screentrace.app.uikit.AppIcon
 import com.screentrace.app.uikit.EmptyState
 import com.screentrace.app.uikit.ErrorRetry
 import com.screentrace.app.uikit.LoadingSkeleton
@@ -50,11 +52,15 @@ import com.screentrace.app.uikit.SegmentedBar
 @Composable
 fun RankingScreen(
     state: LoadState<RankingData>,
-    onRetry: () -> Unit
+    onRetry: () -> Unit,
+    onAppClick: ((pkg: String, name: String) -> Unit)? = null
 ) {
     // 「有数据就画数据」（批 6g，理由见 TodayScreen）：换区间重算不闪骨架
     when {
-        state.data != null && state.data.apps.isNotEmpty() -> RankingContent(data = state.data)
+        state.data != null && state.data.apps.isNotEmpty() -> RankingContent(
+            data = state.data,
+            onAppClick = onAppClick
+        )
         state.loading -> LoadingSkeleton()
         state.error != null -> ErrorRetry(message = state.error, onRetry = onRetry)
         else -> EmptyState(
@@ -65,7 +71,7 @@ fun RankingScreen(
 }
 
 @Composable
-private fun RankingContent(data: RankingData) {
+private fun RankingContent(data: RankingData, onAppClick: ((String, String) -> Unit)? = null) {
     val palette = LocalFreshPalette.current
     var expanded by rememberSaveable { mutableStateOf(false) }
     val apps = data.apps
@@ -130,7 +136,7 @@ private fun RankingContent(data: RankingData) {
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         shown.forEach { app ->
-            AppRow(app = app, maxMinutes = maxMinutes)
+            AppRow(app = app, maxMinutes = maxMinutes, onAppClick = onAppClick)
         }
     }
 
@@ -145,29 +151,27 @@ private fun RankingContent(data: RankingData) {
 }
 
 @Composable
-private fun AppRow(app: AppUsage, maxMinutes: Int) {
+private fun AppRow(
+    app: AppUsage,
+    maxMinutes: Int,
+    onAppClick: ((String, String) -> Unit)? = null
+) {
     val palette = LocalFreshPalette.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .then(
+                if (onAppClick != null) {
+                    Modifier.clickable { onAppClick(app.pkg, app.name) }
+                } else {
+                    Modifier
+                }
+            )
             .padding(horizontal = 20.dp, vertical = 10.dp), // 行高 ≥48dp（含 42dp 图标）
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 首字母占位图标（§5.3：真实图标批 6b 起优先，失败回退首字母）
-        Box(
-            modifier = Modifier
-                .size(42.dp)
-                .clip(RoundedCornerShape(15.dp))
-                .background(palette.surfaceVariant),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = app.name.firstOrNull()?.uppercase() ?: "?",
-                style = FreshType.button,
-                color = palette.onSurfaceVariant
-            )
-        }
+        AppIcon(pkg = app.pkg, name = app.name, size = 42.dp)
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(6.dp)

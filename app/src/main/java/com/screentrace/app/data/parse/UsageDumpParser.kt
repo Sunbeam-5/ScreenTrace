@@ -809,7 +809,7 @@ object UsageDumpParser {
      * - `ACTIVITY_RESUMED` 换应用时，用**新应用进入前台的时刻**收尾上一段——
      *   不能等 PAUSED，真机上进程被杀时根本没有 PAUSED，等它会一路延伸到窗口末尾；
      * - `ACTIVITY_PAUSED` / `ACTIVITY_STOPPED` 只在该包正是当前前台时收尾；
-     * - 最后仍未收尾的区间收束到 [endMs]（= dump 里最后一条事件的时刻）。
+     * - 尾部未闭合的 `ACTIVITY_RESUMED` 仅保留启动次数，绝不延展至 `endMs`（R11 裁断二）。
      *
      * 跨零点按自然日切开：23:50 用到 00:10 必须拆成两天的 10 分钟与 10 分钟，
      * 否则单日应用合计会凭空多出一截（与自洽性校验冲突）。
