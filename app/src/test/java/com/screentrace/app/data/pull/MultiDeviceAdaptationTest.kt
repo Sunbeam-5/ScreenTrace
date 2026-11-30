@@ -391,7 +391,7 @@ class MultiDeviceAdaptationTest {
         val nov8 = LocalDate.of(2026, 11, 8)
         val nov9 = LocalDate.of(2026, 11, 9)
 
-        // 仅产出 2026-11-08 单日：已闭合 Activity 并集 38s -> 1m；16:33:13 未闭合 ON 落 E3 ANCHOR_ONLY
+        // 仅产出 2026-11-08 单日：已闭合 Activity 并集 57s（16:33:13~16:34:10 连续，P1 instanceMismatch 修复找回 5 处迟到 STOPPED 误截断 19s）-> 1m；16:33:13 未闭合 ON 落 E3 ANCHOR_ONLY
         assertEquals(setOf(nov8), plainRes.days.keys)
         assertEquals(1, plainRes.days[nov8]?.screenMin)
         assertEquals(1, plainRes.days[nov8]?.screenUnlockMin)
@@ -415,13 +415,13 @@ class MultiDeviceAdaptationTest {
         assertEquals(MirrorAuditStatus.INDETERMINATE, plainRes.mirrorAudit?.status)
         assertNull(plainRes.mirrorAudit?.anomalyWarning)
 
-        // 2026-11-09 In-memory 跨日分摊固定 Golden 常量（权重 = 950.0 / (950.0 + 38.0/60.0)，严禁调解析器自算）
+        // 2026-11-09 In-memory 跨日分摊固定 Golden 常量（权重 = 950.0 / (950.0 + 57.0/60.0)，严禁调解析器自算）
         fun plainAppOn(pkg: String) = plainRes.appUsage.firstOrNull { it.date == nov9 && it.pkg == pkg }
-        assertEquals(4_345_103L, plainAppOn("com.example.piliplus")?.totalMs)
+        assertEquals(4_343_656L, plainAppOn("com.example.piliplus")?.totalMs)
         assertEquals(7, plainAppOn("com.example.piliplus")?.launches)
-        assertEquals(2_100_600L, plainAppOn("com.tencent.mm")?.totalMs)
+        assertEquals(2_099_900L, plainAppOn("com.tencent.mm")?.totalMs)
         assertEquals(27, plainAppOn("com.tencent.mm")?.launches)
-        assertEquals(1_212_192L, plainAppOn("tv.danmaku.bili")?.totalMs)
+        assertEquals(1_211_788L, plainAppOn("tv.danmaku.bili")?.totalMs)
         assertEquals(7, plainAppOn("tv.danmaku.bili")?.launches)
     }
 

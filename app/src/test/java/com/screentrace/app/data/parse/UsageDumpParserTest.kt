@@ -768,6 +768,45 @@ class UsageDumpParserTest {
     }
 
     @Test
+    fun latePausedAndStoppedOfOldActivityInstanceDoNotTruncateNewSamePkgSession() {
+        // P1 回归：同包旧 Activity(101) 的迟到 PAUSED 与 STOPPED 均不得提前关闭新 Activity(202)
+        // 10:00:00 A(101) RESUMED -> 10:10:00 B(303) RESUMED -> 10:10:01 A(202) RESUMED
+        // -> 10:15:00 A(101) 迟到 PAUSED -> 10:16:00 A(101) 迟到 STOPPED -> 10:20:00 A(202) 正常 PAUSED
+        val events = listOf(
+            "      time=${ms(day1, 10, 0, 0)} type=ACTIVITY_RESUMED package=com.app.a instanceId=101 flags=0x0",
+            "      time=${ms(day1, 10, 10, 0)} type=ACTIVITY_RESUMED package=com.app.b instanceId=303 flags=0x0",
+            "      time=${ms(day1, 10, 10, 1)} type=ACTIVITY_RESUMED package=com.app.a instanceId=202 flags=0x0",
+            "      time=${ms(day1, 10, 15, 0)} type=ACTIVITY_PAUSED package=com.app.a instanceId=101 flags=0x0",
+            "      time=${ms(day1, 10, 16, 0)} type=ACTIVITY_STOPPED package=com.app.a instanceId=101 flags=0x0",
+            "      time=${ms(day1, 10, 20, 0)} type=ACTIVITY_PAUSED package=com.app.a instanceId=202 flags=0x0"
+        )
+        val result = parseOf(checkin(emptyList(), events))
+        val appA = result.appUsage.single { it.date == day1 && it.pkg == "com.app.a" }
+        // 新会话 10:10:01 -> 10:20:00 完整 599 秒（599_000ms），不得被 10:15:00 的旧 PAUSED 截断为 299 秒
+        assertEquals(
+            "新 Activity(202) 必须保留完整 10:10:01~10:20:00 时长（599_000ms）",
+            599_000L,
+            appA.totalMs
+        )
+    }
+
+    @Test
+    fun samePkgInnerActivitySwitchAdvancesActiveInstanceIdAndIgnoresOldLateStop() {
+        // 同包内直接切 Activity：10:00:00 A(101) RESUMED -> 10:00:30 A(202) RESUMED
+        // -> 10:00:31 A(101) PAUSED/STOPPED -> 10:10:00 A(202) PAUSED => 完整 10 分钟 (600_000ms)
+        val events = listOf(
+            "      time=${ms(day1, 10, 0, 0)} type=ACTIVITY_RESUMED package=com.app.a instanceId=101 flags=0x0",
+            "      time=${ms(day1, 10, 0, 30)} type=ACTIVITY_RESUMED package=com.app.a instanceId=202 flags=0x0",
+            "      time=${ms(day1, 10, 0, 31)} type=ACTIVITY_PAUSED package=com.app.a instanceId=101 flags=0x0",
+            "      time=${ms(day1, 10, 0, 31) + 50L} type=ACTIVITY_STOPPED package=com.app.a instanceId=101 flags=0x0",
+            "      time=${ms(day1, 10, 10, 0)} type=ACTIVITY_PAUSED package=com.app.a instanceId=202 flags=0x0"
+        )
+        val result = parseOf(checkin(emptyList(), events))
+        val appA = result.appUsage.single { it.date == day1 && it.pkg == "com.app.a" }
+        assertEquals(600_000L, appA.totalMs)
+    }
+
+    @Test
     fun reenteredAppWithInstanceIdDoesNotRetroactivelyConfirmOldSuspendedSession() {
         // 非重入守卫（带 instanceId）：旧会话 instanceId=101 被切走后，同包新会话 instanceId=202 再次 RESUMED，
         // 旧挂起项必须立即作废，新会话的 PAUSED(202) 与迟到的 PAUSED(101) 均不得反向确认 10:00-10:10 旧区间
