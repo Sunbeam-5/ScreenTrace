@@ -2646,3 +2646,19 @@ checkin dump 头部 `Currently Active:com.screentrace.app`；今日 `day_summary
 | 四项行为变异（M-P2-1 ~ M-P2-4） | **通过** | **M-P2-1**（恢复尾部未闭合 `KEYGUARD` 入 `kgSec`）→ `UsageDumpParserTest.kt:611` RED；**M-P2-2**（退回 `maxOf` 合并）→ `UsageDumpParserTest.kt:646` RED；**M-P2-3**（禁用 `2s` 交接窗口）→ `UsageDumpParserTest.kt:663` RED；**M-P2-4**（恢复 `foregroundFromEvents` 同秒 `PAUSED` 先于 `RESUMED` 倒排）→ `UsageDumpParserTest.kt:697` RED；4/4 逐字节还原（`RESTORED BYTE-EXACT: OK`） |
 | 双变体全量单测与构建 | **通过** | `:app:testDebugUnitTest` 与 `:app:testReleaseUnitTest`（`-Pksp.incremental=false --rerun-tasks`，含 `realDumpReconciliationInvariants`）均 **114 suites / 768 tests / 0 fail / 0 err / 0 skip**；`:app:assembleDebug`（`14,474,817` B）、`:app:assembleRelease`（`3,160,451` B，R8 + `lintVitalRelease` 通过） |
 | Redmi 真机冒烟 | **通过** | Redmi（`GAQOHMNFQWFUPBQO`）覆盖安装 Debug APK 并冷启动，进程稳定存活（PID `20663`），`logcat -d -s AndroidRuntime:E FATAL:E` **0 crash** |
+
+---
+
+## HyperOS 实机前景手势丢段与跨账户开机镜像修复验证补记（2026-11-30，代码提交 `f3e0fd1`）
+
+> 审阅基线：`main` 代码提交 `f3e0fd1`（基于 `31bf6b9`，Room 保持 `v12`、备份保持 `schemaVersion = 7`）
+> 审阅结论：**通过（三项解析缺陷闭环；Debug/Release 双变体 114 suites / 773 tests 全绿；Redmi `GAQOHMNFQWFUPBQO` 实机拉取与 UI 核验通过、0 crash）**
+
+### 1. 核验摘要
+
+| 核验维度 | 结果 | 依据 |
+|---|---|---|
+| 红线核对 | **通过** | 仅改 `UsageDumpParser.kt`、`UsageDumpParserTest.kt`、`MultiDeviceAdaptationTest.kt` 3 个文件；`README.md`、`app/proguard-rules.pro`、Room schema、备份格式、CR-28 / D-07 / RL-14 与小组件红线零改动；未引入 `android.widget.Toast` |
+| 核心修复（`f3e0fd1`） | **通过** | ① **`instanceId` 挂起栈恢复**：`UsageDumpParser` 提取可选 `instanceId`，`foregroundFromEvents()` 按 `(user, pkg, instanceId)` 挂起无 E1 兜底或 E1 内非紧邻手势打断的旧 Activity，等待其同 `instanceId` 的 `PAUSED`/`STOPPED` 闭合（保留同包重入清除守卫、`SCREEN_NON_INTERACTIVE`/块断档/`>6h` 清理与尾部不延展红线），同步恢复 `sample-checkin.txt` `2026-10-31` Golden 为 `2m`；② **跨账户 `SCREEN_INTERACTIVE` 隔离**：`SCREEN_INTERACTIVE` 仅清理本 `user`（或无独立 `SCREEN_INTERACTIVE` 流的 `user`）超时开放段，防止 `user=999` 开机延迟 2s 镜像误杀 `user=0` 已打开的桌面/应用会话；③ **同日 `HUMAN_RANGE` 兼容**：支持 `timeRange="YYYY/M/D H:mm–H:mm"` 省略右端日期格式 |
+| 单元测试与双变体构建 | **通过** | `UsageDumpParserTest` 新增 5 条回归用例；`:app:testDebugUnitTest` 与 `:app:testReleaseUnitTest`（`-Pksp.incremental=false --rerun-tasks`，含 `realDumpReconciliationInvariants`）均 **114 suites / 773 tests / 0 fail / 0 err / 0 skip**；`:app:assembleDebug`（`15,098,597` B）、`:app:assembleRelease`（`3,160,451` B，R8 + `lintVitalRelease` 通过） |
+| Redmi 真机实测 | **通过** | Redmi（`GAQOHMNFQWFUPBQO`）覆盖安装 Debug APK 并于 `10:07:29` 手动下拉刷新（`shizuku` 明文主导）：原丢失的 `09:17:02 -> 09:37:05` 20m 会话成功恢复并与前后合并为 `screen_session` `09:08:28 -> 10:06:36`（`58.13 min`）；`day_summary`（`2026-11-30`）`screenMin = 120`、`screenUnlockMin = 120`、`longestSessionMin = 58`；`hour_usage` `08/09/10 = 54/60/7`；`app_usage` `屏迹 95m + 系统桌面 23m + 小米设置 1m = 119m`；UI 实见 `今日亮屏 2小时` / `最长连续 58分钟` / `应用构成 共 1小时59分钟`；`logcat` **0 crash** |
