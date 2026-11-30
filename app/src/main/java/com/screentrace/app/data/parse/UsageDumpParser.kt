@@ -154,6 +154,8 @@ object UsageDumpParser {
     private val SCREEN_HUMAN = Regex("""screen-interactive: (\d+)x for "([\d:]+)"""")
     private val CHANNEL = Regex("""channelId=(\S+)""")
     private val INSTANCE_ID = Regex("""instanceId=(\d+)""")
+    private val CURRENTLY_ACTIVE = Regex("""Currently Active:(.*)""")
+    private val APP_TIME_LIMIT_USER = Regex("""^\s*User\s+userId=(\d+)""")
     private val USER_HEADER = Regex("""^\s*user=(\d+)""")
     private val HUMAN_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
 
@@ -223,14 +225,22 @@ object UsageDumpParser {
         // 批 13 Review 修复（P2-1）：从整个 dump 的 user=N 分区提取实际账户集合，不从镜像事件反推
         val observedDumpUsers = mutableSetOf<Int>()
         val checkinEvents = mutableListOf<RawEvent>()
+        val checkinCurrentlyActive = mutableMapOf<Int, MutableSet<String>>()
         val intervals = mutableListOf<RawInterval>()
         var currentUser = 0
+        var checkinActiveUser = 0
         var current: RawInterval? = null
         for (line in checkinText.lineSequence()) {
             if (line.contains("user=")) {
                 USER_HEADER.find(line)?.let {
                     currentUser = it.groupValues[1].toInt()
+                    checkinActiveUser = currentUser
                     observedDumpUsers.add(currentUser)
+                }
+            }
+            if (line.contains("userId=")) {
+                APP_TIME_LIMIT_USER.find(line)?.let {
+                    checkinActiveUser = it.groupValues[1].toInt()
                 }
             }
             when {
@@ -266,6 +276,15 @@ object UsageDumpParser {
                         }
                     }
                 }
+                line.contains("Currently Active:") -> {
+                    CURRENTLY_ACTIVE.find(line)?.let { m ->
+                        val pkgs = m.groupValues[1].split(',').asSequence()
+                            .map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+                        if (pkgs.isNotEmpty()) {
+                            checkinCurrentlyActive.getOrPut(checkinActiveUser) { mutableSetOf() }.addAll(pkgs)
+                        }
+                    }
+                }
                 line.contains("screen-interactive:") -> {
                     SCREEN_CHECKIN.find(line)?.let { current?.screenAggMs = it.groupValues[2].toLong() }
                 }
@@ -283,14 +302,22 @@ object UsageDumpParser {
         val humanTodayPkgs = mutableMapOf<Int, MutableList<PkgAgg>>() // user → In-memory 包
         val humanRanges = mutableMapOf<Int, Pair<Long, Long>>() // user → In-memory 窗口
         val humanEvents = mutableListOf<RawEvent>()
+        val humanCurrentlyActive = mutableMapOf<Int, MutableSet<String>>()
         var inDaily = false
         var humanUser = 0
+        var humanActiveUser = 0
         for (line in humanText.lineSequence()) {
             if (line.contains("user=")) {
                 USER_HEADER.find(line)?.let {
                     humanUser = it.groupValues[1].toInt()
+                    humanActiveUser = humanUser
                     observedDumpUsers.add(humanUser)
                     inDaily = false // 新 user 块，旧 In-memory 段终止
+                }
+            }
+            if (line.contains("userId=")) {
+                APP_TIME_LIMIT_USER.find(line)?.let {
+                    humanActiveUser = it.groupValues[1].toInt()
                 }
             }
             if (line.contains("In-memory daily stats") && line.trim() == "In-memory daily stats") {
@@ -328,6 +355,15 @@ object UsageDumpParser {
                                 PkgAgg(pkgMatch.groupValues[1], durMs(pkgMatch.groupValues[2]), launches)
                             )
                         }
+                    }
+                }
+            }
+            if (line.contains("Currently Active:")) {
+                CURRENTLY_ACTIVE.find(line)?.let { m ->
+                    val pkgs = m.groupValues[1].split(',').asSequence()
+                        .map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+                    if (pkgs.isNotEmpty()) {
+                        humanCurrentlyActive.getOrPut(humanActiveUser) { mutableSetOf() }.addAll(pkgs)
                     }
                 }
             }
@@ -409,13 +445,17 @@ object UsageDumpParser {
             events = checkinEvents,
             zone = zone,
             e1ScreensMs = checkinScreen.screensMs,
-            blockBreaksMs = checkinBlockBreaksMs
+            blockBreaksMs = checkinBlockBreaksMs,
+            capturedAtMs = capturedAtMs,
+            currentlyActiveByUser = checkinCurrentlyActive
         )
         val humanFg = foregroundFromEvents(
             events = humanEvents,
             zone = zone,
             e1ScreensMs = humanScreen.screensMs,
-            blockBreaksMs = emptyList()
+            blockBreaksMs = emptyList(),
+            capturedAtMs = capturedAtMs,
+            currentlyActiveByUser = humanCurrentlyActive
         )
         val foreground = mergeChannelForegrounds(checkinFg, humanFg, zone)
         // W1：checkin 区间内出现的 screen-interactive 聚合读数只入独立证据表（永不进 screenSessions）
@@ -666,11 +706,12 @@ object UsageDumpParser {
             capturedAtMs = capturedAtMs ?: humanEvents.maxOfOrNull { it.ms }
         )
         val observedWindow = checkinAudit.window ?: humanAudit.window
-        val truncatedScreenDates = if (checkinAudit.window != null) {
+        val baseTruncatedDates = if (checkinAudit.window != null) {
             checkinAudit.truncatedDates
         } else {
             checkinAudit.truncatedDates + humanAudit.truncatedDates
         }
+        val truncatedScreenDates = baseTruncatedDates + foreground.liveClosedDates
 
         return ParseResult(
             days = days,
@@ -956,7 +997,9 @@ object UsageDumpParser {
         /** 原始前台区间（秒），用于并入屏幕会话 */
         val spans: List<Pair<Long, Long>>,
         /** 按 (user, pkg) 记录的毫秒级闭合前台区间，用于跨通道按时间区间并集去重合并（P2-2） */
-        val pkgSpans: Map<Pair<Int, String>, List<Pair<Long, Long>>> = emptyMap()
+        val pkgSpans: Map<Pair<Int, String>, List<Pair<Long, Long>>> = emptyMap(),
+        /** 方案 2（四道门禁）：经 Currently Active 实时封口涉及的自然日，强制并入 truncatedScreenDates（必为 PARTIAL）。 */
+        val liveClosedDates: Set<LocalDate> = emptySet()
     )
 
     /**
@@ -987,7 +1030,8 @@ object UsageDumpParser {
             ms = ms,
             launches = launches,
             spans = a.spans + b.spans,
-            pkgSpans = mergedPkgSpans
+            pkgSpans = mergedPkgSpans,
+            liveClosedDates = a.liveClosedDates + b.liveClosedDates
         )
     }
 
@@ -995,7 +1039,9 @@ object UsageDumpParser {
         events: List<RawEvent>,
         zone: ZoneId,
         e1ScreensMs: List<Pair<Long, Long>>,
-        blockBreaksMs: List<Long>
+        blockBreaksMs: List<Long>,
+        capturedAtMs: Long? = null,
+        currentlyActiveByUser: Map<Int, Set<String>> = emptyMap()
     ): ForegroundResult {
         val ms = mutableMapOf<Triple<Int, LocalDate, String>, Long>()
         val launches = mutableMapOf<Triple<Int, LocalDate, String>, Int>()
@@ -1180,8 +1226,28 @@ object UsageDumpParser {
                 }
             }
         }
-        // R11 裁断二：尾部未闭合 ACTIVITY_RESUMED（含 open 与 suspended）仅保留启动次数，绝不延展至 endMs 伪造时长
-        return ForegroundResult(ms, launches, spans, pkgSpans)
+        // 方案 2（四道硬门禁）：仅当本机实时拉取（capturedAtMs != null）且系统 dump 明确输出
+        // `Currently Active:` 包含当前活跃 open[user].pkg，且时间合法无块断档、跨度 <= 6h 时，
+        // 才将当前进行中会话临时封口至 capturedAtMs；涉及日期强制记入 liveClosedDates（落库必为 PARTIAL）。
+        // 离线导入 / 无 Currently Active 证据 / suspended 挂起栈 100% 沿用 R11 尾部不延展红线。
+        val liveClosedDates = mutableSetOf<LocalDate>()
+        if (capturedAtMs != null && currentlyActiveByUser.isNotEmpty()) {
+            for ((u, prev) in open) {
+                val activePkgs = currentlyActiveByUser[u].orEmpty()
+                if (prev.pkg !in activePkgs) continue
+                if (capturedAtMs <= prev.ms) continue
+                if (capturedAtMs - prev.ms > silentGapMaxMs) continue
+                if (hasBlockBreakBetween(prev.ms, capturedAtMs)) continue
+                recordClosedSpan(prev.user, prev.pkg, prev.ms, capturedAtMs)
+                var d = Instant.ofEpochMilli(prev.ms).atZone(zone).toLocalDate()
+                val endDate = Instant.ofEpochMilli(capturedAtMs).atZone(zone).toLocalDate()
+                while (!d.isAfter(endDate)) {
+                    liveClosedDates.add(d)
+                    d = d.plusDays(1)
+                }
+            }
+        }
+        return ForegroundResult(ms, launches, spans, pkgSpans, liveClosedDates)
     }
 
     /** 把 [startMs, endMs) 按自然日切碎后累加到 [out]（毫秒）。 */

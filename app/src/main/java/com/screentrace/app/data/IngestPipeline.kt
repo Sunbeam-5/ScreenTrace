@@ -317,22 +317,37 @@ class IngestPipeline(
                     }
                 }
 
-                // CR-30-R11：独立屏幕证据入 screen_evidence（永不进 screen_session / SessionUnion）
+                // CR-30-R11：独立屏幕证据入 screen_evidence（永不进 screen_session / SessionUnion）；
+                // 仅对 ANCHOR_ONLY（endMs == null）按 (startMs, kind, evidenceType, sourceDeviceId) 幂等去重，
+                // 避免多次下拉刷新因 sourceDumpAt 变化重复堆叠同一锚点行（W1 WINDOW 读数仍按 sourceDumpAt 完整保留）。
                 if (result.screenEvidence.isNotEmpty()) {
-                    db.screenEvidenceDao().insertIgnore(
-                        result.screenEvidence.map { ev ->
-                            ScreenEvidenceEntity(
-                                startMs = ev.startMs,
-                                endMs = ev.endMs,
-                                kind = ev.kind,
-                                evidenceType = ev.evidenceType,
-                                quality = ev.quality,
-                                measuredMs = ev.measuredMs,
-                                sourceDumpAt = pulledAtMs,
-                                sourceDeviceId = src
-                            )
+                    val existingAnchors = db.screenEvidenceDao().getAll()
+                        .asSequence()
+                        .filter { it.endMs == null && it.sourceDeviceId == src }
+                        .map { Triple(it.startMs, it.kind, it.evidenceType) }
+                        .toSet()
+                    val seenIncomingAnchors = mutableSetOf<Triple<Long, String, String>>()
+                    val rowsToInsert = result.screenEvidence.mapNotNull { ev ->
+                        if (ev.endMs == null) {
+                            val key = Triple(ev.startMs, ev.kind, ev.evidenceType)
+                            if (key in existingAnchors || !seenIncomingAnchors.add(key)) {
+                                return@mapNotNull null
+                            }
                         }
-                    )
+                        ScreenEvidenceEntity(
+                            startMs = ev.startMs,
+                            endMs = ev.endMs,
+                            kind = ev.kind,
+                            evidenceType = ev.evidenceType,
+                            quality = ev.quality,
+                            measuredMs = ev.measuredMs,
+                            sourceDumpAt = pulledAtMs,
+                            sourceDeviceId = src
+                        )
+                    }
+                    if (rowsToInsert.isNotEmpty()) {
+                        db.screenEvidenceDao().insertIgnore(rowsToInsert)
+                    }
                 }
 
                 // CR-30-R11（方案甲）：跨日窗口级应用聚合入 usage_window（不混入单日 app_usage）
