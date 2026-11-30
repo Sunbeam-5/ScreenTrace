@@ -596,6 +596,61 @@ class UsageDumpParserTest {
     }
 
     @Test
+    fun livePullWithCurrentlyActiveClosesOpenSessionToCapturedAtAndMarksTruncated() {
+        // 方案 2 正向：本机实时拉取（capturedAtMs != null）+ dump 明确输出 Currently Active:com.screentrace.app,
+        // 10:56:45 RESUMED 一直停留在前台至 13:54:16 下拉刷新 -> 计入 177.5m (178m) 且强制标截断日（禁升 EXACT）
+        val human = listOf(
+            "user=0",
+            humanEv(ms(day1, 10, 56, 45), "ACTIVITY_RESUMED", "com.screentrace.app"),
+            "  Currently Active:com.screentrace.app, "
+        ).joinToString("\n")
+        val pulledAt = ms(day1, 13, 54, 16)
+        val result = UsageDumpParser.parse("", human, zone, today = null, capturedAtMs = pulledAt)
+        val app = result.appUsage.single { it.date == day1 && it.pkg == "com.screentrace.app" }
+        assertEquals(pulledAt - ms(day1, 10, 56, 45), app.totalMs)
+        assertEquals(178, result.days.getValue(day1).screenMin)
+        assertTrue("实时封口日必须入 truncatedScreenDates 拦截 EXACT", day1 in result.truncatedScreenDates)
+
+        // 门禁 1（无 capturedAtMs 离线解析）与 门禁 2（Currently Active 为其他包）与 门禁 3（超 6h 跨度）均绝不封口
+        val offline = UsageDumpParser.parse("", human, zone, today = null, capturedAtMs = null)
+        assertTrue("离线无 capturedAtMs 时绝不延伸尾部", offline.appUsage.isEmpty())
+
+        val otherActive = listOf(
+            "user=0",
+            humanEv(ms(day1, 10, 56, 45), "ACTIVITY_RESUMED", "com.screentrace.app"),
+            "  Currently Active:com.miui.home, "
+        ).joinToString("\n")
+        val mismatch = UsageDumpParser.parse("", otherActive, zone, today = null, capturedAtMs = pulledAt)
+        assertTrue("Currently Active 不含 open.pkg 时绝不延伸尾部", mismatch.appUsage.isEmpty())
+
+        val over6h = UsageDumpParser.parse("", human, zone, today = null, capturedAtMs = ms(day1, 18, 0, 0))
+        assertTrue("跨度超过 6h 时绝不延伸尾部", over6h.appUsage.isEmpty())
+    }
+
+    @Test
+    fun livePullAppTimeLimitsUserId0AfterUser999AttributesCurrentlyActiveToUser0() {
+        // 多账户真机实态：user=0 块之后紧跟 user=999 块，App Time Limits 段位于两者之后并按 User  userId=0 归属；
+        // 若不识别 User  userId=0，Currently Active 会错归 user=999，导致 user=0 的实时会话封口彻底失效。
+        val human = listOf(
+            "user=0",
+            humanEv(ms(day1, 10, 56, 45), "ACTIVITY_RESUMED", "com.screentrace.app"),
+            "user=999",
+            humanEv(ms(day1, 8, 6, 25), "SCREEN_INTERACTIVE", "android"),
+            "  App Time Limits",
+            "   User  userId=0",
+            " Currently Active:com.screentrace.app, ",
+            "   User  userId=999",
+            " Currently Active:"
+        ).joinToString("\n")
+        val pulledAt = ms(day1, 13, 54, 16)
+        val result = UsageDumpParser.parse("", human, zone, today = null, capturedAtMs = pulledAt)
+        val app = result.appUsage.single { it.date == day1 && it.pkg == "com.screentrace.app" }
+        assertEquals(pulledAt - ms(day1, 10, 56, 45), app.totalMs)
+        assertEquals(178, result.days.getValue(day1).screenMin)
+        assertTrue(day1 in result.truncatedScreenDates)
+    }
+
+    @Test
     fun trailingUnclosedForegroundDoesNotExtendToEndMs() {
         val human = listOf(
             humanEv(ms(day1, 9), "ACTIVITY_RESUMED", "com.foo"),

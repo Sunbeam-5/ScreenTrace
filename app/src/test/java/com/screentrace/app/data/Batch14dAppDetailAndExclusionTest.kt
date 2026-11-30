@@ -211,5 +211,54 @@ class Batch14dAppDetailAndExclusionTest {
         assertTrue(detailWithNotif.hasNotificationSource)
         assertEquals(2, detailWithNotif.notificationInterruptions)
         assertEquals(1, detailWithNotif.notificationSeen)
+
+        // 3) GPT 8ec5c93 边界建议：物理亮屏分母为 0 时 sharePercent 必为 null；超过 100% 时保留真实值不静默截断
+        val dZero = LocalDate.of(2026, 11, 20)
+        db.appUsageDao().insertAll(
+            listOf(AppUsageEntity(dZero.toString(), "com.zero.test", "零分母测试", 30, 1, AppCategory.TOOLS.name, "dev1"))
+        )
+        assertNull(
+            "无物理亮屏分母时 sharePercent 必为 null",
+            repo.appDetail("com.zero.test", DateSelection.Day(dZero)).sharePercent
+        )
+        val dOver = LocalDate.of(2026, 11, 21)
+        db.daySummaryDao().upsert(
+            DaySummaryEntity(dOver.toString(), 60, 60, 1, 1, 60, 3_000L, "dev1", DataQualityValues.EXACT)
+        )
+        db.appUsageDao().insertAll(
+            listOf(AppUsageEntity(dOver.toString(), "com.over.test", "超百测试", 90, 2, AppCategory.TOOLS.name, "dev1"))
+        )
+        assertEquals(
+            "占比超过 100% 时保留真实 150%，不静默截断为 100%",
+            150,
+            repo.appDetail("com.over.test", DateSelection.Day(dOver)).sharePercent
+        )
+    }
+
+    @Test
+    fun `M-14D4 重复下拉刷新同一未闭合ANCHOR_ONLY锚点不重复堆叠screen_evidence行`() = runBlocking {
+        val day = LocalDate.of(2026, 11, 30)
+        val human = listOf(
+            "user=0",
+            "    time=\"2026-11-30 08:06:23\" type=SCREEN_INTERACTIVE package=android flags=0x0",
+            "    time=\"2026-11-30 10:56:45\" type=ACTIVITY_RESUMED package=com.screentrace.app flags=0x0",
+            "  Currently Active:com.screentrace.app, "
+        ).joinToString("\n")
+        val pipeline = IngestPipeline(db = db, localDeviceId = { "redmi-test" }, zone = zone)
+        val t1 = day.atTime(13, 54, 16).atZone(zone).toInstant().toEpochMilli()
+        val t2 = day.atTime(14, 11, 45).atZone(zone).toInstant().toEpochMilli()
+
+        val p1 = com.screentrace.app.data.parse.UsageDumpParser.parse("", human, zone, null, capturedAtMs = t1)
+        val p2 = com.screentrace.app.data.parse.UsageDumpParser.parse("", human, zone, null, capturedAtMs = t2)
+        assertTrue(pipeline.ingest(p1, source = "shizuku", pulledAtMs = t1).ok)
+        assertTrue(pipeline.ingest(p2, source = "shizuku", pulledAtMs = t2).ok)
+
+        val anchors = db.screenEvidenceDao().getAll().filter { it.endMs == null && it.kind == "SCREEN" }
+        assertEquals("同一 08:06:23 锚点连续两次拉取后必须只保留 1 条记录", 1, anchors.size)
+        // 同时验证实时封口后的日质量必为 PARTIAL，绝不升格 EXACT
+        assertEquals(
+            DataQualityValues.PARTIAL,
+            db.daySummaryDao().get(day.toString(), "redmi-test")?.screenQuality
+        )
     }
 }
