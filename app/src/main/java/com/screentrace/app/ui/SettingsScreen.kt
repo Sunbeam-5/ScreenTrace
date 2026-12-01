@@ -178,6 +178,8 @@ fun SettingsScreen(
     onWeeklyReminderChange: (Boolean) -> Unit = {},
     monthlyReminderEnabled: Boolean = false,
     onMonthlyReminderChange: (Boolean) -> Unit = {},
+    shizukuAlertEnabled: Boolean = false,
+    onShizukuAlertChange: (Boolean) -> Unit = {},
     reminderHour: Int = 20,
     /** CR-30 阶段 E（§7-67）：「关于与诊断」所需的八态结论与诊断快照（默认 null 兼容既有调用）。 */
     collectionVerdict: com.screentrace.app.data.pull.DataCollectionVerdict? = null,
@@ -215,6 +217,7 @@ fun SettingsScreen(
             cloudSummary = cloudSummary,
             weeklyReminderEnabled = weeklyReminderEnabled,
             monthlyReminderEnabled = monthlyReminderEnabled,
+            shizukuAlertEnabled = shizukuAlertEnabled,
             reminderHour = reminderHour,
             themeVariant = themeVariant,
             customThemeEnabled = customThemeEnabled,
@@ -270,6 +273,8 @@ fun SettingsScreen(
                 onWeeklyChange = onWeeklyReminderChange,
                 monthlyEnabled = monthlyReminderEnabled,
                 onMonthlyChange = onMonthlyReminderChange,
+                shizukuAlertEnabled = shizukuAlertEnabled,
+                onShizukuAlertChange = onShizukuAlertChange,
                 reminderHour = reminderHour,
                 onNotice = onNotice
             )
@@ -338,6 +343,7 @@ private fun SettingsCategoryHome(
     cloudSummary: String,
     weeklyReminderEnabled: Boolean,
     monthlyReminderEnabled: Boolean,
+    shizukuAlertEnabled: Boolean,
     reminderHour: Int,
     themeVariant: ThemeVariant,
     customThemeEnabled: Boolean,
@@ -350,12 +356,15 @@ private fun SettingsCategoryHome(
     onSelectCategory: (SettingsCategory) -> Unit
 ) {
     val palette = LocalFreshPalette.current
-    val reminderSummary = when {
-        weeklyReminderEnabled && monthlyReminderEnabled -> "周/月均已开启 · $reminderHour:00"
-        weeklyReminderEnabled -> "每周一 $reminderHour:00"
-        monthlyReminderEnabled -> "每月 1 日 $reminderHour:00"
-        else -> "全部关闭"
+    val reminderParts = buildList {
+        when {
+            weeklyReminderEnabled && monthlyReminderEnabled -> add("周/月总结 $reminderHour:00")
+            weeklyReminderEnabled -> add("每周一 $reminderHour:00")
+            monthlyReminderEnabled -> add("每月 1 日 $reminderHour:00")
+        }
+        if (shizukuAlertEnabled) add("Shizuku 掉线提醒")
     }
+    val reminderSummary = if (reminderParts.isEmpty()) "未开启" else reminderParts.joinToString(" · ")
     val themeSource = com.screentrace.app.theme.WallpaperPalette.resolveThemeSource(
         wallpaperEnabled = wallpaperConfig.enabled,
         wallpaperScope = wallpaperConfig.colorScope,
@@ -1049,6 +1058,8 @@ private fun ReminderGroup(
     onWeeklyChange: (Boolean) -> Unit,
     monthlyEnabled: Boolean,
     onMonthlyChange: (Boolean) -> Unit,
+    shizukuAlertEnabled: Boolean,
+    onShizukuAlertChange: (Boolean) -> Unit,
     reminderHour: Int,
     onNotice: (String) -> Unit
 ) {
@@ -1069,9 +1080,10 @@ private fun ReminderGroup(
             when (pendingEnableTarget) {
                 "WEEK" -> onWeeklyChange(true)
                 "MONTH" -> onMonthlyChange(true)
+                "SHIZUKU" -> onShizukuAlertChange(true)
             }
         } else {
-            onNotice("未授予通知权限，无法发送周期总结提醒")
+            onNotice("未授予通知权限，无法发送本地提醒通知")
         }
         pendingEnableTarget = null
     }
@@ -1092,9 +1104,9 @@ private fun ReminderGroup(
         }
     }
 
-    SettingsGroup("周期总结提醒") {
+    SettingsGroup("通知与提醒") {
         Text(
-            text = "仅在周期完整结束后提醒查看统计总结；无有效数据时不发送通知。",
+            text = "周期总结仅在周期完整结束后提醒，无有效数据时不发送通知。",
             style = FreshType.label,
             color = palette.onSurfaceVariant
         )
@@ -1107,6 +1119,17 @@ private fun ReminderGroup(
             label = "每月总结提醒（每月 1 日 $reminderHour:00）",
             checked = monthlyEnabled,
             onCheckedChange = { toggleWithPermission("MONTH", it, onMonthlyChange) }
+        )
+        Box(Modifier.fillMaxWidth().height(1.dp).background(palette.track))
+        SettingSwitchRow(
+            label = "Shizuku 掉线提醒",
+            checked = shizukuAlertEnabled,
+            onCheckedChange = { toggleWithPermission("SHIZUKU", it, onShizukuAlertChange) }
+        )
+        Text(
+            text = "仅在曾使用 Shizuku 主通道且连续超过 24 小时未成功采集时温和提醒（每 24 小时最多 1 次，22:00–08:00 免打扰）。",
+            style = FreshType.label,
+            color = palette.onSurfaceVariant
         )
         StatusLine(
             text = if (hasPermission) "通知权限已开启" else "通知权限未开启（开启开关时申请）",

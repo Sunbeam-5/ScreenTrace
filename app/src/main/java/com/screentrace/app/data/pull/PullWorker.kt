@@ -23,7 +23,13 @@ class DailyPullWorker(
 
     override suspend fun doWork(): Result {
         val app = applicationContext as? ScreenTraceApp ?: return Result.success()
-        return when (val outcome = app.container.pullCoordinator.pullIfStale()) {
+        val outcome = app.container.pullCoordinator.pullIfStale()
+        // 批 14e：复用后台拉取周期评估 Shizuku 掉线主动提醒（零常驻进程）
+        runCatching {
+            com.screentrace.app.data.reminder.ShizukuDisconnectAlertNotifier
+                .evaluateAndNotify(applicationContext, app.container)
+        }
+        return when (outcome) {
             is PullOutcome.Success, PullOutcome.Throttled -> Result.success()
             PullOutcome.AlreadyRunning -> Result.retry()
             PullOutcome.EmptyDump -> Result.success() // 空 dump 重试也是空，等下次周期
