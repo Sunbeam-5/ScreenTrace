@@ -314,6 +314,10 @@ interface PullLogDao {
     @Query("SELECT MAX(pulledAt) FROM pull_log WHERE ok = 1 AND sourceDeviceId = :sourceDeviceId")
     suspend fun latestOkPulledAtForDevice(sourceDeviceId: String): Long?
 
+    /** 批 14e：指定设备最近一次 Shizuku 主通道成功采集时刻（按设备严格隔离，不混入降级通道）。 */
+    @Query("SELECT MAX(pulledAt) FROM pull_log WHERE ok = 1 AND source = 'shizuku' AND sourceDeviceId = :sourceDeviceId")
+    suspend fun latestOkShizukuPulledAtForDevice(sourceDeviceId: String): Long?
+
     /** 兼容保留：全库最近一次成功采集时刻（诊断/旧调用点用；统计页/周期页必须走 [latestOkPulledAtForDevice]）。 */
     @Query("SELECT MAX(pulledAt) FROM pull_log WHERE ok = 1")
     suspend fun latestOkPulledAt(): Long?

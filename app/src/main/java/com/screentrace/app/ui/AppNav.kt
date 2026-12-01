@@ -139,7 +139,9 @@ private fun remainingPages(target: Int, pagerState: androidx.compose.foundation.
 @Composable
 fun AppNav(
     launchPeriodType: com.screentrace.app.contract.PeriodType? = null,
-    onConsumeLaunchPeriod: () -> Unit = {}
+    onConsumeLaunchPeriod: () -> Unit = {},
+    launchOpenDiagnostics: Boolean = false,
+    onConsumeLaunchDiagnostics: () -> Unit = {}
 ) {
     com.screentrace.app.uikit.PerfProbe.tick("Compose/AppNav")
     val context = LocalContext.current
@@ -223,6 +225,7 @@ fun AppNav(
     val settingsCategory by viewModel.settingsCategory
     val weeklyReminderEnabled by viewModel.weeklyReminderEnabled
     val monthlyReminderEnabled by viewModel.monthlyReminderEnabled
+    val shizukuAlertEnabled by viewModel.shizukuAlertEnabled
     val reminderHour by viewModel.reminderHour
 
     // CR-30 §7-30：点击周期总结通知直达「日历 → 周期总结」对应周期
@@ -230,6 +233,13 @@ fun AppNav(
         if (launchPeriodType != null) {
             viewModel.openPeriodFromReminder(launchPeriodType)
             onConsumeLaunchPeriod()
+        }
+    }
+    // 批 14e：点击 Shizuku 掉线提醒通知直达「设置 → 关于与诊断」
+    LaunchedEffect(launchOpenDiagnostics) {
+        if (launchOpenDiagnostics) {
+            viewModel.openDiagnosticsFromAlert()
+            onConsumeLaunchDiagnostics()
         }
     }
     // CR-15 B：今日页与统计页各自持有日期状态，互不影响
@@ -948,6 +958,14 @@ fun AppNav(
                                     onWeeklyReminderChange = viewModel::setWeeklyReminderEnabled,
                                     monthlyReminderEnabled = monthlyReminderEnabled,
                                     onMonthlyReminderChange = viewModel::setMonthlyReminderEnabled,
+                                    shizukuAlertEnabled = shizukuAlertEnabled,
+                                    onShizukuAlertChange = { enabled ->
+                                        viewModel.setShizukuAlertEnabled(enabled)
+                                        if (!enabled) {
+                                            com.screentrace.app.data.reminder.ShizukuDisconnectAlertNotifier
+                                                .cancelNotification(context)
+                                        }
+                                    },
                                     reminderHour = reminderHour
                                 )
                                 is AppPage.CloudSync -> CloudSyncScreen(

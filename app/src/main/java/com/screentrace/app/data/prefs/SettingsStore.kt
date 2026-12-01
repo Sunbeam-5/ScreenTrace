@@ -372,6 +372,24 @@ class SettingsStore(
         it[LAST_MONTHLY_REMINDER_KEY] = key
     }
 
+    /**
+     * 批 14e（3A）：Shizuku 掉线 / 重启主动提醒开关（默认关闭；不进备份，因不同手机是否安装 Shizuku 不同）。
+     */
+    val shizukuDisconnectAlertEnabled: Flow<Boolean> =
+        dataStore.data.map { it[SHIZUKU_DISCONNECT_ALERT_ENABLED] ?: false }
+
+    suspend fun setShizukuDisconnectAlertEnabled(enabled: Boolean) =
+        dataStore.edit { it[SHIZUKU_DISCONNECT_ALERT_ENABLED] = enabled }
+
+    /** 批 14e：最近一次发送 Shizuku 掉线提醒的时间戳（毫秒），用于 24h 冷却去重；恢复后清空。 */
+    val lastShizukuDisconnectAlertMs: Flow<Long?> =
+        dataStore.data.map { it[LAST_SHIZUKU_DISCONNECT_ALERT_MS] }
+
+    suspend fun setLastShizukuDisconnectAlertMs(ms: Long?) = dataStore.edit { prefs ->
+        if (ms == null) prefs.remove(LAST_SHIZUKU_DISCONNECT_ALERT_MS)
+        else prefs[LAST_SHIZUKU_DISCONNECT_ALERT_MS] = ms
+    }
+
     companion object {
         /** §5.8 设置默认值：每日目标 240 分钟（与 AppViewModel.DEFAULT_GOAL_MIN 一致）。 */
         const val DEFAULT_GOAL_MIN = 240
@@ -385,6 +403,8 @@ class SettingsStore(
         private val LOW_USAGE_THRESHOLD_MIN = intPreferencesKey("low_usage_threshold_min")
         private val CATEGORY_OVERRIDES = stringSetPreferencesKey("category_overrides")
         private val EXCLUDED_PACKAGES = stringSetPreferencesKey("excluded_packages")
+        private val SHIZUKU_DISCONNECT_ALERT_ENABLED = booleanPreferencesKey("shizuku_disconnect_alert_enabled")
+        private val LAST_SHIZUKU_DISCONNECT_ALERT_MS = androidx.datastore.preferences.core.longPreferencesKey("last_shizuku_disconnect_alert_ms")
         private val ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
         private val CUSTOM_THEME_SEED = androidx.datastore.preferences.core.longPreferencesKey("custom_theme_seed")
         private val WEBDAV_URL = stringPreferencesKey("webdav_url")

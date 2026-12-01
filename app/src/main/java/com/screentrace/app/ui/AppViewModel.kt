@@ -67,7 +67,7 @@ data class TransientNotice(val text: String, val seq: Int)
 enum class SettingsCategory(val title: String, val subtitle: String) {
     DATA("采集与数据", "每日目标、后台拉取与权限状态"),
     BACKUP("备份与同步", "本地导出恢复与云端同步"),
-    REMINDERS("周期总结提醒", "每周一与每月 1 日提醒查看总结"),
+    REMINDERS("通知与提醒", "周期总结提醒与 Shizuku 掉线提醒"),
     APPEARANCE("外观与阈值", "主题配色、自定义壁纸与低使用阈值"),
     ABOUT("关于与诊断", "采集状态诊断、双通道恢复、数据口径与版本")
 }
@@ -264,6 +264,9 @@ class AppViewModel(
 
     private val _monthlyReminderEnabled = mutableStateOf(false)
     val monthlyReminderEnabled: State<Boolean> = _monthlyReminderEnabled
+    /** 批 14e：Shizuku 掉线 / 重启主动提醒开关（默认关闭）。 */
+    private val _shizukuAlertEnabled = mutableStateOf(false)
+    val shizukuAlertEnabled: State<Boolean> = _shizukuAlertEnabled
 
     private val _reminderHour = mutableStateOf(com.screentrace.app.data.reminder.ReminderConfig.DEFAULT_HOUR)
     val reminderHour: State<Int> = _reminderHour
@@ -738,6 +741,9 @@ class AppViewModel(
             runCatching { store.monthlyReminderEnabled.collect { _monthlyReminderEnabled.value = it } }
         }
         viewModelScope.launch {
+            runCatching { store.shizukuDisconnectAlertEnabled.collect { _shizukuAlertEnabled.value = it } }
+        }
+        viewModelScope.launch {
             runCatching { store.reminderHour.collect { _reminderHour.value = it } }
         }
     }
@@ -760,6 +766,21 @@ class AppViewModel(
         settings?.let { store ->
             viewModelScope.launch { runCatching { store.setMonthlyReminderEnabled(enabled) } }
         }
+    }
+
+    /** 批 14e：切换 Shizuku 掉线主动提醒开关。 */
+    fun setShizukuAlertEnabled(enabled: Boolean) {
+        if (enabled == _shizukuAlertEnabled.value) return
+        _shizukuAlertEnabled.value = enabled
+        persist {
+            it.setShizukuDisconnectAlertEnabled(enabled)
+            if (!enabled) it.setLastShizukuDisconnectAlertMs(null)
+        }
+    }
+
+    /** 批 14e：点击 Shizuku 掉线提醒通知直达「设置 → 关于与诊断」。 */
+    fun openDiagnosticsFromAlert() {
+        openDiagnostics()
     }
 
     private fun currentReminderConfig() = com.screentrace.app.data.reminder.ReminderConfig(

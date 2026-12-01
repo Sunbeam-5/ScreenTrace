@@ -12,15 +12,21 @@ import com.screentrace.app.ui.AppNav
 
 class MainActivity : ComponentActivity() {
     private val pendingPeriodType = mutableStateOf<PeriodType?>(null)
+    private val pendingOpenDiagnostics = mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        pendingPeriodType.value = parsePeriodIntent(intent)
+        if (savedInstanceState == null) {
+            pendingPeriodType.value = parsePeriodIntent(intent)
+            pendingOpenDiagnostics.value = parseDiagnosticsIntent(intent)
+        }
         setContent {
             AppNav(
                 launchPeriodType = pendingPeriodType.value,
-                onConsumeLaunchPeriod = { pendingPeriodType.value = null }
+                onConsumeLaunchPeriod = { pendingPeriodType.value = null },
+                launchOpenDiagnostics = pendingOpenDiagnostics.value,
+                onConsumeLaunchDiagnostics = { pendingOpenDiagnostics.value = false }
             )
         }
     }
@@ -29,7 +35,16 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         parsePeriodIntent(intent)?.let { pendingPeriodType.value = it }
+        if (parseDiagnosticsIntent(intent)) {
+            pendingOpenDiagnostics.value = true
+        }
     }
+
+    private fun parseDiagnosticsIntent(intent: Intent?): Boolean =
+        intent?.getBooleanExtra(
+            com.screentrace.app.data.reminder.ShizukuDisconnectAlertNotifier.EXTRA_OPEN_DIAGNOSTICS,
+            false
+        ) == true
 
     private fun parsePeriodIntent(intent: Intent?): PeriodType? {
         val raw = intent?.getStringExtra(PeriodReminderScheduler.EXTRA_PERIOD_TYPE) ?: return null
