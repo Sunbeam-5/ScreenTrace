@@ -17,6 +17,21 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Verify tag matches app versionName
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          VERSION_NAME=$(sed -n 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' app/build.gradle.kts | head -n 1)
+          if [ -z "$VERSION_NAME" ]; then
+            echo "::error::Could not extract versionName from app/build.gradle.kts"
+            exit 1
+          fi
+          EXPECTED_TAG="v${VERSION_NAME}"
+          if [ "$GITHUB_REF_NAME" != "$EXPECTED_TAG" ]; then
+            echo "::error::Tag '${GITHUB_REF_NAME}' does not match app/build.gradle.kts versionName '${VERSION_NAME}' (expected '${EXPECTED_TAG}')."
+            exit 1
+          fi
+          echo "Verified tag '${GITHUB_REF_NAME}' matches versionName '${VERSION_NAME}'."
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
@@ -26,15 +41,42 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Decode release keystore (if configured in Secrets)
+      - name: Validate & decode release signing secrets (if configured)
         env:
           KEYSTORE_B64: ${{ secrets.SCREENTRACE_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.SCREENTRACE_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.SCREENTRACE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.SCREENTRACE_KEY_PASSWORD }}
         run: |
-          if [ -n "$KEYSTORE_B64" ]; then
-            echo "$KEYSTORE_B64" | base64 --decode > "${RUNNER_TEMP}/release.jks"
-            echo "SCREENTRACE_KEYSTORE_PATH=${RUNNER_TEMP}/release.jks" >> "$GITHUB_ENV"
+          CONFIGURED=0
+          MISSING=""
+          for pair in \
+            "SCREENTRACE_KEYSTORE_BASE64:${KEYSTORE_B64:+set}" \
+            "SCREENTRACE_KEYSTORE_PASSWORD:${KEYSTORE_PASSWORD:+set}" \
+            "SCREENTRACE_KEY_ALIAS:${KEY_ALIAS:+set}" \
+            "SCREENTRACE_KEY_PASSWORD:${KEY_PASSWORD:+set}"; do
+            NAME="${pair%%:*}"
+            VAL="${pair#*:}"
+            if [ -n "$VAL" ]; then
+              CONFIGURED=$((CONFIGURED + 1))
+            else
+              MISSING="${MISSING} ${NAME}"
+            fi
+          done
+
+          if [ "$CONFIGURED" -eq 0 ]; then
+            echo "No release signing secrets configured; building unsigned release APK."
+          elif [ "$CONFIGURED" -lt 4 ]; then
+            echo "::error::Incomplete release signing configuration (${CONFIGURED}/4 secrets set). Missing:${MISSING}"
+            exit 1
           else
-            echo "No release keystore secret configured; building unsigned release APK."
+            echo "$KEYSTORE_B64" | base64 --decode > "${RUNNER_TEMP}/release.jks"
+            if [ ! -s "${RUNNER_TEMP}/release.jks" ]; then
+              echo "::error::Decoded release keystore is empty."
+              exit 1
+            fi
+            echo "SCREENTRACE_KEYSTORE_PATH=${RUNNER_TEMP}/release.jks" >> "$GITHUB_ENV"
+            echo "All 4 release signing secrets present; keystore decoded."
           fi
 
       - name: Run Debug & Release unit tests and assemble Release APK
@@ -48,11 +90,16 @@ jobs:
         run: |
           mkdir -p release-assets
           TAG="${GITHUB_REF_NAME:-snapshot}"
+          if [ -n "${SCREENTRACE_KEYSTORE_PATH:-}" ] && [ ! -f "app/build/outputs/apk/release/app-release.apk" ]; then
+            echo "::error::Release signing was configured but signed app-release.apk was not produced."
+            exit 1
+          fi
           if [ -f "app/build/outputs/apk/release/app-release.apk" ]; then
             APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
             "$APKSIGNER" verify --verbose app/build/outputs/apk/release/app-release.apk
             cp app/build/outputs/apk/release/app-release.apk "release-assets/ScreenTrace-${TAG}-release.apk"
           else
+            echo "Unsigned build: skipping apksigner verify"
             cp app/build/outputs/apk/release/app-release-unsigned.apk "release-assets/ScreenTrace-${TAG}-release-unsigned.apk"
           fi
           if [ -f "app/build/outputs/mapping/release/mapping.txt" ]; then
