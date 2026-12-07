@@ -421,6 +421,10 @@ class AppViewModel(
     private val _webdavPasswordSaved = mutableStateOf(false)
     val webdavPasswordSaved: State<Boolean> = _webdavPasswordSaved
 
+    /** 批 14f：WebDAV 可选端到端加密口令是否已设置（只暴露布尔）。 */
+    private val _webdavPassphraseSaved = mutableStateOf(false)
+    val webdavPassphraseSaved: State<Boolean> = _webdavPassphraseSaved
+
     // ---- CR-15 ③ 批 C：本机设备身份（昵称可改，ID 只展示短码）----
 
     private val _deviceNickname = mutableStateOf("本机设备")
@@ -444,7 +448,9 @@ class AppViewModel(
 
     private var loadJob: Job? = null
     private var rankingJob: Job? = null
-    private var metricDetailJob: Job? = null
+    private var unlockDetailJob: Job? = null
+    private var notificationDetailJob: Job? = null
+    private var monthLevelsJob: Job? = null
     /** P2 状态写入代际号：确保局部刷新与全量刷新并发交错时，旧任务绝不覆盖新结果。 */
     private var rankingGeneration: Long = 0L
     private var unlockDetailGeneration: Long = 0L
@@ -730,6 +736,7 @@ class AppViewModel(
             }
         }
         _webdavPasswordSaved.value = (syncCredentials?.webdavPassword?.isNotEmpty() == true)
+        _webdavPassphraseSaved.value = (syncCredentials?.encryptionPassphrase?.isNotEmpty() == true)
         viewModelScope.launch {
             runCatching { store.customThemeSeed.collect { _customThemeSeed.value = it } }
         }
@@ -1402,6 +1409,12 @@ class AppViewModel(
         _webdavPasswordSaved.value = password.isNotEmpty()
     }
 
+    /** 批 14f：保存或清除 WebDAV 可选端到端加密口令（传空串清除）。 */
+    fun setWebdavPassphrase(passphrase: String) {
+        syncCredentials?.encryptionPassphrase = passphrase
+        _webdavPassphraseSaved.value = passphrase.isNotEmpty()
+    }
+
     fun setSyncFrequency(frequency: com.screentrace.app.data.prefs.SyncFrequency) {
         _syncFrequency.value = frequency
         viewModelScope.launch { settings?.setSyncFrequency(frequency) }
@@ -1768,13 +1781,13 @@ class AppViewModel(
         }
     }
 
-    /** 质量加固 #4：仅按归属窗口刷新解锁或通知详情，不动主页面。 */
+    /** 质量加固 #4 + 批 14f：解锁/通知详情独立 Job 刷新，互不取消对方 loading 状态。 */
     private fun loadMetricDetailOnly(kind: MetricKind) {
-        metricDetailJob?.cancel()
+        if (kind == MetricKind.UNLOCK) unlockDetailJob?.cancel() else notificationDetailJob?.cancel()
         val gen = if (kind == MetricKind.UNLOCK) ++unlockDetailGeneration else ++notificationDetailGeneration
         fun isCurrent(): Boolean =
             if (kind == MetricKind.UNLOCK) gen == unlockDetailGeneration else gen == notificationDetailGeneration
-        metricDetailJob = viewModelScope.launch {
+        val job = viewModelScope.launch {
             syncDateRolloverIfNeeded()
             val today = todayProvider()
             val targetState = if (kind == MetricKind.UNLOCK) _unlockDetail else _notificationDetail
@@ -1809,6 +1822,7 @@ class AppViewModel(
                 }
             }
         }
+        if (kind == MetricKind.UNLOCK) unlockDetailJob = job else notificationDetailJob = job
     }
 
     /**
@@ -1818,7 +1832,8 @@ class AppViewModel(
     private fun loadAll(cancelPrevious: Boolean = true) {
         if (cancelPrevious) loadJob?.cancel()
         rankingJob?.cancel()
-        metricDetailJob?.cancel()
+        unlockDetailJob?.cancel()
+        notificationDetailJob?.cancel()
         val rankGen = ++rankingGeneration
         val unlockGen = ++unlockDetailGeneration
         val notifGen = ++notificationDetailGeneration
@@ -1843,9 +1858,15 @@ class AppViewModel(
             _todayState.value = LoadState(loading = true, data = _todayState.value.data)
             _statsState.value = LoadState(loading = true, data = _statsState.value.data)
             _calendarState.value = LoadState(loading = true, data = _calendarState.value.data)
-            _rankingState.value = LoadState(loading = true, data = _rankingState.value.data)
-            _unlockDetail.value = LoadState(loading = true, data = _unlockDetail.value.data)
-            _notificationDetail.value = LoadState(loading = true, data = _notificationDetail.value.data)
+            if (rankGen == rankingGeneration) {
+                _rankingState.value = LoadState(loading = true, data = _rankingState.value.data)
+            }
+            if (unlockGen == unlockDetailGeneration) {
+                _unlockDetail.value = LoadState(loading = true, data = _unlockDetail.value.data)
+            }
+            if (notifGen == notificationDetailGeneration) {
+                _notificationDetail.value = LoadState(loading = true, data = _notificationDetail.value.data)
+            }
             try {
                 // 评审 P0-1：整页空态的入口判定必须看**三张表**，不能只看 day_summary。
                 // 降级通道（普通用户的唯一通道）按设计不写 day_summary，用旧判据会把
@@ -2205,7 +2226,8 @@ class AppViewModel(
     }
 
     private fun loadMonthLevels(yearMonth: YearMonth) {
-        viewModelScope.launch {
+        monthLevelsJob?.cancel()
+        monthLevelsJob = viewModelScope.launch {
             // 同 loadAll：翻月重算期间保留上个月的热力图，不闪骨架
             _monthLevelsState.value =
                 LoadState(loading = true, data = _monthLevelsState.value.data)

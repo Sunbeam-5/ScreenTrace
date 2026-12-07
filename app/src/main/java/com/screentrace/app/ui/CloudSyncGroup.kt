@@ -9,9 +9,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import com.screentrace.app.data.backup.BackupFile
 import com.screentrace.app.data.backup.BackupSummary
 import com.screentrace.app.data.prefs.SyncFrequency
+import com.screentrace.app.data.sync.BackupCrypto
 import com.screentrace.app.data.sync.SyncFailure
 import com.screentrace.app.data.sync.SyncManager
 import com.screentrace.app.data.sync.SyncResult
@@ -56,6 +59,7 @@ fun CloudSyncGroup(
     webdavUsername: String,
     webdavRemoteDir: String,
     passwordSaved: Boolean,
+    passphraseSaved: Boolean = false,
     syncFrequency: SyncFrequency,
     syncWifiOnly: Boolean,
     lastAt: Long?,
@@ -63,6 +67,7 @@ fun CloudSyncGroup(
     lastMessage: String,
     onConfigChange: (String, String, String) -> Unit,
     onPasswordSet: (String) -> Unit,
+    onPassphraseSet: (String) -> Unit = {},
     onFrequencyChange: (SyncFrequency) -> Unit,
     onWifiOnlyChange: (Boolean) -> Unit,
     onTestConnection: suspend () -> SyncResult,
@@ -103,6 +108,10 @@ fun CloudSyncGroup(
     var username by remember(webdavUsername) { mutableStateOf(webdavUsername) }
     var remoteDir by remember(webdavRemoteDir) { mutableStateOf(webdavRemoteDir) }
     var password by remember { mutableStateOf("") }
+    var passphrase by remember { mutableStateOf("") }
+    var passphraseError by remember { mutableStateOf<String?>(null) }
+    var pendingReplacePassphrase by remember { mutableStateOf<String?>(null) }
+    var confirmClearPassphrase by remember { mutableStateOf(false) }
 
     SettingsGroup("云端同步 · WebDAV") {
         OutlinedTextField(
@@ -147,10 +156,56 @@ fun CloudSyncGroup(
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
+        OutlinedTextField(
+            value = passphrase,
+            onValueChange = {
+                passphrase = it
+                passphraseError = null
+            },
+            label = {
+                Text(
+                    if (passphraseSaved) "云端加密口令（已启用，留空不改）" else "云端加密口令（可选，至少 8 位）",
+                    style = FreshType.label
+                )
+            },
+            singleLine = true,
+            isError = passphraseError != null,
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            supportingText = {
+                Text(
+                    passphraseError
+                        ?: "设置后上传自动使用 PBKDF2-SHA256 + AES-256-GCM 端到端加密；跨设备恢复需输入同一口令，历史旧备份不会随口令更换而自动迁移",
+                    style = FreshType.label
+                )
+            },
+            modifier = Modifier.fillMaxWidth()
+        )
+        if (passphraseSaved) {
+            SecondaryButton(
+                text = "清除加密口令（改回明文上传）",
+                onClick = { confirmClearPassphrase = true },
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             SecondaryButton(
                 text = "保存配置",
                 onClick = {
+                    if (passphrase.isNotEmpty()) {
+                        val err = BackupCrypto.validatePassphrase(passphrase)
+                        if (err != null) {
+                            passphraseError = err
+                            onNotice(err)
+                            return@SecondaryButton
+                        }
+                        if (passphraseSaved) {
+                            pendingReplacePassphrase = passphrase
+                            return@SecondaryButton
+                        }
+                        onPassphraseSet(passphrase)
+                        passphrase = ""
+                    }
                     onConfigChange(url, username, remoteDir)
                     if (password.isNotEmpty()) {
                         onPasswordSet(password)
@@ -165,10 +220,22 @@ fun CloudSyncGroup(
                 text = if (busy) "请稍候…" else "测试连接",
                 enabled = !busy,
                 onClick = {
+                    if (passphrase.isNotEmpty()) {
+                        val err = BackupCrypto.validatePassphrase(passphrase)
+                        if (err != null) {
+                            passphraseError = err
+                            onNotice(err)
+                            return@SecondaryButton
+                        }
+                    }
                     scope.launch {
                         busy = true
                         onConfigChange(url, username, remoteDir)
                         if (password.isNotEmpty()) onPasswordSet(password)
+                        if (passphrase.isNotEmpty() && !passphraseSaved) {
+                            onPassphraseSet(passphrase)
+                            passphrase = ""
+                        }
                         val result = onTestConnection()
                         busy = false
                         if (result is SyncResult.Ok) {
@@ -229,7 +296,10 @@ fun CloudSyncGroup(
                             onDownloadedReady(file, downloaded.summary!!)
                         } else {
                             val err = downloaded.error
-                            val msg = if (err is SyncResult.Err) "下载失败：${err.kind.userMessage()}" else "远端备份不可用"
+                            val msg = if (err is SyncResult.Err) {
+                                val reason = if (err.kind == SyncFailure.DECRYPT && err.detail.isNotBlank()) err.detail else err.kind.userMessage()
+                                "下载失败：$reason"
+                            } else "远端备份不可用"
                             lastResult = msg to false
                             onNotice(msg)
                         }
@@ -453,6 +523,60 @@ fun CloudSyncGroup(
             text = "升级前的旧备份归「未知设备」，原地保留不迁移；「切换到此设备」把它的数据拉到本地并整页切换，「合并到本机」按累加口径并入本机数据（旧设备数据单独保留）。",
             style = FreshType.label,
             color = palette.onSurfaceVariant
+        )
+    }
+
+    pendingReplacePassphrase?.let { newPass ->
+        AlertDialog(
+            onDismissRequest = { pendingReplacePassphrase = null },
+            title = { Text("确认更换加密口令", style = FreshType.sectionTitle) },
+            text = {
+                Text(
+                    "更换口令不会自动重新加密云端已有的旧备份；后续若需恢复旧备份，仍需输入原口令。确定替换为新口令吗？",
+                    style = FreshType.body
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    onPassphraseSet(newPass)
+                    onConfigChange(url, username, remoteDir)
+                    if (password.isNotEmpty()) {
+                        onPasswordSet(password)
+                        password = ""
+                    }
+                    passphrase = ""
+                    pendingReplacePassphrase = null
+                    onNotice("云端配置与新加密口令已保存")
+                }) { Text("确认更换") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingReplacePassphrase = null }) { Text("取消") }
+            }
+        )
+    }
+
+    if (confirmClearPassphrase) {
+        AlertDialog(
+            onDismissRequest = { confirmClearPassphrase = false },
+            title = { Text("确认清除加密口令", style = FreshType.sectionTitle) },
+            text = {
+                Text(
+                    "清除后后续上传将改为明文备份，但云端已有的加密备份不会被自动解密，恢复时仍需重新输入原口令。确定清除吗？",
+                    style = FreshType.body
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    passphrase = ""
+                    passphraseError = null
+                    confirmClearPassphrase = false
+                    onPassphraseSet("")
+                    onNotice("已清除云端加密口令")
+                }) { Text("确认清除") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClearPassphrase = false }) { Text("取消") }
+            }
         )
     }
 

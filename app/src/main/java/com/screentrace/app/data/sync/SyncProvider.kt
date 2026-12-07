@@ -49,6 +49,7 @@ enum class SyncFailure {
     AUTH,      // 401/403 鉴权失败
     NOT_FOUND, // 404 目录/文件不存在
     FORMAT,    // 远端内容不是合法备份
+    DECRYPT,   // 远端已加密，缺少口令或口令不正确
     QUOTA,     // 远端空间不足
     UNKNOWN
 }
@@ -77,6 +78,7 @@ fun SyncFailure.userMessage(): String = when (this) {
     SyncFailure.AUTH -> "鉴权失败（401/403）：请核对账号与授权密码"
     SyncFailure.NOT_FOUND -> "远端目录或文件不存在（404）"
     SyncFailure.FORMAT -> "远端内容不是有效的备份文件"
+    SyncFailure.DECRYPT -> "解密失败：请核对云端加密口令"
     SyncFailure.QUOTA -> "远端存储空间不足"
     SyncFailure.UNKNOWN -> "同步失败，请稍后重试"
 }

@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import com.screentrace.app.data.parse.ParseResult
 import com.screentrace.app.data.parse.UsageDumpParser
 import java.time.ZoneId
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import rikka.shizuku.Shizuku
@@ -44,6 +45,8 @@ class ShizukuUsageProvider(
                 ProviderStatus.PERMISSION_DENIED
             }
         }
+    } catch (e: CancellationException) {
+        throw e
     } catch (t: Throwable) {
         // binder 刚死 / 服务正在重启
         ProviderStatus.TEMPORARILY_UNAVAILABLE
@@ -136,6 +139,8 @@ class ShizukuUsageProvider(
                     capturedAtMs = capturedAtMs,
                     warning = finalWarning
                 )
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 LoadedUsage.Failed(
                     ProviderStatus.TEMPORARILY_UNAVAILABLE,

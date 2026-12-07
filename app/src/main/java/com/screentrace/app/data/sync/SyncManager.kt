@@ -11,7 +11,10 @@ import com.screentrace.app.data.prefs.SyncFrequency
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 
 /**
  * §5.10 云同步编排：上传 / 下载 / 恢复 / 自动备份清理 / 多设备只读查看（CR-15 ③ 批 C）。
@@ -31,7 +34,9 @@ class SyncManager(
     /** 本机身份；单测可注入固定值。默认 unknown 保证无身份时也不写坏目录。 */
     private val device: suspend () -> DeviceInfo = {
         DeviceInfo(SyncPaths.LEGACY_DEVICE_ID, "未知设备", "")
-    }
+    },
+    /** 批 14f：可选云端加密口令提供方；返回 null 或空串则保持明文 JSON，向后兼容。 */
+    private val encryptionPassphrase: () -> String? = { null }
 ) {
 
     private val timeFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyyMMdd-HHmm")
@@ -49,14 +54,15 @@ class SyncManager(
     /** 手动上传：当前完整备份写本设备目录的固定文件（§5.10）。 */
     suspend fun uploadManual(appVersion: String): SyncResult {
         val id = currentId()
-        val result = runCatching { backups.buildFile(appVersion) }
-            .mapCatching { file ->
-                provider.upload(
-                    SyncPaths.manualPath(id),
-                    BackupCodec.encode(file).toByteArray(Charsets.UTF_8)
-                )
-            }
-            .getOrElse { SyncResult.Err(SyncFailure.UNKNOWN, it.message ?: "导出失败") }
+        val result = try {
+            val file = backups.buildFile(appVersion)
+            val payload = encodeForUpload(file)
+            provider.upload(SyncPaths.manualPath(id), payload)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            SyncResult.Err(SyncFailure.UNKNOWN, e.message ?: "导出失败")
+        }
         // CR-21 ①：顺手写一份机型元数据，让设备列表能显示「什么机型」而不是短 ID。
         // 元数据失败**不影响**备份上传的结果（备份已经传上去了）。
         if (result is SyncResult.Ok) writeDeviceMeta(id)
@@ -68,17 +74,24 @@ class SyncManager(
     suspend fun uploadAuto(appVersion: String): SyncResult {
         val id = currentId()
         val stamp = LocalDateTime.now(zone).format(timeFormat)
-        val result = runCatching { backups.buildFile(appVersion) }
-            .mapCatching { file ->
-                provider.upload(
-                    SyncPaths.autoPath(id, stamp),
-                    BackupCodec.encode(file).toByteArray(Charsets.UTF_8)
-                )
-            }
-            .getOrElse { SyncResult.Err(SyncFailure.UNKNOWN, it.message ?: "导出失败") }
+        val result = try {
+            val file = backups.buildFile(appVersion)
+            val payload = encodeForUpload(file)
+            provider.upload(SyncPaths.autoPath(id, stamp), payload)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            SyncResult.Err(SyncFailure.UNKNOWN, e.message ?: "导出失败")
+        }
         if (result is SyncResult.Ok) {
             writeDeviceMeta(id)
-            runCatching { pruneAutoBackups(id) }
+            try {
+                pruneAutoBackups(id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // 清理失败不影响本次自动备份成功结果
+            }
         }
         record(result)
         return result
@@ -226,7 +239,7 @@ class SyncManager(
         return DeviceMetaCodec.decode(content.decodeToString())
     }
 
-    private fun decode(result: SyncResult): DownloadedBackup = when (result) {
+    private suspend fun decode(result: SyncResult): DownloadedBackup = when (result) {
         is SyncResult.Err -> DownloadedBackup(error = result)
         is SyncResult.Listed -> DownloadedBackup(
             error = SyncResult.Err(SyncFailure.FORMAT, "远端响应不是文件内容")
@@ -236,7 +249,19 @@ class SyncManager(
             if (bytes == null) {
                 DownloadedBackup(error = SyncResult.Err(SyncFailure.FORMAT, "远端文件为空"))
             } else {
-                when (val decoded = BackupCodec.decode(bytes.decodeToString())) {
+                val pass = encryptionPassphrase()
+                withContext(Dispatchers.Default) {
+                val plainBytes = when (val dec = BackupCrypto.decrypt(bytes, pass)) {
+                    is BackupCrypto.DecryptResult.Plaintext -> dec.bytes
+                    is BackupCrypto.DecryptResult.Decrypted -> dec.bytes
+                    BackupCrypto.DecryptResult.MissingPassphrase -> return@withContext DownloadedBackup(
+                        error = SyncResult.Err(SyncFailure.DECRYPT, "远端备份已加密，请先填写云端加密口令")
+                    )
+                    is BackupCrypto.DecryptResult.Failed -> return@withContext DownloadedBackup(
+                        error = SyncResult.Err(SyncFailure.DECRYPT, dec.reason)
+                    )
+                }
+                when (val decoded = BackupCodec.decode(plainBytes.decodeToString())) {
                     is BackupCodec.DecodeResult.Ok -> DownloadedBackup(
                         file = decoded.file,
                         summary = decoded.summary,
@@ -252,8 +277,15 @@ class SyncManager(
                         error = SyncResult.Err(SyncFailure.FORMAT, decoded.reason)
                     )
                 }
+                }
             }
         }
+    }
+
+    private suspend fun encodeForUpload(file: BackupFile): ByteArray = withContext(Dispatchers.Default) {
+        val plain = BackupCodec.encode(file).toByteArray(Charsets.UTF_8)
+        val pass = encryptionPassphrase()?.takeIf { it.isNotEmpty() } ?: return@withContext plain
+        BackupCrypto.encrypt(plain, pass)
     }
 
     private suspend fun filesIn(dir: String): List<String> = when (val r = provider.listIn(dir)) {

@@ -214,7 +214,7 @@ object ShizukuDisconnectAlertNotifier {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setSmallIcon(com.screentrace.app.R.drawable.ic_stat_screentrace)
             .setContentTitle("Shizuku 主通道已断开超过 ${hoursSinceLastOk} 小时")
             .setContentText("点击查看采集诊断并重新激活，避免屏幕使用记录断档")
             .setContentIntent(pi)

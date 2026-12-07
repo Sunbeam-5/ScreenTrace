@@ -2,6 +2,7 @@ package com.screentrace.app.data.sync
 
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Credentials
@@ -80,6 +81,8 @@ class WebDavProvider(
         val body = resp.body?.string().orEmpty()
         try {
             SyncResult.Ok(files = parsePropfindNames(body), plaintextTransport = pt)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             SyncResult.Err(SyncFailure.FORMAT, "目录列表解析失败：${e.message}")
         }
@@ -96,6 +99,8 @@ class WebDavProvider(
                 SyncResult.Listed(
                     parsePropfindEntries(body).filterNot { it.isCollection && it.name == selfName }
                 )
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 SyncResult.Err(SyncFailure.FORMAT, "目录列表解析失败：${e.message}")
             }

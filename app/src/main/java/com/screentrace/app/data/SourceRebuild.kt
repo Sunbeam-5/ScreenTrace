@@ -20,6 +20,7 @@ import com.screentrace.app.data.db.SourceIds
 import com.screentrace.app.data.db.UnlockEventEntity
 import java.io.File
 import java.time.ZoneId
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -123,29 +124,46 @@ class SourceRebuild(
         val dayEnd = dates.maxOrNull()?.let {
             java.time.LocalDate.parse(it).plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
         }
-        fun inWindow(ms: Long) = dayStart != null && dayEnd != null && ms >= dayStart && ms < dayEnd
+        val minDate = dates.minOrNull()
+        val maxDate = dates.maxOrNull()
+        val dayRows = if (minDate != null && maxDate != null) {
+            db.daySummaryDao().getBetween(minDate, maxDate).filter { inDates(it.date) }
+        } else emptyList()
+        val appRows = if (minDate != null && maxDate != null) {
+            db.appUsageDao().rowsBetween(minDate, maxDate).filter { inDates(it.date) }
+        } else emptyList()
+        val hourRows = dates.sorted().flatMap { db.hourUsageDao().getForDate(it) }
+        val unlockRows = if (dayStart != null && dayEnd != null) {
+            db.unlockEventDao().entitiesInWindow(dayStart, dayEnd)
+        } else emptyList()
+        val notifRows = if (dayStart != null && dayEnd != null) {
+            db.notificationEventDao().between(dayStart, dayEnd - 1)
+        } else emptyList()
+        val sessionRows = if (dayStart != null && dayEnd != null) {
+            db.screenSessionDao().overlapping(dayStart, dayEnd - 1).filter {
+                CrossDeviceMerge.datesOfSession(it.startMs, it.endMs, zone).any(inDates)
+            }
+        } else emptyList()
 
         return Snapshot(
             createdAtMs = System.currentTimeMillis(),
             dates = dates.sorted(),
-            days = db.daySummaryDao().getAll().filter { inDates(it.date) }.map {
+            days = dayRows.map {
                 SnapDay(it.sourceDeviceId, it.date, it.screenMin, it.screenUnlockMin, it.unlocks, it.launches, it.longestSessionMin, it.pulledAt, it.screenQuality)
             },
-            apps = db.appUsageDao().getAll().filter { inDates(it.date) }.map {
+            apps = appRows.map {
                 SnapApp(it.sourceDeviceId, it.date, it.pkg, it.name, it.minutes, it.launches, it.category, it.minutesQuality)
             },
-            hours = db.hourUsageDao().getAll().filter { inDates(it.date) }.map {
+            hours = hourRows.map {
                 SnapHour(it.sourceDeviceId, it.date, it.hour, it.minutes, it.quality)
             },
-            unlocks = db.unlockEventDao().getAll().filter { inWindow(it.occurredAtMs) }.map {
+            unlocks = unlockRows.map {
                 SnapUnlock(it.sourceDeviceId, it.occurredAtMs, it.seq)
             },
-            notifs = db.notificationEventDao().getAll().filter { inWindow(it.occurredAtMs) }.map {
+            notifs = notifRows.map {
                 SnapNotif(it.sourceDeviceId, it.occurredAtMs, it.type, it.pkg, it.channelId, it.seq)
             },
-            sessions = db.screenSessionDao().getAll().filter {
-                CrossDeviceMerge.datesOfSession(it.startMs, it.endMs, zone).any(inDates)
-            }.map {
+            sessions = sessionRows.map {
                 SnapSession(it.sourceDeviceId, it.startMs, it.endMs, it.kind)
             }
         )
@@ -254,6 +272,8 @@ class SourceRebuild(
                 check(checkUnion <= checkSum) { "UNION 核对不过：$checkUnion > $checkSum" }
                 check(checkMax <= checkSum) { "MAX 核对不过：$checkMax > $checkSum" }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Throwable) {
             rolledBack = true
             // 事务已回滚；快照保留供人工核对/恢复
@@ -560,12 +580,13 @@ class SourceRebuild(
                     val day = java.time.LocalDate.parse(row.date)
                     val dayStart = day.atStartOfDay(zone).toInstant().toEpochMilli()
                     val dayEnd = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
-                    // CR-28-R1 P0-1：会话与事件都只取**当前来源**——跨来源混算会把
-                    // 别的设备的会话并集写进本来源行（来源污染 + 跨来源 SUM 重复）。
-                    val stored = db.screenSessionDao().getAll().filter {
-                        it.sourceDeviceId == row.sourceDeviceId &&
+                    // CR-28-R1 P0-1 + 批 14f（M4 P0-3）：按当日窗口 + 当前来源区间查询，
+                    // 避免循环内全表扫描 screen_session 引发冷启动卡顿。
+                    val stored = db.screenSessionDao()
+                        .overlapping(dayStart, dayEnd - 1, row.sourceDeviceId)
+                        .filter {
                             CrossDeviceMerge.datesOfSession(it.startMs, it.endMs, zone).any { d -> d == row.date }
-                    }
+                        }
                     val slice = SessionUnion.daySlices(stored, stored, zone)[day]
                     if (slice == null) {
                         // CR-28-R1 P0-2：**无会话实证不改写**——缺证据不能把历史时长清零
@@ -598,7 +619,9 @@ class SourceRebuild(
 
                 // 核对：目标行键集合不变（清洗不得增删行）；被校正的行（按
                 // (date, sourceDeviceId) 复合键）全部 ≤ 1440（no_evidence 行豁免）
-                val after = db.daySummaryDao().getAll().filter { it.date in dates }
+                val minDate = dates.min()
+                val maxDate = dates.max()
+                val after = db.daySummaryDao().getBetween(minDate, maxDate).filter { it.date in dates }
                 check(after.size == snapshot.days.size) { "清洗不得增删行（$dates）" }
                 for (row in after) {
                     if ((row.date to row.sourceDeviceId) in correctedRowKeys) {
@@ -607,11 +630,20 @@ class SourceRebuild(
                 }
                 checkSum = after.sumOf { it.screenMin }
                 checkMax = after.maxOf { it.longestSessionMin }
-                checkUnion = dates.sumOf {
-                    SessionUnion.occupiedMinutes(db.screenSessionDao().getAll(), java.time.LocalDate.parse(it), zone)
+                checkUnion = dates.sumOf { d ->
+                    val localDay = java.time.LocalDate.parse(d)
+                    val dStart = localDay.atStartOfDay(zone).toInstant().toEpochMilli()
+                    val dEnd = localDay.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+                    SessionUnion.occupiedMinutes(
+                        db.screenSessionDao().overlapping(dStart, dEnd - 1),
+                        localDay,
+                        zone
+                    )
                 }
                 check(checkUnion <= checkSum) { "UNION 核对不过：$checkUnion > $checkSum" }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Throwable) {
             runCatching {
                 db.rebuildLogDao().insert(

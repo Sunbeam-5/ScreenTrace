@@ -341,6 +341,10 @@ interface UnlockEventDao {
     @Query("SELECT * FROM unlock_event ORDER BY occurredAtMs")
     suspend fun getAll(): List<UnlockEventEntity>
 
+    /** 批 14f（v2）：按半开窗口 `[startMs, endMs)` 返回完整实体，供 SourceRebuild.snapshotOf 避免全表扫描。 */
+    @Query("SELECT * FROM unlock_event WHERE occurredAtMs >= :startMs AND occurredAtMs < :endMs ORDER BY occurredAtMs")
+    suspend fun entitiesInWindow(startMs: Long, endMs: Long): List<UnlockEventEntity>
+
     @Query("SELECT occurredAtMs FROM unlock_event WHERE occurredAtMs BETWEEN :startMs AND :endMs ORDER BY occurredAtMs")
     suspend fun msBetween(startMs: Long, endMs: Long): List<Long>
 

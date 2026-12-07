@@ -1324,6 +1324,7 @@ private fun CollectionDiagnosticsGroup(
 @Composable
 private fun AboutGroup(coverage: HistoryCoverage?, appVersion: String) {
     val palette = LocalFreshPalette.current
+    var showPrivacyPolicy by remember { mutableStateOf(false) }
     SettingsGroup("关于") {
         Text(text = "屏迹 v$appVersion", style = FreshType.body, color = palette.onSurface)
         AboutNote(
@@ -1354,6 +1355,14 @@ private fun AboutGroup(coverage: HistoryCoverage?, appVersion: String) {
             style = FreshType.label,
             color = palette.onSurfaceVariant
         )
+        SecondaryButton(
+            text = "查看隐私政策",
+            onClick = { showPrivacyPolicy = true },
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+    if (showPrivacyPolicy) {
+        PrivacyPolicySheet(onDismiss = { showPrivacyPolicy = false })
     }
 }
 

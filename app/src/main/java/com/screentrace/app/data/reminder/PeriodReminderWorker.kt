@@ -142,7 +142,7 @@ class PeriodReminderWorker(
         val body = "$rangeText · 日均 ${UsageCalculator.formatDuration(avgMinutes)}"
 
         val notification = NotificationCompat.Builder(context, PeriodReminderScheduler.CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setSmallIcon(com.screentrace.app.R.drawable.ic_stat_screentrace)
             .setContentTitle(title)
             .setContentText(body)
             .setContentIntent(pi)
