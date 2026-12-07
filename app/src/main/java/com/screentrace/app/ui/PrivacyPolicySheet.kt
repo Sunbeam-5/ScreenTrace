@@ -68,6 +68,11 @@ fun PrivacyPolicySheet(onDismiss: () -> Unit) {
                 body = "你可以随时在「设置 → 备份与云端」导出 JSON/CSV/HTML 副本，或在「设置 → 采集与数据」管理统计排除名单；" +
                     "卸载应用即会清除本机全部本地数据库与加密凭据。"
             )
+            PolicySection(
+                title = "5. 开源项目与反馈渠道",
+                body = "屏迹为个人维护的开源项目（Sunbeam-5/ScreenTrace），全部代码公开接受审计；" +
+                    "如对数据口径或隐私边界有疑问，欢迎通过 GitHub Issues（github.com/Sunbeam-5/ScreenTrace/issues）反馈。"
+            )
             SecondaryButton(
                 text = "我知道了",
                 onClick = onDismiss,

@@ -251,32 +251,32 @@ class SyncManager(
             } else {
                 val pass = encryptionPassphrase()
                 withContext(Dispatchers.Default) {
-                val plainBytes = when (val dec = BackupCrypto.decrypt(bytes, pass)) {
-                    is BackupCrypto.DecryptResult.Plaintext -> dec.bytes
-                    is BackupCrypto.DecryptResult.Decrypted -> dec.bytes
-                    BackupCrypto.DecryptResult.MissingPassphrase -> return@withContext DownloadedBackup(
-                        error = SyncResult.Err(SyncFailure.DECRYPT, "远端备份已加密，请先填写云端加密口令")
-                    )
-                    is BackupCrypto.DecryptResult.Failed -> return@withContext DownloadedBackup(
-                        error = SyncResult.Err(SyncFailure.DECRYPT, dec.reason)
-                    )
-                }
-                when (val decoded = BackupCodec.decode(plainBytes.decodeToString())) {
-                    is BackupCodec.DecodeResult.Ok -> DownloadedBackup(
-                        file = decoded.file,
-                        summary = decoded.summary,
-                        deviceLabel = decoded.file.device?.let { d ->
-                            d.nickname.takeIf { it.isNotBlank() }
-                                ?: d.model.takeIf { it.isNotBlank() }
-                                ?: "设备 ${DeviceIds.short(d.id)}"
-                        },
-                        // CR-21 ①：老设备目录里没有 device.json 时，机型从这里补出来
-                        deviceModel = decoded.file.device?.model?.takeIf { it.isNotBlank() }
-                    )
-                    is BackupCodec.DecodeResult.Invalid -> DownloadedBackup(
-                        error = SyncResult.Err(SyncFailure.FORMAT, decoded.reason)
-                    )
-                }
+                    val plainBytes = when (val dec = BackupCrypto.decrypt(bytes, pass)) {
+                        is BackupCrypto.DecryptResult.Plaintext -> dec.bytes
+                        is BackupCrypto.DecryptResult.Decrypted -> dec.bytes
+                        BackupCrypto.DecryptResult.MissingPassphrase -> return@withContext DownloadedBackup(
+                            error = SyncResult.Err(SyncFailure.DECRYPT, "远端备份已加密，请先填写云端加密口令")
+                        )
+                        is BackupCrypto.DecryptResult.Failed -> return@withContext DownloadedBackup(
+                            error = SyncResult.Err(SyncFailure.DECRYPT, dec.reason)
+                        )
+                    }
+                    when (val decoded = BackupCodec.decode(plainBytes.decodeToString())) {
+                        is BackupCodec.DecodeResult.Ok -> DownloadedBackup(
+                            file = decoded.file,
+                            summary = decoded.summary,
+                            deviceLabel = decoded.file.device?.let { d ->
+                                d.nickname.takeIf { it.isNotBlank() }
+                                    ?: d.model.takeIf { it.isNotBlank() }
+                                    ?: "设备 ${DeviceIds.short(d.id)}"
+                            },
+                            // CR-21 ①：老设备目录里没有 device.json 时，机型从这里补出来
+                            deviceModel = decoded.file.device?.model?.takeIf { it.isNotBlank() }
+                        )
+                        is BackupCodec.DecodeResult.Invalid -> DownloadedBackup(
+                            error = SyncResult.Err(SyncFailure.FORMAT, decoded.reason)
+                        )
+                    }
                 }
             }
         }
