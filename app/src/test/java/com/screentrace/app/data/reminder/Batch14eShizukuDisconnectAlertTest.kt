@@ -35,6 +35,16 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.emptyPreferences
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -347,6 +357,62 @@ class Batch14eShizukuDisconnectAlertTest {
             assertEquals("关闭提醒开关必须取消挂起补评估任务", 2, cancelCalls)
         } finally {
             ShizukuDisconnectAlertNotifier.deferredScheduler = original
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `M-14E7 Shizuku开关延迟旧值回放与快速true到false交错落盘后UI与DataStore最终一致`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        try {
+            val state = MutableStateFlow(emptyPreferences())
+            val emissions = MutableSharedFlow<Preferences>(replay = 0, extraBufferCapacity = 16)
+            val firstWriteGate = CompletableDeferred<Unit>()
+            var writeCount = 0
+
+            val controlledStore = object : DataStore<Preferences> {
+                override val data: Flow<Preferences> = emissions
+                override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences {
+                    writeCount++
+                    if (writeCount == 1) {
+                        firstWriteGate.await()
+                    }
+                    val updated = transform(state.value)
+                    state.value = updated
+                    emissions.tryEmit(updated)
+                    return updated
+                }
+            }
+            val controlledSettings = SettingsStore(controlledStore, defaultDeviceName = "RacePhone")
+            val vm = AppViewModel(repository = EmptyUsageRepository(), settings = controlledSettings)
+            testScheduler.runCurrent()
+
+            // 1) 用户先把开关切换为 true，此时第一次持久化挂起在 firstWriteGate
+            vm.setShizukuAlertEnabled(true)
+            testScheduler.runCurrent()
+            assertTrue("切换为 true 后 UI 必须立即保持 true", vm.shizukuAlertEnabled.value)
+
+            // 2) 初始化阶段的旧 false 回放延迟到达：因写入仍在途，绝不得把 UI 覆写回 false
+            emissions.tryEmit(emptyPreferences())
+            testScheduler.runCurrent()
+            assertTrue("延迟到达的旧 false 回放不得覆盖在途的 true 切换", vm.shizukuAlertEnabled.value)
+
+            // 3) 第一次写盘尚未完成时，用户快速切回 false（连续 true -> false）
+            vm.setShizukuAlertEnabled(false)
+            testScheduler.runCurrent()
+            assertFalse("快速切回 false 后 UI 必须为 false", vm.shizukuAlertEnabled.value)
+
+            // 4) 放行挂起的第一次写盘并跑完所有在途持久化：UI 与最终 DataStore 持久化值必须一致为 false
+            firstWriteGate.complete(Unit)
+            advanceUntilIdle()
+
+            assertFalse("所有写入完成后 UI 必须保持最终值 false", vm.shizukuAlertEnabled.value)
+            val persisted = state.value.asMap().entries
+                .firstOrNull { it.key.name == "shizuku_disconnect_alert_enabled" }?.value
+            assertEquals("最终 DataStore 持久化值必须与 UI 一致为 false", false, persisted)
+        } finally {
+            Dispatchers.resetMain()
         }
     }
 }

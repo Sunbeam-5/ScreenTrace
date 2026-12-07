@@ -45,6 +45,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.YearMonth
@@ -267,6 +269,9 @@ class AppViewModel(
     /** 批 14e：Shizuku 掉线 / 重启主动提醒开关（默认关闭）。 */
     private val _shizukuAlertEnabled = mutableStateOf(false)
     val shizukuAlertEnabled: State<Boolean> = _shizukuAlertEnabled
+    /** 在途写盘计数 + 串行锁：防 DataStore 旧值回放覆盖乐观态，并保证连续切换最终落盘与 UI 一致。 */
+    private var shizukuAlertInFlightWrites: Int = 0
+    private val shizukuAlertWriteMutex = Mutex()
 
     private val _reminderHour = mutableStateOf(com.screentrace.app.data.reminder.ReminderConfig.DEFAULT_HOUR)
     val reminderHour: State<Int> = _reminderHour
@@ -747,7 +752,13 @@ class AppViewModel(
             runCatching { store.monthlyReminderEnabled.collect { _monthlyReminderEnabled.value = it } }
         }
         viewModelScope.launch {
-            runCatching { store.shizukuDisconnectAlertEnabled.collect { _shizukuAlertEnabled.value = it } }
+            runCatching {
+                store.shizukuDisconnectAlertEnabled.collect { value ->
+                    if (shizukuAlertInFlightWrites == 0) {
+                        _shizukuAlertEnabled.value = value
+                    }
+                }
+            }
         }
         viewModelScope.launch {
             runCatching { store.reminderHour.collect { _reminderHour.value = it } }
@@ -774,13 +785,19 @@ class AppViewModel(
         }
     }
 
-    /** 批 14e：切换 Shizuku 掉线主动提醒开关。 */
+    /** 批 14e：切换 Shizuku 掉线主动提醒开关（在途写盘屏蔽旧回放 + 互斥串行落盘最新值）。 */
     fun setShizukuAlertEnabled(enabled: Boolean) {
         if (enabled == _shizukuAlertEnabled.value) return
         _shizukuAlertEnabled.value = enabled
-        persist {
-            it.setShizukuDisconnectAlertEnabled(enabled)
-            if (!enabled) it.setLastShizukuDisconnectAlertMs(null)
+        shizukuAlertInFlightWrites++
+        persist(onDone = {
+            shizukuAlertInFlightWrites = (shizukuAlertInFlightWrites - 1).coerceAtLeast(0)
+        }) { store ->
+            shizukuAlertWriteMutex.withLock {
+                val latest = _shizukuAlertEnabled.value
+                store.setShizukuDisconnectAlertEnabled(latest)
+                if (!latest) store.setLastShizukuDisconnectAlertMs(null)
+            }
         }
     }
 
@@ -1834,7 +1851,12 @@ class AppViewModel(
                 // 降级通道（普通用户的唯一通道）按设计不写 day_summary，用旧判据会把
                 // 「库里有应用数据」判成「完全无数据」，四页一起盖空白——拉取成功却像坏了。
                 if (!repository.hasAnyData()) {
-                    setAllEmpty(EmptyReason.NO_DATA)
+                    setAllEmpty(
+                        reason = EmptyReason.NO_DATA,
+                        rankGen = rankGen,
+                        unlockGen = unlockGen,
+                        notifGen = notifGen
+                    )
                     return@launch
                 }
 
@@ -2022,10 +2044,16 @@ class AppViewModel(
                 _todayState.value = LoadState(error = message, data = _todayState.value.data)
                 _statsState.value = LoadState(error = message, data = _statsState.value.data)
                 _calendarState.value = LoadState(error = message, data = _calendarState.value.data)
-                _rankingState.value = LoadState(error = message, data = _rankingState.value.data)
-                _unlockDetail.value = LoadState(error = message, data = _unlockDetail.value.data)
-                _notificationDetail.value =
-                    LoadState(error = message, data = _notificationDetail.value.data)
+                if (rankGen == rankingGeneration) {
+                    _rankingState.value = LoadState(error = message, data = _rankingState.value.data)
+                }
+                if (unlockGen == unlockDetailGeneration) {
+                    _unlockDetail.value = LoadState(error = message, data = _unlockDetail.value.data)
+                }
+                if (notifGen == notificationDetailGeneration) {
+                    _notificationDetail.value =
+                        LoadState(error = message, data = _notificationDetail.value.data)
+                }
                 _periodState.value =
                     LoadState(error = message, data = _periodState.value.data)
             }
@@ -2154,13 +2182,24 @@ class AppViewModel(
     }
 
     /** 整页空态的单一出处：六处状态一起清，避免「关了 5 个页忘了第 6 个」。 */
-    private fun setAllEmpty(reason: EmptyReason) {
+    private fun setAllEmpty(
+        reason: EmptyReason,
+        rankGen: Long? = null,
+        unlockGen: Long? = null,
+        notifGen: Long? = null
+    ) {
         _todayState.value = LoadState(data = null, empty = reason)
         _statsState.value = LoadState(data = null, empty = reason)
         _calendarState.value = LoadState(data = null, empty = reason)
-        _rankingState.value = LoadState(data = null, empty = reason)
-        _unlockDetail.value = LoadState(data = null, empty = reason)
-        _notificationDetail.value = LoadState(data = null, empty = reason)
+        if (rankGen == null || rankGen == rankingGeneration) {
+            _rankingState.value = LoadState(data = null, empty = reason)
+        }
+        if (unlockGen == null || unlockGen == unlockDetailGeneration) {
+            _unlockDetail.value = LoadState(data = null, empty = reason)
+        }
+        if (notifGen == null || notifGen == notificationDetailGeneration) {
+            _notificationDetail.value = LoadState(data = null, empty = reason)
+        }
         _periodState.value = LoadState(data = null, empty = reason)
         _monthLevelsState.value = LoadState(data = emptyList())
     }
