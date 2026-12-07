@@ -12,6 +12,7 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -364,6 +365,178 @@ class Pre14fHardeningTest {
                 99,
                 vm.unlockDetail.value.data?.total
             )
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `M-P2-ERR 慢速loadAll抛出异常绝不得向已成功的局部刷新排行与双详情写入过期error`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        try {
+            val today = LocalDate.of(2026, 12, 7)
+            val weekSel = DateSelection.Range(LocalDate.of(2026, 11, 30), LocalDate.of(2026, 12, 6))
+            val staleLoadAllGate = CompletableDeferred<Unit>()
+            var summaryCalls = 0
+
+            val fakeRepo = object : UsageRepository {
+                override suspend fun hasAnyData() = true
+                override suspend fun hasDataIn(selection: DateSelection) = true
+                override suspend fun summary(selection: DateSelection): Summary {
+                    summaryCalls++
+                    if (summaryCalls == 1) {
+                        staleLoadAllGate.await()
+                        throw IllegalStateException("stale loadAll failure")
+                    }
+                    return Summary(
+                        selection = selection,
+                        totalDays = 1,
+                        recordedDays = 1,
+                        hasAnyRecord = true,
+                        totalScreenUnlockMin = 120,
+                        averageScreenUnlockMin = 120,
+                        averageUnlocks = 10,
+                        longestSessionMin = 30
+                    )
+                }
+                override suspend fun dailyTrend(selection: DateSelection) = emptyList<DailyPoint>()
+                override suspend fun appRanking(selection: DateSelection, limit: Int): List<AppUsage> =
+                    listOf(AppUsage(weekSel.endDate, "com.fresh.period", "最新周期排行", 240, 8, AppCategory.TOOLS))
+                override suspend fun hourlyDistribution(selection: DateSelection) = emptyList<HourBucket>()
+                override suspend fun monthLevels(yearMonth: YearMonth) = emptyList<CalendarLevel>()
+                override suspend fun yearLevels(anchor: LocalDate, weeks: Int, lowThresholdMin: Int) = emptyList<CalendarLevel>()
+                override suspend fun streak(anchor: LocalDate) = StreakInfo(1, 1, today)
+                override suspend fun extremes(selection: DateSelection, lowThresholdMin: Int) = ExtremesInfo(today, 120, today, 120, 0)
+                override suspend fun metricDetail(metric: MetricKind, selection: DateSelection): MetricDetail =
+                    MetricDetail(
+                        metric = metric,
+                        selection = selection,
+                        hasEventSource = true,
+                        total = if (metric == MetricKind.UNLOCK) 88 else 66,
+                        dailyAverage = null,
+                        notification = null,
+                        points = emptyList(),
+                        appRanking = emptyList(),
+                        peakHour = null,
+                        hourlyAverage = null,
+                        busiestDate = null
+                    )
+                override suspend fun pullLatest() = PullResult(true, "ok")
+            }
+
+            val vm = AppViewModel(repository = fakeRepo, todayProvider = { today })
+            testScheduler.runCurrent()
+
+            val periodSummary = PeriodSummary(
+                type = PeriodType.WEEK,
+                range = PeriodRange(PeriodType.WEEK, weekSel.start, weekSel.end, weekSel.end),
+                summary = Summary(weekSel, 7, 7, true, 700, 100, 10, 40),
+                previous = null,
+                compare = UsageCalculator.CompareInfo("暂无上一周期数据", null),
+                trend = emptyList(),
+                monthTrend = emptyList(),
+                extremes = ExtremesInfo(null, 0, null, 0, 0),
+                topApps = emptyList(),
+                appTotalMinutes = 0,
+                periods = listOf(0, 0, 0, 0),
+                nightPercent = 0,
+                insights = emptyList(),
+                insufficient = false,
+                title = "上周",
+                subtitle = ""
+            )
+            vm.openRankingFor(periodSummary)
+            testScheduler.runCurrent()
+            vm.openUnlockDetail()
+            testScheduler.runCurrent()
+            vm.openNotificationDetail()
+            testScheduler.runCurrent()
+
+            staleLoadAllGate.complete(Unit)
+            advanceUntilIdle()
+
+            assertEquals("stale loadAll failure", vm.todayState.value.error)
+            assertNull("旧 loadAll 异常不得污染新排行 error", vm.rankingState.value.error)
+            assertEquals("com.fresh.period", vm.rankingState.value.data?.apps?.single()?.pkg)
+            assertNull("旧 loadAll 异常不得污染新解锁详情 error", vm.unlockDetail.value.error)
+            assertEquals(88, vm.unlockDetail.value.data?.total)
+            assertNull("旧 loadAll 异常不得污染新通知详情 error", vm.notificationDetail.value.error)
+            assertEquals(66, vm.notificationDetail.value.data?.total)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `M-P2-EMPTY 慢速loadAll命中NO_DATA绝不得通过setAllEmpty清空已成功的局部刷新状态`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        try {
+            val today = LocalDate.of(2026, 12, 7)
+            val staleHasDataGate = CompletableDeferred<Boolean>()
+            var hasDataCalls = 0
+
+            val fakeRepo = object : UsageRepository {
+                override suspend fun hasAnyData(): Boolean {
+                    hasDataCalls++
+                    return if (hasDataCalls == 1) staleHasDataGate.await() else true
+                }
+                override suspend fun hasDataIn(selection: DateSelection) = true
+                override suspend fun summary(selection: DateSelection) = Summary(
+                    selection = selection,
+                    totalDays = 1,
+                    recordedDays = 1,
+                    hasAnyRecord = true,
+                    totalScreenUnlockMin = 90,
+                    averageScreenUnlockMin = 90,
+                    averageUnlocks = 5,
+                    longestSessionMin = 25
+                )
+                override suspend fun dailyTrend(selection: DateSelection) = emptyList<DailyPoint>()
+                override suspend fun appRanking(selection: DateSelection, limit: Int) =
+                    listOf(AppUsage(today, "com.keep.alive", "保留应用", 90, 3, AppCategory.SOCIAL))
+                override suspend fun hourlyDistribution(selection: DateSelection) = emptyList<HourBucket>()
+                override suspend fun monthLevels(yearMonth: YearMonth) = emptyList<CalendarLevel>()
+                override suspend fun yearLevels(anchor: LocalDate, weeks: Int, lowThresholdMin: Int) = emptyList<CalendarLevel>()
+                override suspend fun streak(anchor: LocalDate) = StreakInfo(1, 1, today)
+                override suspend fun extremes(selection: DateSelection, lowThresholdMin: Int) = ExtremesInfo(today, 90, today, 90, 0)
+                override suspend fun metricDetail(metric: MetricKind, selection: DateSelection) =
+                    MetricDetail(
+                        metric = metric,
+                        selection = selection,
+                        hasEventSource = true,
+                        total = if (metric == MetricKind.UNLOCK) 42 else 77,
+                        dailyAverage = null,
+                        notification = null,
+                        points = emptyList(),
+                        appRanking = emptyList(),
+                        peakHour = null,
+                        hourlyAverage = null,
+                        busiestDate = null
+                    )
+                override suspend fun pullLatest() = PullResult(true, "ok")
+            }
+
+            val vm = AppViewModel(repository = fakeRepo, todayProvider = { today })
+            testScheduler.runCurrent()
+
+            vm.openRanking()
+            testScheduler.runCurrent()
+            vm.openUnlockDetail()
+            testScheduler.runCurrent()
+            vm.openNotificationDetail()
+            testScheduler.runCurrent()
+
+            staleHasDataGate.complete(false)
+            advanceUntilIdle()
+
+            assertNull(vm.todayState.value.data)
+            assertEquals("com.keep.alive", vm.rankingState.value.data?.apps?.single()?.pkg)
+            assertEquals(42, vm.unlockDetail.value.data?.total)
+            assertEquals(77, vm.notificationDetail.value.data?.total)
         } finally {
             Dispatchers.resetMain()
         }
