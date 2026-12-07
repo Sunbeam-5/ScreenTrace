@@ -2758,3 +2758,17 @@ checkin dump 头部 `Currently Active:com.screentrace.app`；今日 `day_summary
 | 专项行为变异测试（`M-H1` / `M-TD2` / `M-H2`） | **3/3 RED 拦截并字节级还原** | 1）**`M-H1`**（`WebDavProvider.kt` PUT 放行 `405`）：`Pre14fHardeningTest` `3 tests / 1 failure / 0 errors`；<br>2）**`M-TD2`**（`WebDavProvider.kt` 生产放行 `HTTP_PLAINTEXT`）：`WebDavSecurityPolicyTest` `2 tests / 1 failure / 0 errors`；<br>3）**`M-H2`**（`UsageDumpParser.kt` `durMs` 不跳过 4 段坏 token）：`Pre14fHardeningTest` `3 tests / 1 failure / 0 errors`；<br>目标文件逐字节还原（SHA-256 `WebDavProvider=69ec49dfbdf8`、`UsageDumpParser=8bcd2185d598` 一致）后复跑专项测试全绿 |
 | 全量双变体单测与 APK 构建 | **通过** | `.\gradlew.bat :app:testDebugUnitTest :app:testReleaseUnitTest "-Pksp.incremental=false" --rerun-tasks` 与 `:app:assembleDebug :app:assembleRelease "-Pksp.incremental=false"`：<br>- `:app:testDebugUnitTest`：**117 suites / 791 tests / 0 fail / 0 error / 0 skip**（`realDumpReconciliationInvariants` PASS）<br>- `:app:testReleaseUnitTest`：**117 suites / 791 tests / 0 fail / 0 error / 0 skip**（`realDumpReconciliationInvariants` PASS）<br>- `app-debug.apk` = **`15,194,535`** B；`app-release-unsigned.apk` = **`3,176,835`** B（含 R8 + `lintVitalRelease`） |
 | Redmi 真机验收（`GAQOHMNFQWFUPBQO`） | **待机连接后补测** | 本次验证时段 Redmi（`GAQOHMNFQWFUPBQO`）未接入本机 ADB（按设备安全红线未触碰其他在连设备），待 Redmi 接入后补装最新 Debug APK 复测 |
+
+---
+
+## vivo 真机实测发现修复：跨零点 `In-memory daily stats` 按 `lastTimeUsed` 过滤未来日分摊（`60ac7c4`）
+
+> 复核范围：vivo（`10CEB40M5G001DK` / `V2352A`）端到端验收通过后，实机数据对账发现 `2026-12-07` 亮屏 `1h29m`（`89.25m`）而应用构成 `1h35m`（`95m`）；根因定位为 `UsageDumpParser` 跨零点分摊未按包行 `lastTimeUsed` 排除昨日已停用应用（`com.ss.android.ugc.aweme` `lastTimeUsed="2026-12-06 23:55:49"` 被按亮屏权重分摊 `+5m` 进 `12-07`），提交修复 `60ac7c4`（2 files changed，59 insertions / 3 deletions）。
+
+| 检查项 | 结论 | 详情 |
+| --- | --- | --- |
+| 红线核对 | **通过** | 仅改 `UsageDumpParser.kt`、`Pre14fHardeningTest.kt` 2 个文件；`README.md`、`app/proguard-rules.pro`、Room schema `v12` 与 Backup `schemaVersion = 7` 零改动；均保持 CRLF |
+| 核心修复（`60ac7c4`） | **通过** | `UsageDumpParser.kt` 解析 `In-memory daily stats` 包行可选 `lastTimeUsed` 日期（忽略 epoch-0/`year < 2000`）；当 `weights.size > 1` 跨日分摊且存在有效 `lastUsedDate` 时，剔除 `date.isAfter(lastUsedDate)` 的未来日并重归一化权重（无 `lastTimeUsed` 时回退原权重）；`Pre14fHardeningTest.kt` 新增 `M-H3` 验证昨日停用包 `0ms` 归属今日且 `100%` 归属昨日、今日活跃包仍按两天亮屏权重分摊 |
+| 行为变异测试（`M-H3`） | **RED 拦截并字节级还原** | 临时移除 `!it.isAfter(p.lastUsedDate)` 过滤后跑 `Pre14fHardeningTest`：`rc=1`（`4 tests / 1 failure / 0 errors`）；逐字节还原（SHA-256 `a91789be7438` 一致）后复跑全绿 |
+| 全量双变体单测与 APK 构建 | **通过** | - `:app:testDebugUnitTest`：**117 suites / 792 tests / 0 fail / 0 error / 0 skip**（`realDumpReconciliationInvariants` PASS）<br>- `:app:testReleaseUnitTest`：**117 suites / 792 tests / 0 fail / 0 error / 0 skip**（`realDumpReconciliationInvariants` PASS）<br>- `app-debug.apk` = **`15,194,535`** B；`app-release-unsigned.apk` = **`3,176,835`** B（含 R8 + `lintVitalRelease`） |
+| vivo 真机验收（`10CEB40M5G001DK`） | **通过** | 全套 UI（今日 / 解锁详情 / 通知详情 / 全部应用 / 外观与阈值自定义壁纸滑条 / 备份与同步）验收 `logcat` **0 crash**，并已覆盖安装 `60ac7c4` 最新 Debug APK |
