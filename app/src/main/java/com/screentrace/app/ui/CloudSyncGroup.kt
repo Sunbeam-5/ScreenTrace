@@ -220,27 +220,22 @@ fun CloudSyncGroup(
                 text = if (busy) "请稍候…" else "测试连接",
                 enabled = !busy,
                 onClick = {
-                    if (passphrase.isNotEmpty()) {
-                        val err = BackupCrypto.validatePassphrase(passphrase)
-                        if (err != null) {
-                            passphraseError = err
-                            onNotice(err)
-                            return@SecondaryButton
-                        }
-                    }
+                    val hasUnsavedPassphrase = passphrase.isNotEmpty()
                     scope.launch {
                         busy = true
                         onConfigChange(url, username, remoteDir)
-                        if (password.isNotEmpty()) onPasswordSet(password)
-                        if (passphrase.isNotEmpty() && !passphraseSaved) {
-                            onPassphraseSet(passphrase)
-                            passphrase = ""
+                        if (password.isNotEmpty()) {
+                            onPasswordSet(password)
+                            password = ""
                         }
                         val result = onTestConnection()
                         busy = false
                         if (result is SyncResult.Ok) {
                             lastResult = null
-                            onNotice("连接成功")
+                            onNotice(
+                                if (hasUnsavedPassphrase) "连接成功（加密口令草稿尚未保存，请点「保存配置」生效）"
+                                else "连接成功"
+                            )
                         } else {
                             val msg = "测试失败：${(result as SyncResult.Err).kind.userMessage()}"
                             lastResult = msg to false

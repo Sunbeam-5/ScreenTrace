@@ -231,7 +231,9 @@ class AppViewModel(
     /** 跨日自动推进与测试注入用日期时钟，默认系统本地自然日。 */
     private val todayProvider: () -> LocalDate = LocalDate::now,
     /** 批 12（§5.12）：每日目标或主题变更后刷新桌面小组件；单测/预览不传。 */
-    private val onWidgetRefresh: (() -> Unit)? = null
+    private val onWidgetRefresh: (() -> Unit)? = null,
+    /** 批 9 / 14f 收口（P2-1）：本地备份解密口令提供方，默认读取 syncCredentials，单测可注入。 */
+    private val backupPassphrase: () -> String? = { syncCredentials?.encryptionPassphrase }
 ) : ViewModel() {
 
     private var lastObservedToday: LocalDate = todayProvider()
@@ -1676,8 +1678,22 @@ class AppViewModel(
         return runCatching { repo.exportCsv(appVersion) }.getOrDefault(emptyList())
     }
 
+    /** 批 9 / 14f 收口（P2-1）：本地恢复自动识别明文或加密备份，KDF/解密在 Default 线程执行。 */
     suspend fun decodeBackup(text: String): com.screentrace.app.data.backup.BackupCodec.DecodeResult =
-        com.screentrace.app.data.backup.BackupCodec.decode(text)
+        withContext(Dispatchers.Default) {
+            val rawBytes = text.toByteArray(Charsets.UTF_8)
+            val plainText = when (val dec = com.screentrace.app.data.sync.BackupCrypto.decrypt(rawBytes, backupPassphrase())) {
+                is com.screentrace.app.data.sync.BackupCrypto.DecryptResult.Plaintext -> text
+                is com.screentrace.app.data.sync.BackupCrypto.DecryptResult.Decrypted -> dec.bytes.decodeToString()
+                com.screentrace.app.data.sync.BackupCrypto.DecryptResult.MissingPassphrase ->
+                    return@withContext com.screentrace.app.data.backup.BackupCodec.DecodeResult.Invalid(
+                        "此备份已加密，请先在「云端同步」设置正确的加密口令后再恢复"
+                    )
+                is com.screentrace.app.data.sync.BackupCrypto.DecryptResult.Failed ->
+                    return@withContext com.screentrace.app.data.backup.BackupCodec.DecodeResult.Invalid(dec.reason)
+            }
+            com.screentrace.app.data.backup.BackupCodec.decode(plainText)
+        }
 
     /**
      * 执行恢复（单事务）。成功后重算四页——恢复的数据与当前界面必然不一致，

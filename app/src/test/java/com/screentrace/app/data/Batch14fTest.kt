@@ -42,7 +42,13 @@ import java.nio.file.Files
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
+import com.screentrace.app.data.backup.BackupCodec
 import java.util.Base64
+import javax.crypto.Cipher
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.PBEKeySpec
+import javax.crypto.spec.SecretKeySpec
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import kotlinx.coroutines.CancellationException
@@ -164,6 +170,28 @@ class Batch14fTest {
 
         val tamperedCipher = encText.replace("\"ciphertextB64\":\"", "\"ciphertextB64\":\"AA").toByteArray()
         assertTrue(BackupCrypto.decrypt(tamperedCipher, "Secret#2026") is BackupCrypto.DecryptResult.Failed)
+
+        // 4.5) 纯 AAD 锁定：用相同算法/盐/IV/口令但不带 updateAAD 构造完全合法的封装，decrypt 必须拒收
+        val rawSalt = ByteArray(16) { (it + 7).toByte() }
+        val rawIv = ByteArray(12) { (it + 3).toByte() }
+        val rawKeySpec = PBEKeySpec("Secret#2026".toCharArray(), rawSalt, 120_000, 256)
+        val rawKey = SecretKeySpec(
+            SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(rawKeySpec).encoded,
+            "AES"
+        )
+        val noAadCipher = Cipher.getInstance("AES/GCM/NoPadding").apply {
+            init(Cipher.ENCRYPT_MODE, rawKey, GCMParameterSpec(128, rawIv))
+        }.doFinal(plain)
+        val enc = Base64.getEncoder()
+        val noAadEnvelope = (
+            "{\"screentraceEncrypted\":1,\"kdf\":\"PBKDF2WithHmacSHA256\",\"iterations\":120000," +
+                "\"cipher\":\"AES/GCM/NoPadding\",\"saltB64\":\"${enc.encodeToString(rawSalt)}\"," +
+                "\"ivB64\":\"${enc.encodeToString(rawIv)}\",\"ciphertextB64\":\"${enc.encodeToString(noAadCipher)}\"}"
+            ).toByteArray(Charsets.UTF_8)
+        assertTrue(
+            "未绑定 AAD 的合法格式密文必须被 decrypt 拒绝（去掉 updateAAD 则此处必红）",
+            BackupCrypto.decrypt(noAadEnvelope, "Secret#2026") is BackupCrypto.DecryptResult.Failed
+        )
 
         // 5) 历史明文透传
         val passthrough = BackupCrypto.decrypt(plain, null)
@@ -492,5 +520,37 @@ class Batch14fTest {
             dbs.closeDeviceDbs()
             pool.shutdownNow()
         }
+    }
+
+    @Test
+    fun `M-14F7 本地恢复decodeBackup支持解密加密备份_缺口令或错口令给出明确错误_明文向后兼容`() = runBlocking {
+        val backups = BackupRepository(db, settings)
+        db.daySummaryDao().upsert(DaySummaryEntity("2026-12-07", 88, 88, 6, 12, 25, 1_000L))
+        val plainJson = BackupCodec.encode(backups.buildFile("1.0.0"))
+        val encryptedText = BackupCrypto.encrypt(
+            plainJson.toByteArray(Charsets.UTF_8),
+            "LocalKey#2026",
+            iterations = 20_000
+        ).toString(Charsets.UTF_8)
+
+        var currentPass: String? = null
+        val vm = AppViewModel(backupPassphrase = { currentPass })
+
+        val plainRes = vm.decodeBackup(plainJson)
+        assertTrue(plainRes is BackupCodec.DecodeResult.Ok)
+        assertEquals(88, (plainRes as BackupCodec.DecodeResult.Ok).file.daySummary.single().screenMin)
+
+        val missingRes = vm.decodeBackup(encryptedText)
+        assertTrue(missingRes is BackupCodec.DecodeResult.Invalid)
+        assertTrue((missingRes as BackupCodec.DecodeResult.Invalid).reason.contains("已加密"))
+
+        currentPass = "WrongLocalKey"
+        val wrongRes = vm.decodeBackup(encryptedText)
+        assertTrue(wrongRes is BackupCodec.DecodeResult.Invalid)
+
+        currentPass = "LocalKey#2026"
+        val okRes = vm.decodeBackup(encryptedText)
+        assertTrue(okRes is BackupCodec.DecodeResult.Ok)
+        assertEquals(88, (okRes as BackupCodec.DecodeResult.Ok).file.daySummary.single().screenMin)
     }
 }
