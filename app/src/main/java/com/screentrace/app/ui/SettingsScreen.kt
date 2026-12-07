@@ -140,7 +140,9 @@ fun SettingsScreen(
     wallpaperMessage: String? = null,
     blurSupported: Boolean = false,
     onWallpaperPicked: (Uri?) -> Unit = {},
+    onWallpaperDimPreview: (Int) -> Unit = {},
     onWallpaperDimChange: suspend (Int) -> Unit = {},
+    onWallpaperBlurPreview: (Int) -> Unit = {},
     onWallpaperBlurChange: suspend (Int) -> Unit = {},
     /** §5.4 CR-20 ②：壁纸配色范围两套方案（仅卡片 / 整套主题）。 */
     onWallpaperColorScopeChange: suspend (WallpaperColorScope) -> Unit = {},
@@ -298,7 +300,9 @@ fun SettingsScreen(
                 wallpaperMessage = wallpaperMessage,
                 blurSupported = blurSupported,
                 onWallpaperPicked = onWallpaperPicked,
+                onWallpaperDimPreview = onWallpaperDimPreview,
                 onWallpaperDimChange = onWallpaperDimChange,
+                onWallpaperBlurPreview = onWallpaperBlurPreview,
                 onWallpaperBlurChange = onWallpaperBlurChange,
                 onWallpaperColorScopeChange = onWallpaperColorScopeChange,
                 onClearWallpaper = onClearWallpaper,
@@ -883,7 +887,9 @@ private fun AppearanceGroup(
     wallpaperMessage: String?,
     blurSupported: Boolean,
     onWallpaperPicked: (Uri?) -> Unit,
+    onWallpaperDimPreview: (Int) -> Unit,
     onWallpaperDimChange: suspend (Int) -> Unit,
+    onWallpaperBlurPreview: (Int) -> Unit,
     onWallpaperBlurChange: suspend (Int) -> Unit,
     onWallpaperColorScopeChange: suspend (WallpaperColorScope) -> Unit,
     onClearWallpaper: () -> Unit,
@@ -989,27 +995,45 @@ private fun AppearanceGroup(
                 modifier = Modifier.fillMaxWidth()
             )
         }
+        var dimSlider by remember(wallpaperConfig.dimPercent) {
+            mutableFloatStateOf(wallpaperConfig.dimPercent.toFloat())
+        }
+        var blurSlider by remember(wallpaperConfig.blurDp) {
+            mutableFloatStateOf(wallpaperConfig.blurDp.toFloat())
+        }
         Text(
-            text = "暗化 ${wallpaperConfig.dimPercent}%",
+            text = "暗化 ${dimSlider.toInt()}%",
             style = FreshType.label,
             color = palette.onSurfaceVariant
         )
         Slider(
-            value = wallpaperConfig.dimPercent.toFloat(),
-            onValueChange = { value -> scope.launch { onWallpaperDimChange(value.toInt()) } },
+            value = dimSlider,
+            onValueChange = { value ->
+                dimSlider = value
+                onWallpaperDimPreview(value.toInt())
+            },
+            onValueChangeFinished = {
+                scope.launch { onWallpaperDimChange(dimSlider.toInt()) }
+            },
             valueRange = WallpaperTuning.DIM_MIN.toFloat()..WallpaperTuning.DIM_MAX.toFloat(),
             enabled = wallpaperConfig.enabled,
             modifier = Modifier.fillMaxWidth()
         )
         Text(
-            text = if (blurSupported) "模糊 ${wallpaperConfig.blurDp}dp"
+            text = if (blurSupported) "模糊 ${blurSlider.toInt()}dp"
             else "当前系统版本不支持模糊（需 Android 12 及以上）",
             style = FreshType.label,
             color = palette.onSurfaceVariant
         )
         Slider(
-            value = wallpaperConfig.blurDp.toFloat(),
-            onValueChange = { value -> scope.launch { onWallpaperBlurChange(value.toInt()) } },
+            value = blurSlider,
+            onValueChange = { value ->
+                blurSlider = value
+                onWallpaperBlurPreview(value.toInt())
+            },
+            onValueChangeFinished = {
+                scope.launch { onWallpaperBlurChange(blurSlider.toInt()) }
+            },
             valueRange = WallpaperTuning.BLUR_MIN.toFloat()..WallpaperTuning.BLUR_MAX.toFloat(),
             enabled = wallpaperConfig.enabled && blurSupported,
             modifier = Modifier.fillMaxWidth()

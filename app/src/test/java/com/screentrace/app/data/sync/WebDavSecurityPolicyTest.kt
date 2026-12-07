@@ -13,7 +13,7 @@ import org.junit.Before
 import org.junit.Test
 
 /**
- * TD-08：WebDAV Basic Auth HTTPS 边界单测 + 行为变异锚点 M-TD2。
+ * TD-08 + 质量加固 #2：WebDAV 强制 HTTPS 边界单测。
  */
 class WebDavSecurityPolicyTest {
 
@@ -31,7 +31,7 @@ class WebDavSecurityPolicyTest {
     }
 
     @Test
-    fun `M_TD2_HTTPS无警告_HTTP明文显式标记风险但不阻断_非法scheme拒绝`() {
+    fun `M_TD2_仅放行HTTPS_HTTP明文与非法scheme均标记并提示拒绝`() {
         val https = assessWebDavSecurity("https://dav.jianguoyun.com/dav/")
         assertEquals(WebDavTransportSecurity.HTTPS, https.security)
         assertFalse(https.isPlaintext)
@@ -39,9 +39,9 @@ class WebDavSecurityPolicyTest {
 
         val http = assessWebDavSecurity("http://192.168.1.2:8080/dav/")
         assertEquals(WebDavTransportSecurity.HTTP_PLAINTEXT, http.security)
-        assertTrue("http:// 必须标记明文传输风险", http.isPlaintext)
+        assertTrue("http:// 必须标记明文传输", http.isPlaintext)
         assertNotNull(http.warningMessage)
-        assertTrue(http.warningMessage!!.contains("明文"))
+        assertTrue(http.warningMessage!!.contains("HTTPS"))
 
         val invalid = assessWebDavSecurity("ftp://192.168.1.2/dav/")
         assertEquals(WebDavTransportSecurity.INVALID, invalid.security)
@@ -50,7 +50,7 @@ class WebDavSecurityPolicyTest {
     }
 
     @Test
-    fun `WebDavProvider使用http局域网地址时正常连通但结果带明文传输标记`() = runBlocking {
+    fun `WebDavProvider默认严格拦截http明文请求不发包`() = runBlocking {
         server.enqueue(MockResponse().setResponseCode(207))
         val provider = WebDavProvider(
             config = {
@@ -63,7 +63,8 @@ class WebDavSecurityPolicyTest {
             }
         )
         val res = provider.testConnection()
-        assertTrue(res is SyncResult.Ok)
-        assertTrue((res as SyncResult.Ok).plaintextTransport)
+        assertTrue("生产默认配置必须拦截 http:// 明文请求", res is SyncResult.Err)
+        assertEquals(SyncFailure.FORMAT, (res as SyncResult.Err).kind)
+        assertEquals("拦截后绝不应向远端发送任何 HTTP 请求", 0, server.requestCount)
     }
 }

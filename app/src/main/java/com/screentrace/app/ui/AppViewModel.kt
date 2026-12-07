@@ -438,6 +438,8 @@ class AppViewModel(
     fun consumeWallpaperMessage() { _wallpaperMessage.value = null }
 
     private var loadJob: Job? = null
+    private var rankingJob: Job? = null
+    private var metricDetailJob: Job? = null
 
     // ---- 批 6b：拉取状态（§5.8 未启动/未授权/拉取中/失败/空 dump） ----
 
@@ -811,8 +813,8 @@ class AppViewModel(
     fun openRanking() {
         rankingScope = null
         _page.value = AppPage.Ranking(returnTo = AppPage.mainOf(_page.value))
-        // CR-15 B：默认口径按「进入页归属状态的结束日」单日，换入口就要重算排行。
-        loadAll()
+        // 质量加固 #4：仅局部刷新排行页，避免进入二级页时全量 loadAll 抢占转场动画帧
+        loadRankingOnly()
     }
 
     /**
@@ -822,7 +824,7 @@ class AppViewModel(
     fun openRankingFor(period: PeriodSummary) {
         rankingScope = period.range.selection
         _page.value = AppPage.Ranking(returnTo = AppPage.mainOf(_page.value))
-        loadAll()
+        loadRankingOnly()
     }
 
     /** §5.11 入口：从统计页 / 日历页进入周期总结，默认按传入的周期类型。 */
@@ -870,14 +872,14 @@ class AppViewModel(
     /** CR-01：详情路由入口（批 6d 给双卡接线时启用）。 */
     fun openUnlockDetail() {
         _page.value = AppPage.UnlockDetail(returnTo = AppPage.mainOf(_page.value))
-        // CR-18：打开即按 returnTo 重算——详情取数跟随归属状态，
-        // 切 tab 不触发重载，这里补一次才能保证打开瞬间窗口正确。
-        loadAll()
+        // 质量加固 #4：按归属窗口局部刷新解锁详情，不再触发全量 loadAll
+        loadMetricDetailOnly(MetricKind.UNLOCK)
     }
 
     fun openNotificationDetail() {
         _page.value = AppPage.NotificationDetail(returnTo = AppPage.mainOf(_page.value))
-        loadAll()
+        // 质量加固 #4：按归属窗口局部刷新通知详情，不再触发全量 loadAll
+        loadMetricDetailOnly(MetricKind.NOTIFICATION)
     }
 
     fun goBack() {
@@ -890,7 +892,7 @@ class AppViewModel(
         // 还会带着上一次的周期窗口（副标题写着「11月1日–11月12日」，数字却对不上卡片）。
         if (current is AppPage.Ranking && rankingScope != null) {
             rankingScope = null
-            loadAll()
+            loadRankingOnly()
         }
         _page.value = when (current) {
             is AppPage.Ranking -> current.returnTo
@@ -1475,7 +1477,16 @@ class AppViewModel(
         }
     }
 
-    /** 挂起写盘：滑杆在协程里调用，改完就能确定已落盘（不靠 fire-and-forget 的时序）。 */
+    /** 质量加固 #5：滑杆拖动期间仅更新内存态预览，松手后再落盘与刷新小组件。 */
+    fun previewWallpaperDim(value: Int) {
+        _wallpaperConfig.value = _wallpaperConfig.value.copy(dimPercent = value)
+    }
+
+    fun previewWallpaperBlur(value: Int) {
+        _wallpaperConfig.value = _wallpaperConfig.value.copy(blurDp = value)
+    }
+
+    /** 挂起写盘：滑杆松手时在协程里调用，落盘并刷新小组件。 */
     suspend fun setWallpaperDim(value: Int) = updateWallpaper { it.copy(dimPercent = value) }
 
     suspend fun setWallpaperBlur(value: Int) = updateWallpaper { it.copy(blurDp = value) }
@@ -1689,12 +1700,83 @@ class AppViewModel(
 
     // ---- 数据加载 ----
 
+    /** 质量加固 #4：仅按当前排行窗口刷新排行页状态，不动今日/统计/日历主页。 */
+    private fun loadRankingOnly() {
+        rankingJob?.cancel()
+        rankingJob = viewModelScope.launch {
+            syncDateRolloverIfNeeded()
+            val today = todayProvider()
+            _rankingState.value = LoadState(loading = true, data = _rankingState.value.data)
+            try {
+                if (!repository.hasAnyData()) {
+                    _rankingState.value = LoadState(data = null, empty = EmptyReason.NO_DATA)
+                    return@launch
+                }
+                val scope = rankingScope
+                val anchor = minOf(currentSelection().endDate, today)
+                val rankingWindow: DateSelection = scope ?: DateSelection.Day(anchor)
+                val (rankingSummary, rankingApps) = coroutineScope {
+                    val s = async { repository.summary(rankingWindow) }
+                    val a = async { repository.appRanking(rankingWindow, limit = Int.MAX_VALUE) }
+                    s.await() to a.await()
+                }
+                _rankingState.value = if (rankingApps.isEmpty()) {
+                    LoadState(data = null, empty = EmptyReason.NO_EVENT_DATA)
+                } else {
+                    LoadState(
+                        data = RankingData(
+                            summary = rankingSummary,
+                            apps = rankingApps,
+                            appsTotalMinutes = rankingApps.sumOf { it.minutes }
+                        )
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _rankingState.value = LoadState(error = e.message ?: "加载排行失败")
+            }
+        }
+    }
+
+    /** 质量加固 #4：仅按归属窗口刷新解锁或通知详情，不动主页面。 */
+    private fun loadMetricDetailOnly(kind: MetricKind) {
+        metricDetailJob?.cancel()
+        metricDetailJob = viewModelScope.launch {
+            syncDateRolloverIfNeeded()
+            val today = todayProvider()
+            val targetState = if (kind == MetricKind.UNLOCK) _unlockDetail else _notificationDetail
+            targetState.value = LoadState(loading = true, data = targetState.value.data)
+            try {
+                if (!repository.hasAnyData()) {
+                    targetState.value = LoadState(data = null, empty = EmptyReason.NO_DATA)
+                    return@launch
+                }
+                val todaySel = _todaySelection.value
+                val todayEffective = if (todaySel is DateSelection.Day) todaySel else DateSelection.today(today)
+                val detailSel = if (dateScopeFor(_page.value) == DateScope.STATS) _statsSelection.value else todayEffective
+                val summary = repository.summary(detailSel)
+                if (!summary.hasAnyRecord) {
+                    targetState.value = LoadState(data = null, empty = EmptyReason.NO_EVENT_DATA)
+                } else {
+                    targetState.value = LoadState(data = repository.metricDetail(kind, detailSel))
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                targetState.value = LoadState(error = e.message ?: "加载详情失败")
+            }
+        }
+    }
+
     /**
      * [cancelPrevious] = false 供 [applySelection] 使用：它自己就是这个 job，
      * 若在这里再 cancel 一次就是「自己取消自己」（CR-15 评审 P2-5）。
      */
     private fun loadAll(cancelPrevious: Boolean = true) {
         if (cancelPrevious) loadJob?.cancel()
+        rankingJob?.cancel()
+        metricDetailJob?.cancel()
         loadJob = viewModelScope.launch {
             com.screentrace.app.uikit.PerfProbe.measure("VM/loadAll") {
             syncDateRolloverIfNeeded()

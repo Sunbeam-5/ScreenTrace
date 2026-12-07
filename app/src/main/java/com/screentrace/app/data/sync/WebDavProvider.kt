@@ -23,8 +23,18 @@ import org.xmlpull.v1.XmlPullParser
 class WebDavProvider(
     /** 每次调用读当前配置（设置页随时可改，不能建连时缓存）；从 DataStore 读需 suspend。 */
     private val config: suspend () -> WebDavConfig,
-    private val client: OkHttpClient = defaultClient()
+    private val client: OkHttpClient = defaultClient(),
+    /** 仅限本地 MockWebServer 单测置 true；生产路径恒为 false，严格禁止 HTTP 明文。 */
+    internal val allowInsecureHttpForTests: Boolean = false
 ) : SyncProvider {
+
+    /** 写操作（PUT/DELETE/MKCOL）禁用自动重定向，防止 OkHttp 将 301/302/303 转为无 body 的 GET 静默丢数据。 */
+    private val writeClient: OkHttpClient by lazy {
+        client.newBuilder()
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .build()
+    }
 
     override val id: String = "webdav"
 
@@ -103,10 +113,11 @@ class WebDavProvider(
     ): SyncResult = withContext(Dispatchers.IO) {
         val cfg = config()
         val security = assessWebDavSecurity(cfg.baseUrl)
-        if (security.security == WebDavTransportSecurity.INVALID) {
+        val allowedHttp = allowInsecureHttpForTests && security.security == WebDavTransportSecurity.HTTP_PLAINTEXT
+        if (security.security != WebDavTransportSecurity.HTTPS && !allowedHttp) {
             return@withContext SyncResult.Err(
                 SyncFailure.FORMAT,
-                security.warningMessage ?: "WebDAV 地址无效"
+                security.warningMessage ?: "仅支持 HTTPS 云盘地址"
             )
         }
         val url = runCatching { buildUrl(cfg, if (dirOnly) null else path) }.getOrElse { e ->
@@ -121,18 +132,44 @@ class WebDavProvider(
         } else {
             builder.method(method, body)
         }
+        val activeClient = if (method == "PUT" || method == "DELETE" || method == "MKCOL") writeClient else client
         try {
-            client.newCall(builder.build()).execute().use { resp ->
+            activeClient.newCall(builder.build()).execute().use { resp ->
                 when (resp.code) {
                     401, 403 -> SyncResult.Err(SyncFailure.AUTH, "HTTP ${resp.code}")
-                    404 -> if (method == "PROPFIND") {
-                        SyncResult.Err(SyncFailure.NOT_FOUND, "远端目录不存在")
-                    } else {
-                        handle(resp, security.isPlaintext)
-                    }
                     507 -> SyncResult.Err(SyncFailure.QUOTA, "HTTP 507 存储空间不足")
-                    in 200..299, 405, 301, 409 -> handle(resp, security.isPlaintext) // MKCOL 已存在的幂等语义
-                    else -> SyncResult.Err(SyncFailure.UNKNOWN, "HTTP ${resp.code}")
+                    in 300..399 -> SyncResult.Err(SyncFailure.FORMAT, "HTTP ${resp.code} 重定向，请检查云盘地址")
+                    else -> when (method) {
+                        // MKCOL 仅放行 2xx 及已存在幂等语义 405/409
+                        "MKCOL" -> when (resp.code) {
+                            in 200..299, 405, 409 -> handle(resp, security.isPlaintext)
+                            else -> SyncResult.Err(SyncFailure.UNKNOWN, "HTTP ${resp.code}")
+                        }
+                        // PUT 严格只认 200/201/204，405/409/404 绝不误报成功
+                        "PUT" -> when (resp.code) {
+                            200, 201, 204 -> handle(resp, security.isPlaintext)
+                            else -> SyncResult.Err(SyncFailure.UNKNOWN, "HTTP ${resp.code}")
+                        }
+                        // DELETE 仅认 200/204/404（不存在即幂等目标态）
+                        "DELETE" -> when (resp.code) {
+                            200, 204, 404 -> handle(resp, security.isPlaintext)
+                            else -> SyncResult.Err(SyncFailure.UNKNOWN, "HTTP ${resp.code}")
+                        }
+                        "GET" -> when (resp.code) {
+                            in 200..299, 404 -> handle(resp, security.isPlaintext)
+                            else -> SyncResult.Err(SyncFailure.UNKNOWN, "HTTP ${resp.code}")
+                        }
+                        "PROPFIND" -> when (resp.code) {
+                            in 200..299 -> handle(resp, security.isPlaintext)
+                            404 -> SyncResult.Err(SyncFailure.NOT_FOUND, "远端目录不存在")
+                            else -> SyncResult.Err(SyncFailure.UNKNOWN, "HTTP ${resp.code}")
+                        }
+                        else -> if (resp.code in 200..299) {
+                            handle(resp, security.isPlaintext)
+                        } else {
+                            SyncResult.Err(SyncFailure.UNKNOWN, "HTTP ${resp.code}")
+                        }
+                    }
                 }
             }
         } catch (e: IOException) {

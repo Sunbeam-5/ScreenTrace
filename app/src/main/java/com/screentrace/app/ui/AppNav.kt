@@ -45,6 +45,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -195,9 +196,21 @@ fun AppNav(
     val effectiveBlurDp = remember(wallpaperConfig.blurDp) {
         WallpaperTuning.effectiveBlurDp(wallpaperConfig.blurDp)
     }
-    val blurredWallpaper = remember(wallpaperBitmap, wallpaperConfig.enabled, effectiveBlurDp, wallpaperDensity) {
-        wallpaperBitmap?.takeIf { wallpaperConfig.enabled }?.let { bmp ->
-            WallpaperBlur.blurredImage(bmp, effectiveBlurDp.toInt(), wallpaperDensity)
+    // 质量加固 #5：三趟盒式模糊移出主线程，在 Dispatchers.Default 异步计算，避免拖动/重组掉帧
+    val blurredWallpaper by produceState<androidx.compose.ui.graphics.ImageBitmap?>(
+        initialValue = null,
+        wallpaperBitmap,
+        wallpaperConfig.enabled,
+        effectiveBlurDp,
+        wallpaperDensity
+    ) {
+        val bmp = wallpaperBitmap?.takeIf { wallpaperConfig.enabled }
+        value = if (bmp == null) {
+            null
+        } else {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                WallpaperBlur.blurredImage(bmp, effectiveBlurDp.toInt(), wallpaperDensity)
+            }
         }
     }
     val wallpaperState = remember(wallpaperBitmap, blurredWallpaper, wallpaperConfig, darkTheme, effectiveBlurDp) {
@@ -924,7 +937,9 @@ fun AppNav(
                                     onOpenWallpaperEditor = { showWallpaperEditor = true },
                                     blurSupported = WallpaperTuning.blurSupported(),
                                     onWallpaperPicked = viewModel::onWallpaperPicked,
+                                    onWallpaperDimPreview = viewModel::previewWallpaperDim,
                                     onWallpaperDimChange = { v -> viewModel.setWallpaperDim(v) },
+                                    onWallpaperBlurPreview = viewModel::previewWallpaperBlur,
                                     onWallpaperBlurChange = { v -> viewModel.setWallpaperBlur(v) },
                                     onWallpaperColorScopeChange = { s -> viewModel.setWallpaperColorScope(s) },
                                     onClearWallpaper = viewModel::clearWallpaper,

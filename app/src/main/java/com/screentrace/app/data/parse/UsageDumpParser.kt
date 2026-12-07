@@ -353,9 +353,12 @@ object UsageDumpParser {
                             } else {
                                 0
                             }
-                            humanTodayPkgs.getOrPut(humanUser) { mutableListOf() }.add(
-                                PkgAgg(pkgMatch.groupValues[1], durMs(pkgMatch.groupValues[2]), launches)
-                            )
+                            val parsedDur = durMs(pkgMatch.groupValues[2])
+                            if (parsedDur != null) {
+                                humanTodayPkgs.getOrPut(humanUser) { mutableListOf() }.add(
+                                    PkgAgg(pkgMatch.groupValues[1], parsedDur, launches)
+                                )
+                            }
                         }
                     }
                 }
@@ -501,7 +504,7 @@ object UsageDumpParser {
             var cur = a
             while (cur < b) {
                 val date = Instant.ofEpochMilli(cur * 1000).atZone(zone).toLocalDate()
-                val dayEnd = minOf(b, nextDayStartMs(cur, zone))
+                val dayEnd = minOf(b, nextDayStartSec(cur, zone))
                 screenDay[date] = (screenDay[date] ?: 0.0) + (dayEnd - cur) / 60.0
                 val sliceUnlock = subKg(cur, dayEnd) // 返修 P0-2：逐日切片，不跨零点复制整段
                 unlockDay[date] = (unlockDay[date] ?: 0.0) + sliceUnlock / 60.0
@@ -509,7 +512,7 @@ object UsageDumpParser {
                 var hCur = cur
                 while (hCur < dayEnd) {
                     val hour = Instant.ofEpochMilli(hCur * 1000).atZone(zone).hour
-                    val hEnd = minOf(dayEnd, nextHourStartMs(hCur, zone))
+                    val hEnd = minOf(dayEnd, nextHourStartSec(hCur, zone))
                     val buckets = hourMatrix.getOrPut(date) { MutableList(24) { 0.0 } }
                     buckets[hour] += subKg(hCur, hEnd) / 60.0
                     hCur = hEnd
@@ -1274,26 +1277,28 @@ object UsageDumpParser {
         }
     }
 
-    /** §2.2 坑 1：两段式 "MM:SS" 是分:秒，三段式才是时:分:秒。 */
-    private fun durMs(text: String): Long {
-        val parts = text.split(":").map { it.toInt() }
+    /** §2.2 坑 1：两段式 "MM:SS" 是分:秒，三段式才是时:分:秒；单行坏 token 返回 null 跳过，不炸整次拉取。 */
+    private fun durMs(text: String): Long? {
+        val parts = text.split(":").map { it.toIntOrNull() ?: return null }
         val (h, m, s) = when (parts.size) {
             3 -> Triple(parts[0], parts[1], parts[2])
-            else -> Triple(0, parts[0], parts[1])
+            2 -> Triple(0, parts[0], parts[1])
+            else -> return null
         }
+        if (h < 0 || m < 0 || s < 0) return null
         return (h * 3600L + m * 60L + s) * 1000L
     }
 
     private fun LocalDateTimeMs(text: String, zone: ZoneId): Long =
         java.time.LocalDateTime.parse(text, HUMAN_TIME).atZone(zone).toInstant().toEpochMilli()
 
-    private fun nextDayStartMs(ms: Long, zone: ZoneId): Long {
-        val date = Instant.ofEpochMilli(ms * 1000).atZone(zone).toLocalDate().plusDays(1)
+    private fun nextDayStartSec(sec: Long, zone: ZoneId): Long {
+        val date = Instant.ofEpochMilli(sec * 1000).atZone(zone).toLocalDate().plusDays(1)
         return date.atStartOfDay(zone).toInstant().toEpochMilli() / 1000
     }
 
-    private fun nextHourStartMs(ms: Long, zone: ZoneId): Long {
-        val t = Instant.ofEpochMilli(ms * 1000).atZone(zone)
+    private fun nextHourStartSec(sec: Long, zone: ZoneId): Long {
+        val t = Instant.ofEpochMilli(sec * 1000).atZone(zone)
         return t.toLocalDate().atTime(t.hour, 0).atZone(zone).toInstant().toEpochMilli() / 1000 + 3600
     }
 }
