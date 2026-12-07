@@ -114,4 +114,38 @@ class Pre14fHardeningTest {
         assertEquals(15 * 60_000L, good.totalMs)
         assertEquals(2, good.launches)
     }
+
+    @Test
+    fun `M-H3 跨零点In-memory桶不把lastTimeUsed停在昨日的应用分摊进今日`() {
+        val human = buildString {
+            appendLine("user=0")
+            appendLine("    time=\"2026-12-06 23:10:00\" type=SCREEN_INTERACTIVE package=android")
+            appendLine("    time=\"2026-12-06 23:55:00\" type=SCREEN_NON_INTERACTIVE package=android")
+            appendLine("    time=\"2026-12-07 08:00:00\" type=SCREEN_INTERACTIVE package=android")
+            appendLine("    time=\"2026-12-07 08:45:00\" type=SCREEN_NON_INTERACTIVE package=android")
+            appendLine("  In-memory daily stats")
+            appendLine("  timeRange=\"2026/12/6 23:08 – 2026/12/7 09:13\"")
+            appendLine("    packages")
+            appendLine("      package=com.ss.android.ugc.aweme totalTimeUsed=\"38:00\" lastTimeUsed=\"2026-12-06 23:55:49\" appLaunchCount=4")
+            appendLine("      package=com.tencent.mm totalTimeUsed=\"20:00\" lastTimeUsed=\"2026-12-07 08:40:00\" appLaunchCount=10")
+            appendLine("  In-memory weekly stats")
+        }
+        val res = UsageDumpParser.parse("", human, zone)
+        val d06 = LocalDate.of(2026, 12, 6)
+        val d07 = LocalDate.of(2026, 12, 7)
+
+        // 抖音 lastTimeUsed 停在 12-06，绝不能分摊到 12-07，且 100% 归属 12-06
+        assertTrue(
+            "lastTimeUsed 停在昨日的应用不得分摊进今日",
+            res.appUsage.none { it.date == d07 && it.pkg == "com.ss.android.ugc.aweme" }
+        )
+        val douyin06 = res.appUsage.single { it.date == d06 && it.pkg == "com.ss.android.ugc.aweme" }
+        assertEquals(38 * 60_000L, douyin06.totalMs)
+
+        // 微信 lastTimeUsed 在 12-07，仍按两天亮屏权重分摊（45m / 45m -> 各 10m）
+        val wx06 = res.appUsage.single { it.date == d06 && it.pkg == "com.tencent.mm" }
+        val wx07 = res.appUsage.single { it.date == d07 && it.pkg == "com.tencent.mm" }
+        assertEquals(10 * 60_000L, wx06.totalMs)
+        assertEquals(10 * 60_000L, wx07.totalMs)
+    }
 }

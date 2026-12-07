@@ -151,6 +151,7 @@ object UsageDumpParser {
      * 「排行页只剩 4 个应用，米家以外全不见」。
      */
     private val PKG_HUMAN = Regex("""package=(\S+) totalTimeUsed="([\d:]+)"""")
+    private val LAST_TIME_USED = Regex("""lastTimeUsed="(\d{4}-\d{2}-\d{2}) \d{2}:\d{2}:\d{2}"""")
     private val LAUNCH_COUNT = Regex("""appLaunchCount=(\d+)""")
     private val SCREEN_CHECKIN = Regex("""screen-interactive: (\d+)x for (\d+)""")
     private val SCREEN_HUMAN = Regex("""screen-interactive: (\d+)x for "([\d:]+)"""")
@@ -206,7 +207,12 @@ object UsageDumpParser {
         val instanceId: String? = null
     )
 
-    private data class PkgAgg(val pkg: String, val totalMs: Long, val launches: Int)
+    private data class PkgAgg(
+        val pkg: String,
+        val totalMs: Long,
+        val launches: Int,
+        val lastUsedDate: LocalDate? = null
+    )
 
     private data class RawInterval(
         val user: Int,
@@ -355,8 +361,15 @@ object UsageDumpParser {
                             }
                             val parsedDur = durMs(pkgMatch.groupValues[2])
                             if (parsedDur != null) {
+                                val lastUsedDate = if (line.contains("lastTimeUsed=")) {
+                                    LAST_TIME_USED.find(line)?.groupValues?.get(1)?.let { ds ->
+                                        runCatching { LocalDate.parse(ds) }.getOrNull()?.takeIf { it.year >= 2000 }
+                                    }
+                                } else {
+                                    null
+                                }
                                 humanTodayPkgs.getOrPut(humanUser) { mutableListOf() }.add(
-                                    PkgAgg(pkgMatch.groupValues[1], parsedDur, launches)
+                                    PkgAgg(pkgMatch.groupValues[1], parsedDur, launches, lastUsedDate)
                                 )
                             }
                         }
@@ -599,7 +612,16 @@ object UsageDumpParser {
                 else -> mapOf(inferredToday to 1.0)
             }
             for (p in pkgs) {
-                for ((date, w) in weights) {
+                // 跨零点分摊边界：In-memory 包行携带有效 lastTimeUsed 日期时，
+                // 该包不可能在 lastUsedDate 之后产生使用时长，剔除超前日期后重归一化权重。
+                val pkgWeights: Map<LocalDate, Double> = if (weights.size > 1 && p.lastUsedDate != null) {
+                    val eligible = weights.filterKeys { !it.isAfter(p.lastUsedDate) }
+                    val sum = eligible.values.sum()
+                    if (sum > 0.0) eligible.mapValues { it.value / sum } else emptyMap()
+                } else {
+                    weights
+                }
+                for ((date, w) in pkgWeights) {
                     val key = Triple(user, date, p.pkg)
                     val prev = perUserHuman[key]
                     perUserHuman[key] = PkgAgg(
