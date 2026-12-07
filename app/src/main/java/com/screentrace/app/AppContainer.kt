@@ -121,7 +121,8 @@ class AppContainer(context: Context) {
             provider = provider,
             backups = backup,
             settings = settings,
-            device = { settings.currentDevice() }
+            device = { settings.currentDevice() },
+            encryptionPassphrase = { syncCredentials.encryptionPassphrase }
         )
     }
 

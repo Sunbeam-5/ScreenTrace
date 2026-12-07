@@ -305,6 +305,11 @@ class Batch14eShizukuDisconnectAlertTest {
         val dawn05 = LocalDateTime.of(2026, 12, 8, 5, 30)
         assertEquals(2L * hourMs + 30L * 60_000L, ShizukuDisconnectAlertPolicy.delayToNextDaytimeMs(dawn05))
         assertEquals(0L, ShizukuDisconnectAlertPolicy.delayToNextDaytimeMs(LocalDateTime.of(2026, 12, 8, 9, 0)))
+        // 批 14f 补充四组边界：22:00:00、00:00:00、07:59:30（抬升至 60s）、08:00:00（白天 0L）
+        assertEquals(10L * hourMs, ShizukuDisconnectAlertPolicy.delayToNextDaytimeMs(LocalDateTime.of(2026, 12, 7, 22, 0, 0)))
+        assertEquals(8L * hourMs, ShizukuDisconnectAlertPolicy.delayToNextDaytimeMs(LocalDateTime.of(2026, 12, 8, 0, 0, 0)))
+        assertEquals(60_000L, ShizukuDisconnectAlertPolicy.delayToNextDaytimeMs(LocalDateTime.of(2026, 12, 8, 7, 59, 30)))
+        assertEquals(0L, ShizukuDisconnectAlertPolicy.delayToNextDaytimeMs(LocalDateTime.of(2026, 12, 8, 8, 0, 0)))
 
         // 2) 冷却期内遇夜间不得误排 08:00 顺延任务（COOLDOWN_ACTIVE 优先于 QUIET_HOURS）
         val cooldownAtNight = ShizukuDisconnectAlertPolicy.evaluate(

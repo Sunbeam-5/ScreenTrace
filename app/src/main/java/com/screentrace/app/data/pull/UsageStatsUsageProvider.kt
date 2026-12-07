@@ -12,6 +12,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -49,6 +50,8 @@ class UsageStatsUsageProvider(
         }
         if (mode == AppOpsManager.MODE_ALLOWED) ProviderStatus.AVAILABLE
         else ProviderStatus.USAGE_ACCESS_DENIED
+    } catch (e: CancellationException) {
+        throw e
     } catch (t: Throwable) {
         ProviderStatus.TEMPORARILY_UNAVAILABLE
     }
@@ -67,6 +70,8 @@ class UsageStatsUsageProvider(
                 capturedAtMs = now,
                 warning = "降级通道：无解锁/通知事件，日聚合与详情页不可用"
             )
+        } catch (e: CancellationException) {
+            throw e
         } catch (t: Throwable) {
             LoadedUsage.Failed(
                 ProviderStatus.TEMPORARILY_UNAVAILABLE,

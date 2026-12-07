@@ -24,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -321,33 +322,42 @@ private fun GoalStep(
 @Composable
 private fun SyncStep() {
     val palette = LocalFreshPalette.current
+    var showPrivacyPolicy by remember { mutableStateOf(false) }
     StepTitle(
-        title = "备份与云端同步",
-        subtitle = "这一组还在开发中，上线后可以备份到本地或坚果云 / Google Drive。"
+        title = "备份、云端同步与隐私",
+        subtitle = "默认纯离线存在本机；需要跨设备保存时，可随时开启本地备份或 HTTPS WebDAV 加密同步。"
     )
     StepCard {
         Text(
-            text = "现在能做的",
+            text = "本地备份与导出",
             style = FreshType.body,
             color = palette.onSurface
         )
         Text(
-            text = "设置 →「权限与数据」里可以导出 HTML 报告留档；数据本身始终在本机数据库里，" +
-                "卸载应用前记得先导出报告。",
+            text = "在「设置 → 备份与云端」中支持完整 JSON 备份恢复与 CSV/HTML 导出，" +
+                "换机或卸载前可一键留档。",
             style = FreshType.label,
             color = palette.onSurfaceVariant
         )
         Text(
-            text = "为什么先不做假开关",
+            text = "WebDAV 云端同步（可选加密）",
             style = FreshType.body,
             color = palette.onSurface
         )
         Text(
-            text = "云同步要处理凭据、冲突合并与失败重试，做一半就上线的话，用户会把「上传失败」" +
-                "当成「数据丢了」。所以这一组等功能完整了再出现。",
+            text = "支持坚果云等主流 HTTPS WebDAV 网盘，并可设置端到端加密口令；" +
+                "不配置时屏迹不会发起任何网络请求。",
             style = FreshType.label,
             color = palette.onSurfaceVariant
         )
+        SecondaryButton(
+            text = "查看隐私政策",
+            onClick = { showPrivacyPolicy = true },
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+    if (showPrivacyPolicy) {
+        com.screentrace.app.ui.PrivacyPolicySheet(onDismiss = { showPrivacyPolicy = false })
     }
 }
 

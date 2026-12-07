@@ -32,6 +32,16 @@ class SyncCredentials(context: Context) {
         get() = prefs.getString(KEY_WEBDAV_PASSWORD, null)
         set(value) = prefs.edit().putString(KEY_WEBDAV_PASSWORD, value).apply()
 
+    /** 批 14f：WebDAV 可选云端端到端加密口令（不进日志/数据库/备份，传空串清除）。 */
+    var encryptionPassphrase: String?
+        get() = prefs.getString(KEY_ENCRYPTION_PASSPHRASE, null)?.takeIf { it.isNotEmpty() }
+        set(value) {
+            val editor = prefs.edit()
+            if (value.isNullOrEmpty()) editor.remove(KEY_ENCRYPTION_PASSPHRASE)
+            else editor.putString(KEY_ENCRYPTION_PASSPHRASE, value)
+            editor.apply()
+        }
+
     /** Google OAuth 访问令牌（8b-2）；退出登录清除。 */
     var googleAccessToken: String?
         get() = prefs.getString(KEY_GOOGLE_TOKEN, null)
@@ -44,6 +54,7 @@ class SyncCredentials(context: Context) {
 
     private companion object {
         const val KEY_WEBDAV_PASSWORD = "webdav_password"
+        const val KEY_ENCRYPTION_PASSPHRASE = "webdav_encryption_passphrase"
         const val KEY_GOOGLE_TOKEN = "google_access_token"
     }
 }

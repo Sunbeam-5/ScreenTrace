@@ -289,6 +289,7 @@ fun AppNav(
     val webdavUsername by viewModel.webdavUsername
     val webdavRemoteDir by viewModel.webdavRemoteDir
     val webdavPasswordSaved by viewModel.webdavPasswordSaved
+    val webdavPassphraseSaved by viewModel.webdavPassphraseSaved
     val syncFrequency by viewModel.syncFrequency
     val syncWifiOnly by viewModel.syncWifiOnly
     val syncLastAt by viewModel.syncLastAt
@@ -988,6 +989,7 @@ fun AppNav(
                                     webdavUsername = webdavUsername,
                                     webdavRemoteDir = webdavRemoteDir,
                                     passwordSaved = webdavPasswordSaved,
+                                    passphraseSaved = webdavPassphraseSaved,
                                     syncFrequency = syncFrequency,
                                     syncWifiOnly = syncWifiOnly,
                                     lastAt = syncLastAt,
@@ -996,6 +998,7 @@ fun AppNav(
                                     appVersion = appVersion,
                                     onConfigChange = viewModel::setWebdavConfig,
                                     onPasswordSet = viewModel::setWebdavPassword,
+                                    onPassphraseSet = viewModel::setWebdavPassphrase,
                                     onFrequencyChange = viewModel::setSyncFrequency,
                                     onWifiOnlyChange = viewModel::setSyncWifiOnly,
                                     onTestConnection = { viewModel.testCloudConnection() },

@@ -31,6 +31,7 @@ class DeviceDatabases(context: Context) {
 
     private val appContext = context.applicationContext
 
+    private val deviceDbsLock = Any()
     private val deviceDbs = mutableMapOf<String, ScreenTraceDatabase>()
 
     /** 本机采集库（升级前的历史数据都在这里）。 */
@@ -38,21 +39,24 @@ class DeviceDatabases(context: Context) {
 
     /**
      * 某台远端设备的本地副本库。同一台设备反复切换时复用同一个实例，
-     * 不重复开库（Room 的连接池开着很吃内存）。
+     * 不重复开库（Room 的连接池开着很吃内存）。批 14f：加锁保障多线程并发安全。
      */
     fun forDevice(deviceId: String): ScreenTraceDatabase {
         val safe = DeviceIds.safe(deviceId)
-        return deviceDbs.getOrPut(safe) { openDatabase(appContext, deviceName(safe)) }
+        return synchronized(deviceDbsLock) {
+            deviceDbs.getOrPut(safe) { openDatabase(appContext, deviceName(safe)) }
+        }
     }
 
     /** 切换设备后关掉不再使用的副本库连接（保留本机采集库，它一直在用）。 */
     fun closeDeviceDbs(keep: Set<String> = emptySet()) {
         val kept = keep.map { DeviceIds.safe(it) }.toSet()
-        deviceDbs.keys.toList().forEach { safe ->
-            if (safe !in kept) {
-                runCatching { deviceDbs.remove(safe)?.close() }
-            }
+        val toClose = synchronized(deviceDbsLock) {
+            deviceDbs.keys.toList()
+                .filter { it !in kept }
+                .mapNotNull { deviceDbs.remove(it) }
         }
+        toClose.forEach { db -> runCatching { db.close() } }
     }
 
     companion object {

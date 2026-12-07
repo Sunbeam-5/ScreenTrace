@@ -17,6 +17,7 @@ import com.screentrace.app.data.db.SourceIds
 import com.screentrace.app.data.db.UnlockEventEntity
 import com.screentrace.app.data.db.UsageWindowEntity
 import java.time.ZoneId
+import kotlinx.coroutines.CancellationException
 import com.screentrace.app.data.parse.AppNames
 import com.screentrace.app.data.parse.ParseResult
 import com.screentrace.app.data.parse.ScreenStreamAudit
@@ -389,6 +390,8 @@ class IngestPipeline(
                 )
             }
             PullResult(ok = true, message = "入库完成：${result.days.size} 天")
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             // 失败整体回滚后记录 pull_log（§6：dump 为空或失败保留旧数据并记录）
             logPull(

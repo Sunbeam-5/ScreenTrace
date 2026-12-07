@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 居中安全区（66dp）内的极简圆角屏幕框 + 时间轨迹曲线 -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#F4FBF8"
+        android:strokeWidth="4.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M34,27 L74,27 Q81,27 81,34 L81,74 Q81,81 74,81 L34,81 Q27,81 27,74 L27,34 Q27,27 34,27 Z" />
+    <!-- 顶部极简屏幕听筒条 -->
+    <path
+        android:fillColor="#BFE8DC"
+        android:pathData="M47,33.5 L61,33.5 A1.5,1.5 0 0 1 61,36.5 L47,36.5 A1.5,1.5 0 0 1 47,33.5 Z" />
+    <!-- 时间轨迹曲线 -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="4.4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M36,64 C43,64 45,51 52,51 C58,51 60,60 66,55 C69,52.5 71,47 73,44" />
+    <!-- 轨迹终点高光节点 -->
+    <path
+        android:fillColor="#A7F3D0"
+        android:pathData="M73,44m-4,0a4,4 0,1 1,8 0a4,4 0,1 1,-8 0" />
+</vector>
