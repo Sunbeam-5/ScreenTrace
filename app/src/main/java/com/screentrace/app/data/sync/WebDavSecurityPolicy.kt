@@ -15,10 +15,10 @@ data class WebDavSecurityAssessment(
 )
 
 /**
- * TD-08：WebDAV 传输安全边界判定（纯函数）。
- * - `https://`：安全，无警告；
- * - `http://`：允许局域网 NAS 等合法场景继续使用，但必须显式标记明文风险；
- * - 其他/非法 scheme：判 `INVALID`。
+ * WebDAV 传输安全边界判定（纯函数，发版前质量加固 #2）：
+ * - 仅允许 `https://` 主流加密云盘（如坚果云等），与 Android targetSdk 34 默认禁明文策略严格一致；
+ * - `http://` 明确标记为 `HTTP_PLAINTEXT` 并阻断发包，避免假承诺；
+ * - 其他/非法 scheme 判 `INVALID`。
  */
 fun assessWebDavSecurity(baseUrl: String): WebDavSecurityAssessment {
     val trimmed = baseUrl.trim()
@@ -27,7 +27,7 @@ fun assessWebDavSecurity(baseUrl: String): WebDavSecurityAssessment {
         return WebDavSecurityAssessment(
             security = WebDavTransportSecurity.INVALID,
             isPlaintext = false,
-            warningMessage = "WebDAV 地址格式无效，请以 https:// 或 http:// 开头"
+            warningMessage = "WebDAV 地址格式无效，请以 https:// 开头（如坚果云）"
         )
     }
     return when (url.scheme.lowercase()) {
@@ -39,12 +39,12 @@ fun assessWebDavSecurity(baseUrl: String): WebDavSecurityAssessment {
         "http" -> WebDavSecurityAssessment(
             security = WebDavTransportSecurity.HTTP_PLAINTEXT,
             isPlaintext = true,
-            warningMessage = "当前使用 HTTP 明文连接，账号与授权密码未加密传输，仅建议在可信局域网内使用"
+            warningMessage = "出于传输安全与系统限制，仅支持 HTTPS 加密云盘（如坚果云等），不支持 HTTP 明文连接"
         )
         else -> WebDavSecurityAssessment(
             security = WebDavTransportSecurity.INVALID,
             isPlaintext = false,
-            warningMessage = "仅支持 https:// 或 http:// 协议"
+            warningMessage = "仅支持 https:// 协议"
         )
     }
 }

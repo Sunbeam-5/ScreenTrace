@@ -94,7 +94,8 @@ class WebDavUrlCodecTest {
                     password = "p",
                     remoteDir = "screen time"
                 )
-            }
+            },
+            allowInsecureHttpForTests = true
         )
         val res = provider.listIn("devices/id#1?x=1/")
         assertTrue(res is SyncResult.Listed)
