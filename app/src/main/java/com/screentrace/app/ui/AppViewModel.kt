@@ -440,6 +440,10 @@ class AppViewModel(
     private var loadJob: Job? = null
     private var rankingJob: Job? = null
     private var metricDetailJob: Job? = null
+    /** P2 状态写入代际号：确保局部刷新与全量刷新并发交错时，旧任务绝不覆盖新结果。 */
+    private var rankingGeneration: Long = 0L
+    private var unlockDetailGeneration: Long = 0L
+    private var notificationDetailGeneration: Long = 0L
 
     // ---- 批 6b：拉取状态（§5.8 未启动/未授权/拉取中/失败/空 dump） ----
 
@@ -1703,13 +1707,18 @@ class AppViewModel(
     /** 质量加固 #4：仅按当前排行窗口刷新排行页状态，不动今日/统计/日历主页。 */
     private fun loadRankingOnly() {
         rankingJob?.cancel()
+        val gen = ++rankingGeneration
         rankingJob = viewModelScope.launch {
             syncDateRolloverIfNeeded()
             val today = todayProvider()
-            _rankingState.value = LoadState(loading = true, data = _rankingState.value.data)
+            if (gen == rankingGeneration) {
+                _rankingState.value = LoadState(loading = true, data = _rankingState.value.data)
+            }
             try {
                 if (!repository.hasAnyData()) {
-                    _rankingState.value = LoadState(data = null, empty = EmptyReason.NO_DATA)
+                    if (gen == rankingGeneration) {
+                        _rankingState.value = LoadState(data = null, empty = EmptyReason.NO_DATA)
+                    }
                     return@launch
                 }
                 val scope = rankingScope
@@ -1720,6 +1729,7 @@ class AppViewModel(
                     val a = async { repository.appRanking(rankingWindow, limit = Int.MAX_VALUE) }
                     s.await() to a.await()
                 }
+                if (gen != rankingGeneration) return@launch
                 _rankingState.value = if (rankingApps.isEmpty()) {
                     LoadState(data = null, empty = EmptyReason.NO_EVENT_DATA)
                 } else {
@@ -1734,7 +1744,9 @@ class AppViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _rankingState.value = LoadState(error = e.message ?: "加载排行失败")
+                if (gen == rankingGeneration) {
+                    _rankingState.value = LoadState(error = e.message ?: "加载排行失败")
+                }
             }
         }
     }
@@ -1742,29 +1754,42 @@ class AppViewModel(
     /** 质量加固 #4：仅按归属窗口刷新解锁或通知详情，不动主页面。 */
     private fun loadMetricDetailOnly(kind: MetricKind) {
         metricDetailJob?.cancel()
+        val gen = if (kind == MetricKind.UNLOCK) ++unlockDetailGeneration else ++notificationDetailGeneration
+        fun isCurrent(): Boolean =
+            if (kind == MetricKind.UNLOCK) gen == unlockDetailGeneration else gen == notificationDetailGeneration
         metricDetailJob = viewModelScope.launch {
             syncDateRolloverIfNeeded()
             val today = todayProvider()
             val targetState = if (kind == MetricKind.UNLOCK) _unlockDetail else _notificationDetail
-            targetState.value = LoadState(loading = true, data = targetState.value.data)
+            if (isCurrent()) {
+                targetState.value = LoadState(loading = true, data = targetState.value.data)
+            }
             try {
                 if (!repository.hasAnyData()) {
-                    targetState.value = LoadState(data = null, empty = EmptyReason.NO_DATA)
+                    if (isCurrent()) {
+                        targetState.value = LoadState(data = null, empty = EmptyReason.NO_DATA)
+                    }
                     return@launch
                 }
                 val todaySel = _todaySelection.value
                 val todayEffective = if (todaySel is DateSelection.Day) todaySel else DateSelection.today(today)
                 val detailSel = if (dateScopeFor(_page.value) == DateScope.STATS) _statsSelection.value else todayEffective
                 val summary = repository.summary(detailSel)
+                if (!isCurrent()) return@launch
                 if (!summary.hasAnyRecord) {
                     targetState.value = LoadState(data = null, empty = EmptyReason.NO_EVENT_DATA)
                 } else {
-                    targetState.value = LoadState(data = repository.metricDetail(kind, detailSel))
+                    val detail = repository.metricDetail(kind, detailSel)
+                    if (isCurrent()) {
+                        targetState.value = LoadState(data = detail)
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                targetState.value = LoadState(error = e.message ?: "加载详情失败")
+                if (isCurrent()) {
+                    targetState.value = LoadState(error = e.message ?: "加载详情失败")
+                }
             }
         }
     }
@@ -1777,6 +1802,9 @@ class AppViewModel(
         if (cancelPrevious) loadJob?.cancel()
         rankingJob?.cancel()
         metricDetailJob?.cancel()
+        val rankGen = ++rankingGeneration
+        val unlockGen = ++unlockDetailGeneration
+        val notifGen = ++notificationDetailGeneration
         loadJob = viewModelScope.launch {
             com.screentrace.app.uikit.PerfProbe.measure("VM/loadAll") {
             syncDateRolloverIfNeeded()
@@ -1784,6 +1812,7 @@ class AppViewModel(
             val today = todayProvider()
             val todaySel = _todaySelection.value
             val statsSel = _statsSelection.value
+            val scope = rankingScope
             val historySel = historySelection(today)
             // 今日状态若被二级页完整弹层写成区间，按 CR-09 兼容规则回落今天。
             val todayEffective =
@@ -1836,7 +1865,6 @@ class AppViewModel(
                 // §7-26：从周期总结进来时按该周期统计；否则按「进入页归属状态的结束日」
                 // 单日（§5.7 排行-2 不跟区间累计）。未来日（如「本月」的月末）回落今天，
                 // 避免锚到还没发生的日期导致排行空白。
-                val scope = rankingScope
                 val anchor = minOf(currentSelection().endDate, today)
                 val rankingWindow: DateSelection = scope ?: DateSelection.Day(anchor)
                 val rankingSummary = when {
@@ -1849,22 +1877,24 @@ class AppViewModel(
                     scope == null && rankingWindow == statsSel -> statsApps
                     else -> repository.appRanking(rankingWindow, limit = Int.MAX_VALUE)
                 }
-                _rankingState.value =
-                    if (rankingApps.isEmpty()) {
-                        LoadState(data = null, empty = EmptyReason.NO_EVENT_DATA)
-                    } else {
-                        LoadState(
-                            data = RankingData(
-                                // §5.7 排行-2：入口在今日页的「应用构成」卡上，卡片是**今天**
-                                // 的构成，点进去却按区间累计，两处数字对不上。
-                                // 排行默认按锚点单日，标题会自动显示「当日累计」；
-                                // 从周期总结进入时按周期窗口，标题写明周期（§7-26）。
-                                summary = rankingSummary,
-                                apps = rankingApps,
-                                appsTotalMinutes = rankingApps.sumOf { it.minutes }
+                if (rankGen == rankingGeneration) {
+                    _rankingState.value =
+                        if (rankingApps.isEmpty()) {
+                            LoadState(data = null, empty = EmptyReason.NO_EVENT_DATA)
+                        } else {
+                            LoadState(
+                                data = RankingData(
+                                    // §5.7 排行-2：入口在今日页的「应用构成」卡上，卡片是**今天**
+                                    // 的构成，点进去却按区间累计，两处数字对不上。
+                                    // 排行默认按锚点单日，标题会自动显示「当日累计」；
+                                    // 从周期总结进入时按周期窗口，标题写明周期（§7-26）。
+                                    summary = rankingSummary,
+                                    apps = rankingApps,
+                                    appsTotalMinutes = rankingApps.sumOf { it.minutes }
+                                )
                             )
-                        )
-                    }
+                        }
+                }
 
                 // ---- 日历页：固定今天锚点 + 全量历史，与两份筛选都无关（CR-15 B）----
                 // extremes 内部按 historySel 取全部 day_summary；longestDate == null
@@ -1894,13 +1924,21 @@ class AppViewModel(
                 var detailNotification: MetricDetail? = null
                 var detailUnlock: MetricDetail? = null
                 if (!detailSummary.hasAnyRecord) {
-                    _unlockDetail.value = LoadState(data = null, empty = EmptyReason.NO_EVENT_DATA)
-                    _notificationDetail.value = LoadState(data = null, empty = EmptyReason.NO_EVENT_DATA)
+                    if (unlockGen == unlockDetailGeneration) {
+                        _unlockDetail.value = LoadState(data = null, empty = EmptyReason.NO_EVENT_DATA)
+                    }
+                    if (notifGen == notificationDetailGeneration) {
+                        _notificationDetail.value = LoadState(data = null, empty = EmptyReason.NO_EVENT_DATA)
+                    }
                 } else {
                     detailNotification = repository.metricDetail(MetricKind.NOTIFICATION, detailSel)
                     detailUnlock = repository.metricDetail(MetricKind.UNLOCK, detailSel)
-                    _notificationDetail.value = LoadState(data = detailNotification)
-                    _unlockDetail.value = LoadState(data = detailUnlock)
+                    if (notifGen == notificationDetailGeneration) {
+                        _notificationDetail.value = LoadState(data = detailNotification)
+                    }
+                    if (unlockGen == unlockDetailGeneration) {
+                        _unlockDetail.value = LoadState(data = detailUnlock)
+                    }
                 }
 
                 // ---- 今日页（按今日窗口独立判空，CR-15 B）----

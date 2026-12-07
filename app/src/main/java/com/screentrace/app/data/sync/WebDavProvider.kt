@@ -28,9 +28,16 @@ class WebDavProvider(
     internal val allowInsecureHttpForTests: Boolean = false
 ) : SyncProvider {
 
-    /** 写操作（PUT/DELETE/MKCOL）禁用自动重定向，防止 OkHttp 将 301/302/303 转为无 body 的 GET 静默丢数据。 */
-    private val writeClient: OkHttpClient by lazy {
+    /** P1 安全加固：所有读取请求禁用跨协议重定向，彻底阻断 HTTPS → HTTP 降级泄露备份内容。 */
+    private val secureClient: OkHttpClient by lazy {
         client.newBuilder()
+            .followSslRedirects(false)
+            .build()
+    }
+
+    /** 写操作（PUT/DELETE/MKCOL）禁用所有重定向，防止 OkHttp 将 301/302/303 转为无 body 的 GET 静默丢数据。 */
+    private val writeClient: OkHttpClient by lazy {
+        secureClient.newBuilder()
             .followRedirects(false)
             .followSslRedirects(false)
             .build()
@@ -132,7 +139,7 @@ class WebDavProvider(
         } else {
             builder.method(method, body)
         }
-        val activeClient = if (method == "PUT" || method == "DELETE" || method == "MKCOL") writeClient else client
+        val activeClient = if (method == "PUT" || method == "DELETE" || method == "MKCOL") writeClient else secureClient
         try {
             activeClient.newCall(builder.build()).execute().use { resp ->
                 when (resp.code) {

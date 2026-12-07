@@ -16,6 +16,7 @@ import com.screentrace.app.ui.AppPage
 import com.screentrace.app.ui.AppViewModel
 import com.screentrace.app.ui.SettingsCategory
 import java.io.File
+import java.time.LocalDateTime
 import java.time.LocalTime
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -283,6 +284,69 @@ class Batch14eShizukuDisconnectAlertTest {
             assertEquals(AppPage.Today, vm.page.value)
         } finally {
             Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun `M-14E6 夜间免打扰自动排入次日08点补评估_关闭开关与Shizuku恢复均取消挂起任务`() = runBlocking {
+        // 1) 纯函数计算次日 08:00 顺延延迟
+        val night23 = LocalDateTime.of(2026, 12, 7, 23, 0)
+        assertEquals(9L * hourMs, ShizukuDisconnectAlertPolicy.delayToNextDaytimeMs(night23))
+        val dawn05 = LocalDateTime.of(2026, 12, 8, 5, 30)
+        assertEquals(2L * hourMs + 30L * 60_000L, ShizukuDisconnectAlertPolicy.delayToNextDaytimeMs(dawn05))
+        assertEquals(0L, ShizukuDisconnectAlertPolicy.delayToNextDaytimeMs(LocalDateTime.of(2026, 12, 8, 9, 0)))
+
+        // 2) 冷却期内遇夜间不得误排 08:00 顺延任务（COOLDOWN_ACTIVE 优先于 QUIET_HOURS）
+        val cooldownAtNight = ShizukuDisconnectAlertPolicy.evaluate(
+            enabled = true,
+            shizukuStatus = ProviderStatus.TEMPORARILY_UNAVAILABLE,
+            lastShizukuOkMs = baseMs,
+            lastAlertSentMs = baseMs + 25 * hourMs,
+            nowMs = baseMs + 27 * hourMs,
+            nowLocalTime = LocalTime.of(23, 0)
+        )
+        assertEquals(ShizukuDisconnectAlertDecision.Skip(SkipReason.COOLDOWN_ACTIVE), cooldownAtNight)
+
+        // 3) 注入测试调度器验证：夜间 QUIET_HOURS 排入唯一补评估（重复调用 REPLACE 去重）、关闭开关与 SHIZUKU 恢复取消、USAGE_STATS 不误取消
+        val scheduledDelays = mutableListOf<Long>()
+        var cancelCalls = 0
+        val original = ShizukuDisconnectAlertNotifier.deferredScheduler
+        ShizukuDisconnectAlertNotifier.deferredScheduler = object : ShizukuDeferredScheduler {
+            override fun scheduleAtDelay(context: android.content.Context, delayMs: Long) {
+                scheduledDelays.add(delayMs)
+            }
+            override fun cancel(context: android.content.Context) {
+                cancelCalls++
+            }
+        }
+        try {
+            val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+            ShizukuDisconnectAlertNotifier.handleDecision(
+                context = ctx,
+                settings = settings,
+                decision = ShizukuDisconnectAlertDecision.Skip(SkipReason.QUIET_HOURS),
+                nowMs = baseMs + 25 * hourMs,
+                nowDateTime = night23
+            )
+            assertEquals(listOf(9L * hourMs), scheduledDelays)
+
+            // 降级通道 USAGE_STATS 拉取成功不得取消挂起的 Shizuku 补评估
+            ShizukuDisconnectAlertNotifier.onPullSuccess(
+                ctx, settings, com.screentrace.app.data.pull.PullChannel.USAGE_STATS
+            )
+            assertEquals("降级通道成功不得取消 Shizuku 补评估任务", 0, cancelCalls)
+
+            // 主通道 SHIZUKU 恢复成功 -> 必须取消通知与挂起的补评估任务
+            ShizukuDisconnectAlertNotifier.onPullSuccess(
+                ctx, settings, com.screentrace.app.data.pull.PullChannel.SHIZUKU
+            )
+            assertEquals("Shizuku 主通道恢复必须取消挂起补评估任务", 1, cancelCalls)
+
+            // 关闭开关（cancelNotification）-> 同样必须取消挂起补评估任务
+            ShizukuDisconnectAlertNotifier.cancelNotification(ctx)
+            assertEquals("关闭提醒开关必须取消挂起补评估任务", 2, cancelCalls)
+        } finally {
+            ShizukuDisconnectAlertNotifier.deferredScheduler = original
         }
     }
 }
