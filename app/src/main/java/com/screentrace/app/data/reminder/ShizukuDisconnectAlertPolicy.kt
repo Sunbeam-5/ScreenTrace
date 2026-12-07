@@ -1,6 +1,8 @@
 package com.screentrace.app.data.reminder
 
 import com.screentrace.app.data.pull.ProviderStatus
+import java.time.Duration
+import java.time.LocalDateTime
 import java.time.LocalTime
 
 /**
@@ -37,6 +39,20 @@ object ShizukuDisconnectAlertPolicy {
     fun isQuietHours(time: LocalTime): Boolean =
         time.hour >= QUIET_START_HOUR || time.hour < QUIET_END_HOUR
 
+    /**
+     * P2（Batch 14e）：计算夜间免打扰（22:00–08:00）顺延到下一次 08:00 的延迟毫秒数。
+     * 白天返回 0L；夜间返回至少 60s（避免临界秒抖动）。
+     */
+    fun delayToNextDaytimeMs(now: LocalDateTime): Long {
+        if (!isQuietHours(now.toLocalTime())) return 0L
+        val target = if (now.hour >= QUIET_START_HOUR) {
+            now.toLocalDate().plusDays(1).atTime(QUIET_END_HOUR, 0)
+        } else {
+            now.toLocalDate().atTime(QUIET_END_HOUR, 0)
+        }
+        return Duration.between(now, target).toMillis().coerceAtLeast(60_000L)
+    }
+
     fun evaluate(
         enabled: Boolean,
         shizukuStatus: ProviderStatus,
@@ -54,11 +70,12 @@ object ShizukuDisconnectAlertPolicy {
         if (elapsedMs < DISCONNECT_THRESHOLD_MS) {
             return ShizukuDisconnectAlertDecision.Skip(SkipReason.WITHIN_THRESHOLD)
         }
-        if (isQuietHours(nowLocalTime)) {
-            return ShizukuDisconnectAlertDecision.Skip(SkipReason.QUIET_HOURS)
-        }
+        // 冷却优先于夜间免打扰：已发过且仍在 24h 冷却期内时，不应触发夜间顺延 08:00 补发
         if (lastAlertSentMs != null && (nowMs - lastAlertSentMs) < COOLDOWN_MS) {
             return ShizukuDisconnectAlertDecision.Skip(SkipReason.COOLDOWN_ACTIVE)
+        }
+        if (isQuietHours(nowLocalTime)) {
+            return ShizukuDisconnectAlertDecision.Skip(SkipReason.QUIET_HOURS)
         }
         val hours = (elapsedMs / (3600L * 1000L)).coerceAtLeast(24L)
         return ShizukuDisconnectAlertDecision.ShouldNotify(hoursSinceLastOk = hours)
