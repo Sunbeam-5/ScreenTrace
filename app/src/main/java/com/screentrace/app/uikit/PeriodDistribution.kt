@@ -162,15 +162,14 @@ private fun PeriodLegendCell(
                 .background(dotColor)
         )
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(text = label, style = FreshType.bodySmall, color = palette.onSurfaceVariant)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
-                    text = UsageCalculator.formatDuration(shownMinutes),
-                    style = FreshType.numberBodyLarge,
-                    color = palette.onSurface,
+                    text = label,
+                    style = FreshType.bodySmall,
+                    color = palette.onSurfaceVariant,
                     maxLines = 1
                 )
                 Text(
@@ -180,6 +179,12 @@ private fun PeriodLegendCell(
                     maxLines = 1
                 )
             }
+            Text(
+                text = UsageCalculator.formatDuration(shownMinutes),
+                style = FreshType.numberBodyLarge,
+                color = palette.onSurface,
+                maxLines = 1
+            )
         }
     }
 }

@@ -519,6 +519,32 @@ class UsageDumpParserTest {
     }
 
     @Test
+    fun appTotalOverUnlockScreenFallsBackEvenWhenWithinTotalScreen() {
+        val human = listOf(
+            // 09:00 亮屏，09:20 才解锁，10:20 灭屏 → screenMin=80, screenUnlockMin=60
+            humanEv(ms(day1, 9, 0), "SCREEN_INTERACTIVE"),
+            humanEv(ms(day1, 9, 0), "KEYGUARD_SHOWN"),
+            humanEv(ms(day1, 9, 20), "KEYGUARD_HIDDEN"),
+            humanEv(ms(day1, 9, 20), "ACTIVITY_RESUMED", "com.foo"),
+            humanEv(ms(day1, 10, 10), "ACTIVITY_PAUSED", "com.foo"),
+            humanEv(ms(day1, 10, 20), "SCREEN_NON_INTERACTIVE"),
+            "  In-memory daily stats",
+            "  timeRange=\"${day1.year}/${day1.monthValue}/${day1.dayOfMonth} 09:00 – " +
+                "${day1.year}/${day1.monthValue}/${day1.dayOfMonth} 10:20\"",
+            "    packages",
+            // In-memory 报 75 分钟：≤ 80×1.15(92min)，但 > 解锁亮屏 60×1.15(69min)，应退回事件流 50 分钟
+            "    package=com.foo totalTimeUsed=\"1:15:00\" lastTimeUsed=\"1970-01-01 08:00:00\" appLaunchCount=1",
+            "  In-memory weekly stats"
+        ).joinToString("\n")
+
+        val result = parseOf("", human)
+        assertEquals(80, result.days.getValue(day1).screenMin)
+        assertEquals(60, result.days.getValue(day1).screenUnlockMin)
+        val foo = result.appUsage.first { it.pkg == "com.foo" && it.date == day1 }
+        assertEquals("应按解锁亮屏做上限约束并退回事件流 50 分钟", 50 * 60_000L, foo.totalMs)
+    }
+
+    @Test
     fun appTotalWithinScreenKeepsLargerSource() {
         val human = listOf(
             humanEv(ms(day1, 9), "SCREEN_INTERACTIVE"),

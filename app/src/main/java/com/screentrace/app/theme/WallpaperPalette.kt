@@ -199,6 +199,7 @@ object WallpaperPalette {
         val safeChart4 = PaletteEngine.ensureContrast(base.chart4, effSurface, dark, GRAPHICAL_CONTRAST_TARGET)
         val safeChart5 = PaletteEngine.ensureContrast(base.chart5, effSurface, dark, GRAPHICAL_CONTRAST_TARGET)
         val safeBarSurface = PaletteEngine.ensureBarSurfaceContrast(base.barSurface, effSurface, safePrimary, dark)
+        val safeOutline = PaletteEngine.ensureContrast(base.outline, effSurface, dark, GRAPHICAL_CONTRAST_TARGET)
 
         return base.copy(
             surface = surface.copy(alpha = alpha),
@@ -210,6 +211,7 @@ object WallpaperPalette {
             panelSurface = surface.copy(alpha = 1f),
             primary = safePrimary,
             onSurface = safeOnSurface,
+            outline = safeOutline,
             chart1 = safeChart1,
             chart2 = safeChart2,
             chart3 = safeChart3,

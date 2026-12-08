@@ -1,5 +1,11 @@
 package com.screentrace.app.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -42,6 +48,7 @@ import com.screentrace.app.uikit.MetricValueText
 import com.screentrace.app.uikit.SecondaryButton
 import com.screentrace.app.uikit.Segment
 import com.screentrace.app.uikit.SegmentedBar
+import com.screentrace.app.uikit.rememberReduceMotion
 
 /**
  * 排行页（§5.7，二级页）：① 摘要卡（单日/区间累计、应用数、分类构成 + 名称/百分比图例）
@@ -76,7 +83,6 @@ private fun RankingContent(data: RankingData, onAppClick: ((String, String) -> U
     var expanded by rememberSaveable { mutableStateOf(false) }
     val apps = data.apps
     val shown = if (expanded) apps else apps.take(20)
-    val maxMinutes = apps.maxOf { it.minutes }.coerceAtLeast(1)
 
     // ① 摘要卡
     // 评审 P0-1 连带项：降级通道没有 day_summary，summary.totalScreenUnlockMin 恒为 0。
@@ -102,7 +108,8 @@ private fun RankingContent(data: RankingData, onAppClick: ((String, String) -> U
                 if (dayAggregatesAvailable) data.summary.totalScreenUnlockMin else data.appsTotalMinutes
             ),
             numberColor = palette.onSurface,
-            unitColor = palette.onSurfaceMuted
+            unitColor = palette.onSurfaceMuted,
+            rolling = true
         )
         Text(
             text = "共 ${apps.size} 个应用",
@@ -126,17 +133,30 @@ private fun RankingContent(data: RankingData, onAppClick: ((String, String) -> U
         SegmentedBar(segments = segments)
     }
 
-    // ② 列表
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
-            .background(palette.surface)
-            .padding(vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        shown.forEach { app ->
-            AppRow(app = app, maxMinutes = maxMinutes, onAppClick = onAppClick)
+    // ② 列表（切换日期区间时平滑交叉淡变，减少动画时直切）
+    val reduceMotion = rememberReduceMotion()
+    AnimatedContent(
+        targetState = data.summary.selection to shown,
+        contentKey = { it.first },
+        transitionSpec = {
+            val durIn = if (reduceMotion) 0 else 200
+            val durOut = if (reduceMotion) 0 else 120
+            fadeIn(tween(durIn)) togetherWith fadeOut(tween(durOut))
+        },
+        label = "rankingListTransition"
+    ) { (_, listApps) ->
+        val listMax = listApps.maxOfOrNull { it.minutes }?.coerceAtLeast(1) ?: 1
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(24.dp))
+                .background(palette.surface)
+                .padding(vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            listApps.forEach { app ->
+                AppRow(app = app, maxMinutes = listMax, onAppClick = onAppClick)
+            }
         }
     }
 
@@ -183,6 +203,12 @@ private fun AppRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            val reduceMotion = rememberReduceMotion()
+            val fillFraction by animateFloatAsState(
+                targetValue = (app.minutes.toFloat() / maxMinutes).coerceIn(0f, 1f),
+                animationSpec = tween(if (reduceMotion) 0 else 320),
+                label = "appRowBar"
+            )
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -192,7 +218,7 @@ private fun AppRow(
             ) {
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth(app.minutes.toFloat() / maxMinutes)
+                        .fillMaxWidth(fillFraction)
                         .height(9.dp)
                         .clip(RoundedCornerShape(50.dp))
                         .background(palette.chart1)

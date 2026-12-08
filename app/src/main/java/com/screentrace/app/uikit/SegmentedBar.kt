@@ -1,5 +1,7 @@
 package com.screentrace.app.uikit
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,6 +16,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,6 +53,7 @@ fun SegmentedBar(
         EmptyState(title = "暂无时段数据", modifier = modifier)
         return
     }
+    val reduceMotion = rememberReduceMotion()
     Column(modifier = modifier) {
         Row(
             modifier = Modifier
@@ -56,14 +61,21 @@ fun SegmentedBar(
                 .height(height),
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
-            visible.forEach { segment ->
-                Box(
-                    modifier = Modifier
-                        .weight(segment.weight)
-                        .fillMaxHeight()
-                        .clip(CircleShape)
-                        .background(segment.color)
-                )
+            visible.forEachIndexed { index, segment ->
+                key(index) {
+                    val animatedWeight by animateFloatAsState(
+                        targetValue = segment.weight.coerceAtLeast(0.001f),
+                        animationSpec = tween(if (reduceMotion) 0 else 320),
+                        label = "segmentWeight$index"
+                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(animatedWeight.coerceAtLeast(0.001f))
+                            .fillMaxHeight()
+                            .clip(CircleShape)
+                            .background(segment.color)
+                    )
+                }
             }
         }
         Spacer(Modifier.height(12.dp))

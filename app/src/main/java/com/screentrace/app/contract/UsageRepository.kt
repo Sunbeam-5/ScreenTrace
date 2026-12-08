@@ -253,6 +253,9 @@ interface UsageRepository {
     /** 同 [hasAnyData]，但只看 [selection] 区间（日期筛选的「该时段有无数据」拦截用）。 */
     suspend fun hasDataIn(selection: DateSelection): Boolean
 
+    /** 当前库里最近一个有记录的自然日（用于切换远端设备后自动定位到有数据的日期）。 */
+    suspend fun latestRecordedDate(): LocalDate? = null
+
     suspend fun summary(selection: DateSelection): Summary
     suspend fun dailyTrend(selection: DateSelection): List<DailyPoint>
     suspend fun appRanking(selection: DateSelection, limit: Int = 20): List<AppUsage>

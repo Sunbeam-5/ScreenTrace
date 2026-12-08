@@ -857,11 +857,12 @@ private fun ThresholdGroup(
             color = palette.onSurfaceVariant
         )
         if (showWheel) {
-            NumberWheelSheet(
+            com.screentrace.app.uikit.RulerGoalSheet(
                 title = "低于多少小时算少",
                 range = LowUsageThreshold.MIN_HOURS..LowUsageThreshold.MAX_HOURS,
                 value = hours,
                 unit = "小时",
+                quickPresets = listOf(2, 4, 6, 8),
                 hint = "低于这个时长的天数会在日历页单独计数",
                 onConfirm = { onLowThresholdChange(LowUsageThreshold.minutesOf(it)) },
                 onDismiss = { showWheel = false }

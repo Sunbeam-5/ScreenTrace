@@ -113,6 +113,15 @@ class RoomUsageRepository(
             database.hourUsageDao().sumMinutesBetween(start, end) > 0
     }
 
+    override suspend fun latestRecordedDate(): LocalDate? {
+        val database = db
+        val dayMax = database.daySummaryDao().latestDate()
+            ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+        val appMax = database.appUsageDao().latestDate()
+            ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+        return listOfNotNull(dayMax, appMax).maxOrNull()
+    }
+
     override suspend fun summary(selection: DateSelection): Summary =
         com.screentrace.app.uikit.PerfProbe.measure("Room/summary") {
             val latestPulledAt = latestOkPulledAt()

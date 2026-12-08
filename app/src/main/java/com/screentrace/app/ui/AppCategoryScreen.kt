@@ -64,13 +64,22 @@ fun AppCategoryScreen(
                     description = "拉取一次数据后，出现过的应用会列在这里，可以按包名修改分类。"
                 )
             } else {
+                // 首帧仅组合可见的 12 行，等 240ms 转场动画落定后再补齐余下应用，保证进场 120fps 不掉帧
+                var renderAll by remember { mutableStateOf(rows.size <= 12) }
+                androidx.compose.runtime.LaunchedEffect(rows.size) {
+                    if (!renderAll) {
+                        kotlinx.coroutines.delay(240)
+                        renderAll = true
+                    }
+                }
+                val visibleRows = if (renderAll) rows else rows.take(12)
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
                         text = "共 ${rows.size} 个应用。修改后排行、详情与导出会立刻按新分类显示。",
                         style = FreshType.label,
                         color = palette.onSurfaceVariant
                     )
-                    rows.forEach { row ->
+                    visibleRows.forEach { row ->
                         CategoryRow(row = row, onClick = { editing = row })
                     }
                 }
@@ -87,7 +96,7 @@ fun AppCategoryScreen(
             onDismissRequest = { editing = null },
             sheetState = sheetState,
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-            containerColor = palette.surface
+            containerColor = palette.panelSurface
         ) {
             Column(
                 modifier = Modifier
