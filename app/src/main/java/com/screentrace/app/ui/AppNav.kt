@@ -1,6 +1,7 @@
 package com.screentrace.app.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -9,6 +10,9 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -653,6 +657,46 @@ fun AppNav(
                 }
             ) {
                 Box(Modifier.fillMaxSize()) {
+                    // 下拉刷新物理偏移：跟手阶段 1:1 跟随，刷新态悬停 72dp，结束时弹簧平滑回顶
+                    // （M3 1.2 的 pullState.endRefresh() 会把 verticalOffset 一帧归零导致硬切）。
+                    val density = androidx.compose.ui.platform.LocalDensity.current
+                    val refreshHoldPx = with(density) { 72.dp.toPx() }
+                    val pullGapPx = (pullState.verticalOffset * 1.25f).coerceAtLeast(0f)
+                    val pageOffsetAnim = remember { androidx.compose.animation.core.Animatable(0f) }
+                    LaunchedEffect(pullState.isRefreshing, pullGapPx, reduceMotion) {
+                        when {
+                            pullState.isRefreshing -> {
+                                if (reduceMotion) {
+                                    pageOffsetAnim.snapTo(refreshHoldPx)
+                                } else {
+                                    pageOffsetAnim.animateTo(
+                                        targetValue = refreshHoldPx,
+                                        animationSpec = androidx.compose.animation.core.spring(
+                                            dampingRatio = androidx.compose.animation.core.Spring.DampingRatioNoBouncy,
+                                            stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow
+                                        )
+                                    )
+                                }
+                            }
+                            pullGapPx > 0.5f -> {
+                                pageOffsetAnim.snapTo(pullGapPx)
+                            }
+                            else -> {
+                                if (reduceMotion) {
+                                    pageOffsetAnim.snapTo(0f)
+                                } else {
+                                    pageOffsetAnim.animateTo(
+                                        targetValue = 0f,
+                                        animationSpec = androidx.compose.animation.core.spring(
+                                            dampingRatio = androidx.compose.animation.core.Spring.DampingRatioNoBouncy,
+                                            stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     Column(
                         Modifier
                             .fillMaxSize()
@@ -707,7 +751,10 @@ fun AppNav(
                         state = pagerState,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .weight(1f),
+                            .weight(1f)
+                            .graphicsLayer {
+                                translationY = pageOffsetAnim.value
+                            },
                         // 三页全部常驻：切 tab 时目标页已组合 + 已布局，落帧即终态，
                         // 不会出现「先空一帧再补内容」的闪烁（只有 3 页，代价可忽略）。
                         beyondBoundsPageCount = MAIN_PAGES.size,
@@ -769,32 +816,66 @@ fun AppNav(
                     }
                 }
                         com.screentrace.app.uikit.PerfProbe.tick("AppNav/PullToRefreshCallsite") // R2 更名：AppNav 内调用点，非独立组件探针
-                        PullToRefreshContainer(
-                            state = pullState,
-                            // M3 1.2 默认指示器空闲态不归零：真机上标题旁常驻一个无图标
-                            // 的淡圆（ProgressBar 语义节点）。自定义 indicator 只在真正
-                            // 刷新时画转圈，空闲/跟手阶段不画。
-                            indicator = {
-                                if (pullState.isRefreshing) {
+                        // 50% 死区（约 40dp）：轻触微滑只做页面跟手弹性、绝不冒圆圈；
+                        // 拉过半程后再平滑淡入缩放，到达阈值松手即触发刷新。
+                        var latchedSpinning by remember { mutableStateOf(false) }
+                        if (pullState.isRefreshing) {
+                            latchedSpinning = true
+                        } else if (pageOffsetAnim.value <= 1f && pullState.verticalOffset <= 1f) {
+                            latchedSpinning = false
+                        }
+                        val visualProgress = ((pullState.progress - 0.50f) / 0.50f).coerceIn(0f, 1f)
+                        val indicatorAlpha by androidx.compose.animation.core.animateFloatAsState(
+                            targetValue = when {
+                                pullState.isRefreshing -> 1f
+                                latchedSpinning -> 0f
+                                else -> visualProgress
+                            },
+                            animationSpec = tween(if (reduceMotion) 0 else 200),
+                            label = "pullIndicatorAlpha"
+                        )
+                        val indicatorScale by androidx.compose.animation.core.animateFloatAsState(
+                            targetValue = when {
+                                pullState.isRefreshing -> 1f
+                                latchedSpinning -> 0.68f
+                                else -> 0.68f + 0.32f * visualProgress
+                            },
+                            animationSpec = tween(if (reduceMotion) 0 else 200),
+                            label = "pullIndicatorScale"
+                        )
+                        if (indicatorAlpha > 0.01f && pageOffsetAnim.value > 1f) {
+                            val indicatorBoxSize = 40.dp
+                            val boxPx = with(density) { indicatorBoxSize.toPx() }
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopCenter)
+                                    .size(indicatorBoxSize)
+                                    .graphicsLayer {
+                                        translationY = ((pageOffsetAnim.value - boxPx) / 2f).coerceAtLeast(0f)
+                                        alpha = indicatorAlpha
+                                        scaleX = indicatorScale
+                                        scaleY = indicatorScale
+                                    }
+                                    .clip(androidx.compose.foundation.shape.CircleShape)
+                                    .background(LocalFreshPalette.current.panelSurface),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (latchedSpinning) {
                                     androidx.compose.material3.CircularProgressIndicator(
-                                        modifier = Modifier
-                                            .align(Alignment.Center)
-                                            .size(28.dp),
-                                        color = androidx.compose.material3.pulltorefresh.PullToRefreshDefaults.contentColor,
-                                        strokeWidth = 3.dp
+                                        modifier = Modifier.size(22.dp),
+                                        color = LocalFreshPalette.current.primary,
+                                        strokeWidth = 2.6.dp
+                                    )
+                                } else {
+                                    androidx.compose.material3.CircularProgressIndicator(
+                                        progress = { visualProgress },
+                                        modifier = Modifier.size(22.dp),
+                                        color = LocalFreshPalette.current.primary,
+                                        strokeWidth = 2.6.dp
                                     )
                                 }
-                            },
-                            modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                // 空圆根因（二分法定位）：container 本体空闲时在标题旁
-                                // 留一个淡色圆底（M3 1.2 观感问题，uiautomator 之外的纯绘制层）。
-                                // 整体 alpha 门控：刷新中显示，其余（空闲/下拉跟手）隐藏；
-                                // 手势仍由 nestedScroll 接管，不影响下拉触发。
-                                .graphicsLayer {
-                                    alpha = if (pullState.isRefreshing) 1f else 0f
-                                }
-                        )
+                            }
+                        }
                         if (pullState.isRefreshing) {
                             LaunchedEffect(Unit) {
                                 // 等真正拉完再收起转圈，指示器不会一闪就没。
@@ -822,8 +903,11 @@ fun AppNav(
                 state = transformState,
                 reduceMotion = reduceMotion
             ) {
-                val detail = layerDetail
-                if (detail != null) {
+                val activeDetail = layerDetail
+                if (activeDetail != null) {
+                    // 保留设置页与排行页的滚动位置：从子页（应用分类/统计排除/应用详情）返回时不回顶
+                    val settingsScrollState = androidx.compose.foundation.rememberScrollState()
+                    val rankingScrollState = androidx.compose.foundation.rememberScrollState()
                     PageScaffold(
                         // 覆盖层的不透明背景挡住了主页面，但**触摸**并不会被挡住：
                         // 空白处的点击会穿透到下层标题栏的「日期 / 设置」按钮上。
@@ -835,7 +919,7 @@ fun AppNav(
                             }
                         },
                         header = {
-                            when (detail) {
+                            when (val detail = activeDetail) {
                                 is AppPage.Ranking -> AppHeader(
                                     title = "全部应用",
                                     // 必须写明当前窗口，避免与今日页的区间数字混淆（§5.7 排行-2）
@@ -901,7 +985,32 @@ fun AppNav(
                             }
                         }
                     ) {
-                        ScrollablePage {
+                        // 与设置页一二级同款丝滑内容转场：背景与顶栏固定不动（零闪烁、不重绘壁纸），
+                        // 仅内容区按层级方向滑入滑出，同时保留设置页/排行页滚动位置。
+                        AnimatedContent(
+                            targetState = activeDetail,
+                            contentKey = { pageKey ->
+                                pageKey::class to (pageKey as? AppPage.AppDetail)?.pkg
+                            },
+                            transitionSpec = {
+                                if (reduceMotion) {
+                                    EnterTransition.None togetherWith ExitTransition.None
+                                } else if (secondaryPageDepth(targetState) >= secondaryPageDepth(initialState)) {
+                                    (slideInHorizontally(tween(220)) { it / 3 } + fadeIn(tween(200))) togetherWith
+                                        (slideOutHorizontally(tween(180)) { -it / 6 } + fadeOut(tween(160)))
+                                } else {
+                                    (slideInHorizontally(tween(220)) { -it / 4 } + fadeIn(tween(200))) togetherWith
+                                        (slideOutHorizontally(tween(200)) { it / 3 } + fadeOut(tween(160)))
+                                }
+                            },
+                            label = "secondaryPageContentTransition"
+                        ) { detail ->
+                        val pageScrollState = when (detail) {
+                            is AppPage.Settings -> settingsScrollState
+                            is AppPage.Ranking -> rankingScrollState
+                            else -> androidx.compose.foundation.rememberScrollState()
+                        }
+                        ScrollablePage(scrollState = pageScrollState) {
                             when (detail) {
                                 is AppPage.Ranking -> RankingScreen(
                                     state = rankingState,
@@ -1056,6 +1165,7 @@ fun AppNav(
                             }
                         }
                     }
+                    }
                 }
             }
 
@@ -1172,7 +1282,8 @@ fun AppNav(
                 headerBottomPx = headerBottomPx,
                 reduceMotion = reduceMotion,
                 onDismiss = { showDevicePanel = false },
-                onListDevices = { viewModel.listCloudDevices() },
+                onListDevices = { viewModel.listCloudDevices(forceRefresh = false) },
+                onRefreshDevices = { viewModel.listCloudDevices(forceRefresh = true) },
                 onInspectDevice = { id -> viewModel.inspectCloudDevice(id) },
                 // CR-21 ②③：切换设备 / 合并到本机（与云同步页同一套逻辑）
                 currentDeviceId = currentDeviceId,
@@ -1419,6 +1530,7 @@ private fun DevicePanelOverlay(
     reduceMotion: Boolean,
     onDismiss: () -> Unit,
     onListDevices: suspend () -> SyncManager.DevicesResult,
+    onRefreshDevices: suspend () -> SyncManager.DevicesResult,
     onInspectDevice: suspend (String) -> SyncManager.DownloadedBackup,
     // CR-21 ②③
     currentDeviceId: String,
@@ -1457,6 +1569,7 @@ private fun DevicePanelOverlay(
                 DevicePanel(
                     onClose = onDismiss,
                     onListDevices = onListDevices,
+                    onRefreshDevices = onRefreshDevices,
                     onInspectDevice = onInspectDevice,
                     currentDeviceId = currentDeviceId,
                     onSwitchDevice = onSwitchDevice,
@@ -1465,4 +1578,11 @@ private fun DevicePanelOverlay(
             }
         }
     }
+}
+
+/** 二级页层级深度：用于二级页互切（如 全部应用→应用详情、设置→应用分类/统计排除）判定推入还是返回方向。 */
+private fun secondaryPageDepth(page: AppPage): Int = when (page) {
+    is AppPage.AppDetail -> 3
+    is AppPage.AppCategories, is AppPage.ExcludedApps, is AppPage.CloudSync -> 2
+    else -> 1
 }

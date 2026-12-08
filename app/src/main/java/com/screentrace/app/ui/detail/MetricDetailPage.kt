@@ -110,16 +110,21 @@ fun MetricDetailPage(
                 .heightIn(min = CONTENT_HEIGHT, max = 360.dp)
                 .clip(RoundedCornerShape(24.dp))
                 .background(palette.surface)
-                .padding(horizontal = 12.dp, vertical = 16.dp)
+                .padding(horizontal = 12.dp, vertical = 16.dp),
+            contentAlignment = if (shownTab == 0) Alignment.Center else Alignment.TopStart
         ) {
-            Box(Modifier.alpha(alpha.value)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .alpha(alpha.value)
+            ) {
                 when (shownTab) {
                     0 -> MetricBarChart(
                         points = detail.points,
                         bubbleLabel = { bubbleLabel(detail.metric, it) },
                         xLabel = { xLabel(it) },
                         barColor = resolvedAccent,
-                        modifier = Modifier.align(Alignment.Center)
+                        modifier = Modifier.fillMaxWidth()
                     )
 
                     else -> MetricDataTable(
@@ -266,7 +271,7 @@ internal fun bubbleLabel(metric: MetricKind, point: MetricPoint): String {
 }
 
 /** 内容容器固定高度：扩大图表绘图区并保留行内占比条展示空间，切换时页面不跳动（§5.7 / §7-66）。 */
-private val CONTENT_HEIGHT = 304.dp
+private val CONTENT_HEIGHT = 276.dp
 
 @Preview(widthDp = 360, showBackground = true)
 @Composable

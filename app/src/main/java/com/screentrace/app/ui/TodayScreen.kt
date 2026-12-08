@@ -225,9 +225,11 @@ private fun TodayContent(
         // 灭屏但可见的 Activity，会比「亮屏时长」多出一截——实测米家 583 分钟 vs
         // 全天 557 分钟。不解释的话，用户只会觉得「单个应用比全天还久，算错了」。
         val topMinutes = data.topApps.firstOrNull()?.minutes ?: 0
-        if (topMinutes > data.summary.totalScreenUnlockMin && data.summary.totalScreenUnlockMin > 0) {
+        if ((totalAppMinutes > data.summary.totalScreenUnlockMin || topMinutes > data.summary.totalScreenUnlockMin) &&
+            data.summary.totalScreenUnlockMin > 0
+        ) {
             Text(
-                text = "应用时长含前台服务与画中画，可能略高于亮屏时长",
+                text = "应用时长含前台服务、画中画或分屏并发，可能略高于亮屏时长",
                 style = FreshType.label,
                 color = palette.onSurfaceMuted
             )

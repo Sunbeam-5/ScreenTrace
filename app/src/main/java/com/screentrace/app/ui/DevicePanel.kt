@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -55,6 +56,7 @@ import kotlinx.coroutines.launch
 fun DevicePanel(
     onClose: () -> Unit,
     onListDevices: suspend () -> SyncManager.DevicesResult,
+    onRefreshDevices: (suspend () -> SyncManager.DevicesResult)? = null,
     onInspectDevice: suspend (String) -> SyncManager.DownloadedBackup,
     /** CR-21 ③：当前正在查看哪台设备（用于标「· 当前」）。 */
     currentDeviceId: String,
@@ -111,6 +113,39 @@ fun DevicePanel(
                 color = palette.onSurface,
                 modifier = Modifier.weight(1f)
             )
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .semantics {
+                        contentDescription = "刷新云端设备列表"
+                        role = Role.Button
+                    }
+                    .clickable(enabled = !busy) {
+                        scope.launch {
+                            busy = true
+                            summary = null
+                            actionMessage = null
+                            val result = (onRefreshDevices ?: onListDevices)()
+                            busy = false
+                            val err = result.error
+                            if (err != null) {
+                                error = err.kind.userMessage()
+                            } else {
+                                error = null
+                                devices = result.devices
+                            }
+                        }
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Refresh,
+                    contentDescription = null,
+                    tint = palette.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
             Box(
                 modifier = Modifier
                     .size(40.dp)

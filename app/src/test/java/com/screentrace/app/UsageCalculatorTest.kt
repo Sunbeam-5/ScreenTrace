@@ -220,6 +220,21 @@ class UsageCalculatorTest {
             current, UsageCalculator.summarize(selection, listOf(record(day1, 100))), single = false
         )
         assertEquals("较上一区间增加 50%", range.text)
+        // 极小基线或畸高百分比（如 5min → 624min = +12380%）退化为绝对时长差
+        val hugeJump = UsageCalculator.compare(
+            UsageCalculator.summarize(selection, listOf(record(day1, 624))),
+            UsageCalculator.summarize(selection, listOf(record(day1, 5))),
+            single = false
+        )
+        assertEquals("较上一区间增加 10小时19分钟", hugeJump.text)
+        assertEquals(true, hugeJump.increase)
+        val highPercent = UsageCalculator.compare(
+            UsageCalculator.summarize(selection, listOf(record(day1, 120))),
+            UsageCalculator.summarize(selection, listOf(record(day1, 20))),
+            single = false
+        )
+        assertEquals("较上一区间增加 1小时40分钟", highPercent.text)
+        assertEquals(true, highPercent.increase)
     }
 
     /** 毫秒时间戳按设备本地时区构造，与计算器同口径（测试与实现时区无关）。 */

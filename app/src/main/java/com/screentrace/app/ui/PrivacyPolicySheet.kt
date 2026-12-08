@@ -28,7 +28,7 @@ fun PrivacyPolicySheet(onDismiss: () -> Unit) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = palette.surface
+        containerColor = palette.panelSurface
     ) {
         Column(
             modifier = Modifier

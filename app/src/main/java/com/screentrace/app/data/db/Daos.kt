@@ -71,6 +71,9 @@ interface DaySummaryDao {
     @Query("SELECT COUNT(*) FROM day_summary WHERE date BETWEEN :start AND :end")
     suspend fun countBetween(start: String, end: String): Int
 
+    @Query("SELECT MAX(date) FROM day_summary")
+    suspend fun latestDate(): String?
+
     @Query("DELETE FROM day_summary WHERE date = :date")
     suspend fun delete(date: String)
 
@@ -160,6 +163,9 @@ interface AppUsageDao {
 
     @Query("SELECT COUNT(*) FROM app_usage WHERE date BETWEEN :start AND :end")
     suspend fun countBetween(start: String, end: String): Int
+
+    @Query("SELECT MAX(date) FROM app_usage")
+    suspend fun latestDate(): String?
 
     @Query("DELETE FROM app_usage WHERE date = :date AND pkg = :pkg")
     suspend fun delete(date: String, pkg: String)

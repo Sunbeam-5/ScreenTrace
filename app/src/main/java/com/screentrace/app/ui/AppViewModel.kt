@@ -572,11 +572,16 @@ class AppViewModel(
         val dateRolled = syncDateRolloverIfNeeded()
         val coordinator = pulls ?: return
         if (_pulling.value) return
-        val now = System.currentTimeMillis()
+        val startedAt = System.currentTimeMillis()
         val last = _lastPulledAt.value ?: 0L
-        if (last > 0 && now - last in 0 until PULL_REFRESH_COOLDOWN_MS) {
+        if (last > 0 && startedAt - last in 0 until PULL_REFRESH_COOLDOWN_MS) {
             loadAll()
-            showNotice("刚刚已更新")
+            // 保证下拉转圈至少完成一次平滑旋转（~420ms），避免 5ms 闪没；
+            // 业内主流做法：冷却命中与常规刷新成功由转圈自然收起反馈，不再弹底部提示条打扰。
+            val elapsed = System.currentTimeMillis() - startedAt
+            if (elapsed < PULL_REFRESH_MIN_SPIN_MS) {
+                kotlinx.coroutines.delay(PULL_REFRESH_MIN_SPIN_MS - elapsed)
+            }
             return
         }
         val outcome = runCatching { coordinator.pull() }
@@ -591,6 +596,10 @@ class AppViewModel(
             loadAll()
         }
         applyPullOutcome(outcome, coordinator)
+        val elapsed = System.currentTimeMillis() - startedAt
+        if (elapsed < PULL_REFRESH_MIN_SPIN_MS) {
+            kotlinx.coroutines.delay(PULL_REFRESH_MIN_SPIN_MS - elapsed)
+        }
     }
 
     fun dismissPullError() {
@@ -1182,7 +1191,8 @@ class AppViewModel(
 
     /** 打开应用分类管理（§5.8「权限与数据」组）。 */
     fun openAppCategories() {
-        _page.value = AppPage.AppCategories(returnTo = AppPage.mainOf(_page.value))
+        _page.value = AppPage.AppCategories(returnTo = _page.value)
+        loadAppCategories()
     }
 
     fun loadAppCategories() {
@@ -1578,27 +1588,55 @@ class AppViewModel(
         runCatching { settings?.setDeviceNickname(value) }
     }
 
-    /** 列举所有设备备份（只读；不写库、不自动合并）。 */
-    suspend fun listCloudDevices(): com.screentrace.app.data.sync.SyncManager.DevicesResult {
+    private var cachedCloudDevices: com.screentrace.app.data.sync.SyncManager.DevicesResult? = null
+    private val cachedInspectedBackups =
+        mutableMapOf<String, com.screentrace.app.data.sync.SyncManager.DownloadedBackup>()
+
+    /**
+     * 列举所有设备备份（只读；不写库、不自动合并）。
+     *
+     * 默认命中本会话内存缓存，避免每次打开「切换设备」面板都重复请求坚果云 WebDAV 配额；
+     * 传 `forceRefresh = true`（或点击面板右上角刷新按钮）时才重新访问远端。
+     */
+    suspend fun listCloudDevices(
+        forceRefresh: Boolean = false
+    ): com.screentrace.app.data.sync.SyncManager.DevicesResult {
+        if (!forceRefresh) {
+            cachedCloudDevices?.takeIf { it.error == null }?.let { return it }
+        } else {
+            cachedInspectedBackups.clear()
+        }
         val manager = sync ?: return com.screentrace.app.data.sync.SyncManager.DevicesResult(
             devices = emptyList(),
             error = com.screentrace.app.data.sync.SyncResult.Err(
                 com.screentrace.app.data.sync.SyncFailure.UNKNOWN, "同步模块未装配"
             )
         )
-        return manager.listDevices()
+        val result = manager.listDevices()
+        if (result.error == null) {
+            cachedCloudDevices = result
+        }
+        return result
     }
 
-    /** 只读查看指定设备的备份摘要：只下载+解码，绝不调 restore。 */
+    /** 只读查看指定设备的备份摘要：只下载+解码，绝不调 restore；同会话内按设备缓存避免重复下载。 */
     suspend fun inspectCloudDevice(
-        deviceId: String
+        deviceId: String,
+        forceRefresh: Boolean = false
     ): com.screentrace.app.data.sync.SyncManager.DownloadedBackup {
+        if (!forceRefresh) {
+            cachedInspectedBackups[deviceId]?.takeIf { it.error == null }?.let { return it }
+        }
         val manager = sync ?: return com.screentrace.app.data.sync.SyncManager.DownloadedBackup(
             error = com.screentrace.app.data.sync.SyncResult.Err(
                 com.screentrace.app.data.sync.SyncFailure.UNKNOWN, "同步模块未装配"
             )
         )
-        return manager.inspectDevice(deviceId)
+        val result = manager.inspectDevice(deviceId)
+        if (result.error == null) {
+            cachedInspectedBackups[deviceId] = result
+        }
+        return result
     }
 
     // ---- CR-21：切换设备 / 跨设备合并 ----
@@ -1606,16 +1644,45 @@ class AppViewModel(
     /**
      * CR-21 ③：切到某台设备。
      *
-     * 成功后**四页全部重载**——数据源换了，界面必须跟着换；不重载就会出现
-     * 「提示已切换、页面还是上一台设备的数据」。
+     * 成功后**四页全部重载**——数据源换了，界面必须跟着换；切到历史远端设备时若当前选中日期
+     * 在该设备库里无数据，自动定位到该设备最近有记录的日期，避免切过去四页全空。
      */
     suspend fun switchToDevice(deviceId: String): String {
         val ops = deviceOperations ?: return "切换设备功能未装配"
         return when (val result = ops.switchToDevice(deviceId)) {
             is com.screentrace.app.data.sync.DeviceOperations.SwitchResult.Ok -> {
                 _currentDeviceId.value = result.deviceId
+                val today = LocalDate.now()
+                val localId = runCatching { settings?.getOrCreateDeviceId() }.getOrNull()
+                val isLocal = localId != null &&
+                    com.screentrace.app.data.prefs.DeviceIds.safe(result.deviceId) ==
+                    com.screentrace.app.data.prefs.DeviceIds.safe(localId)
+                var dateNote = ""
+                if (isLocal) {
+                    _todaySelection.value = DateSelection.today(today)
+                    _statsSelection.value = DateSelection.lastDays(7, today)
+                    _calendarMonth.value = YearMonth.from(today)
+                } else {
+                    val latest = runCatching { repository.latestRecordedDate() }.getOrNull()
+                    if (latest != null) {
+                        val hasTodayData = runCatching {
+                            repository.hasDataIn(_todaySelection.value)
+                        }.getOrDefault(false)
+                        if (!hasTodayData) {
+                            _todaySelection.value = DateSelection.Day(latest)
+                            dateNote = "（已定位到最近记录 ${latest.monthValue}月${latest.dayOfMonth}日）"
+                        }
+                        val hasStatsData = runCatching {
+                            repository.hasDataIn(_statsSelection.value)
+                        }.getOrDefault(false)
+                        if (!hasStatsData) {
+                            _statsSelection.value = DateSelection.Range(latest.minusDays(6), latest)
+                        }
+                        _calendarMonth.value = YearMonth.from(latest)
+                    }
+                }
                 loadAll()
-                result.message
+                result.message + dateNote
             }
             is com.screentrace.app.data.sync.DeviceOperations.SwitchResult.Failed -> result.message
         }
@@ -2264,6 +2331,9 @@ class AppViewModel(
 
         /** §7-19 下拉刷新的轻冷却（毫秒）。 */
         const val PULL_REFRESH_COOLDOWN_MS = 60L * 1000
+
+        /** 下拉刷新指示器最短展示时长（毫秒），确保转圈平滑转完约一圈再自然收起。 */
+        const val PULL_REFRESH_MIN_SPIN_MS = 650L
 
         /** HTML 报告里的应用排行条数：报告是概览，不铺几百行（页面里另有「全部应用」）。 */
         const val REPORT_APP_LIMIT = 20

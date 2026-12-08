@@ -12,6 +12,12 @@ import kotlin.math.roundToInt
  */
 object UsageCalculator {
 
+    /** 上一周期日均低于此基线（分钟）时，百分比变化会剧烈放大，改用绝对时长差文案。 */
+    private const val MIN_PERCENT_BASELINE_MIN = 10
+
+    /** 区间对比百分比展示上限（不含），超过即退化为绝对时长差，避免出现「增加 12380%」。 */
+    private const val MAX_DISPLAY_PERCENT = 500
+
     /** 生成所选区间内的全部自然日；上限由 DateSelection.MAX_DAYS 约束。 */
     fun daysOf(selection: DateSelection): List<LocalDate> = buildList {
         var cursor = selection.startDate
@@ -354,16 +360,17 @@ object UsageCalculator {
         val prevAvg = previous.averageScreenUnlockMin
         val curAvg = current.averageScreenUnlockMin
         if (prevAvg == null || curAvg == null) return CompareInfo("暂无可比完整日数据", null)
-        if (prevAvg <= 0) {
-            // 上一周期日均为 0，百分比无意义——退化为分钟差文案
-            val delta = curAvg - prevAvg
+        val delta = curAvg - prevAvg
+        if (delta == 0) return CompareInfo("较$label${perDayWord}持平", null)
+        val percent = if (prevAvg > 0) (delta * 100L / prevAvg).toInt() else Int.MAX_VALUE
+        // 基线极小（<10 分钟）或百分比畸高（≥500%，如早期仅 1 天几分钟记录对比满月）时，
+        // 百分比会膨胀成「增加 12380%」这类失真读数，统一退化为绝对时长差文案。
+        if (prevAvg < MIN_PERCENT_BASELINE_MIN || kotlin.math.abs(percent) >= MAX_DISPLAY_PERCENT) {
             return when {
                 delta > 0 -> CompareInfo("较$label${perDayWord}增加 ${formatDuration(delta)}", true)
-                delta < 0 -> CompareInfo("较$label${perDayWord}减少 ${formatDuration(-delta)}", false)
-                else -> CompareInfo("较$label${perDayWord}持平", null)
+                else -> CompareInfo("较$label${perDayWord}减少 ${formatDuration(-delta)}", false)
             }
         }
-        val percent = (curAvg - prevAvg) * 100 / prevAvg
         return when {
             percent > 0 -> CompareInfo("较$label${perDayWord}增加 $percent%", true)
             percent < 0 -> CompareInfo("较$label${perDayWord}减少 ${-percent}%", false)

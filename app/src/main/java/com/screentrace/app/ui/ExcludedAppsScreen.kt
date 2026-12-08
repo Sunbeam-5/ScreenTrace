@@ -106,8 +106,17 @@ fun ExcludedAppsScreen(
                         description = "试试其他关键词或清空搜索框"
                     )
                 } else {
+                    // 首帧仅组合可见的 12 行，等 240ms 转场动画落定后再补齐余下应用，保证进场顺滑不掉帧
+                    var renderAll by remember { mutableStateOf(filtered.size <= 12) }
+                    androidx.compose.runtime.LaunchedEffect(filtered.size) {
+                        if (!renderAll) {
+                            kotlinx.coroutines.delay(240)
+                            renderAll = true
+                        }
+                    }
+                    val visibleFiltered = if (renderAll || query.isNotBlank()) filtered else filtered.take(12)
                     FreshCard(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        filtered.forEach { row ->
+                        visibleFiltered.forEach { row ->
                             val isExcluded = row.pkg in excludedPackages
                             Row(
                                 modifier = Modifier

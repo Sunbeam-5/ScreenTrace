@@ -681,7 +681,8 @@ object UsageDumpParser {
         val constrained = if (today != null) perUser else mutableMapOf<Triple<Int, LocalDate, String>, PkgAgg>()
         if (today == null) for ((key, agg) in perUser) {
             val day = key.second
-            val screenMs = ((screenDay[day] ?: 0.0) * 60_000).toLong()
+            val baseScreenMin = (unlockDay[day]?.takeIf { it > 0.0 } ?: screenDay[day] ?: 0.0)
+            val screenMs = (baseScreenMin * 60_000).toLong()
             val total = dayAppTotalMs[day] ?: 0L
             val overScreen = screenMs > 0 && total > screenMs * (1 + APP_TOTAL_OVER_SCREEN_SLACK)
             if (!overScreen) {

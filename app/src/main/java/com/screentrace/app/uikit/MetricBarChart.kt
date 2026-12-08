@@ -80,7 +80,7 @@ fun MetricBarChart(
     val scaleMax = ((maxValue + 3) / 4).coerceAtLeast(1) * 4
 
     val thick = points.size <= 7
-    val plotHeight = if (thick) 184.dp else 168.dp
+    val plotHeight = if (thick) 216.dp else 204.dp
     val barWidth = if (thick) 24.dp else 10.dp
     val slotGap = if (thick) 10.dp else 5.dp
     val labelRowHeight = 22.dp
