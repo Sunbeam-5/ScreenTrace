@@ -73,6 +73,44 @@ class BackupRepository(
         val usageWindow: List<UsageWindowDto> = emptyList()
     )
 
+    /**
+     * 按日期闭区间 [range] 严格裁剪行：跨午夜的 `screen_session` / `screen_evidence` / `usage_window`
+     * 会截断到 `[rangeStartMs, rangeEndMs)` 边界内，避免区间导出混入范围外的 `startMs`。
+     */
+    private fun SourceRows.clipToRange(
+        range: com.screentrace.app.contract.DateSelection.Range,
+        dates: Set<String>
+    ): SourceRows {
+        val rangeStartMs = range.start.atStartOfDay(zone).toInstant().toEpochMilli()
+        val rangeEndMs = range.end.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        return SourceRows(
+            daySummary = daySummary.filter { it.date in dates },
+            appUsage = appUsage.filter { it.date in dates },
+            hourUsage = hourUsage.filter { it.date in dates },
+            screenSession = screenSession.mapNotNull { s ->
+                val clippedStart = maxOf(s.startMs, rangeStartMs)
+                val clippedEnd = minOf(s.endMs, rangeEndMs)
+                if (clippedEnd > clippedStart) s.copy(startMs = clippedStart, endMs = clippedEnd) else null
+            },
+            unlockEvent = unlockEvent.filter { it.occurredAtMs in rangeStartMs until rangeEndMs },
+            notificationEvent = notificationEvent.filter { it.occurredAtMs in rangeStartMs until rangeEndMs },
+            screenEvidence = screenEvidence.mapNotNull { ev ->
+                val evEnd = ev.endMs
+                if (ev.startMs >= rangeEndMs) return@mapNotNull null
+                if (evEnd != null && evEnd <= rangeStartMs) return@mapNotNull null
+                val clippedStart = maxOf(ev.startMs, rangeStartMs)
+                val clippedEnd = evEnd?.let { minOf(it, rangeEndMs) }
+                if (clippedEnd != null && clippedEnd <= clippedStart) return@mapNotNull null
+                ev.copy(startMs = clippedStart, endMs = clippedEnd)
+            },
+            usageWindow = usageWindow.mapNotNull { w ->
+                val clippedStart = maxOf(w.startMs, rangeStartMs)
+                val clippedEnd = minOf(w.endMs, rangeEndMs)
+                if (clippedEnd > clippedStart) w.copy(startMs = clippedStart, endMs = clippedEnd) else null
+            }
+        )
+    }
+
     /** 只保留 [dates] 内的行（跨设备合并的防重复过滤；事件/会话按本地时区归属日期）。 */
     private fun SourceRows.allowedIn(dates: Set<String>): SourceRows = SourceRows(
         daySummary = daySummary.filter { it.date in dates },
@@ -197,10 +235,10 @@ class BackupRepository(
         val allIds = days.keys + apps.keys + hours.keys + sessions.keys + unlocks.keys + notifs.keys +
             evidences.keys + windows.keys
         val topRaw = rowsOf(src)
-        val top = if (allowedDates != null) topRaw.allowedIn(allowedDates) else topRaw
+        val top = if (range != null && allowedDates != null) topRaw.clipToRange(range, allowedDates) else topRaw
         val sources = (allIds - src).sorted().mapNotNull { id ->
             val raw = rowsOf(id)
-            val r = if (allowedDates != null) raw.allowedIn(allowedDates) else raw
+            val r = if (range != null && allowedDates != null) raw.clipToRange(range, allowedDates) else raw
             val hasAny = r.daySummary.isNotEmpty() || r.appUsage.isNotEmpty() || r.hourUsage.isNotEmpty() ||
                 r.screenSession.isNotEmpty() || r.unlockEvent.isNotEmpty() || r.notificationEvent.isNotEmpty() ||
                 r.screenEvidence.isNotEmpty() || r.usageWindow.isNotEmpty()
@@ -307,6 +345,13 @@ class BackupRepository(
         range: com.screentrace.app.contract.DateSelection.Range? = null
     ): List<Pair<String, String>> {
         val file = buildFile(appVersion, range = range)
+        return buildCsvEntries(file, bareNames = false)
+    }
+
+    private fun buildCsvEntries(
+        file: BackupFile,
+        bareNames: Boolean
+    ): List<Pair<String, String>> {
         val stamp = LocalDateTime.now().format(
             java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmm")
         )
@@ -316,8 +361,11 @@ class BackupRepository(
                 appendLine(header.joinToString(",") { escapeCsv(it) })
                 rows.forEach { row -> appendLine(row.joinToString(",") { escapeCsv(it) }) }
             }
-            return "screen-time-$name-$stamp.csv" to body
+            val fileName = if (bareNames) "$name.csv" else "screen-time-$name-$stamp.csv"
+            return fileName to body
         }
+        val customCatOverrides = file.settings?.customCategoryOverrides.orEmpty()
+        val builtInCatOverrides = file.settings?.categoryOverrides.orEmpty()
         // CR-28：顶层 + sources[] 展平成 (来源 ID, 行) 列表
         val topId = topSourceOf(file)
         fun <T> flat(pickTop: (BackupFile) -> List<T>, pickSource: (BackupSource) -> List<T>): List<Pair<String, T>> =
@@ -343,7 +391,10 @@ class BackupRepository(
                 "app_usage",
                 listOf("date", "pkg", "name", "minutes", "launches", "category", "source_device_id"),
                 flatApps.map { (src, it) ->
-                    listOf(it.date, it.pkg, it.name, "${it.minutes}", "${it.launches}", it.category, src)
+                    val effectiveCategory = customCatOverrides[it.pkg]
+                        ?: builtInCatOverrides[it.pkg]
+                        ?: it.category
+                    listOf(it.date, it.pkg, it.name, "${it.minutes}", "${it.launches}", effectiveCategory, src)
                 }
             ),
             csv(
@@ -372,7 +423,7 @@ class BackupRepository(
     }
 
     /**
-     * v1.1.0：单文件 ZIP 打包导出（含 `overview.csv` 每日总览 + 6 张明细 CSV，全部 UTF-8 带 BOM）。
+     * v1.1.0：单文件 ZIP 打包导出（含 `overview.csv` 每日总览 + 6 张裸名明细 CSV，全部 UTF-8 带 BOM）。
      */
     suspend fun exportCsvZip(
         appVersion: String,
@@ -380,7 +431,7 @@ class BackupRepository(
     ): Pair<String, ByteArray> {
         val now = LocalDateTime.now()
         val file = buildFile(appVersion, at = now, range = range)
-        val details = exportCsv(appVersion, range = range)
+        val details = buildCsvEntries(file, bareNames = true)
         val topId = topSourceOf(file)
         val flatDays = file.daySummary.map { topId to it } + file.sources.flatMap { s ->
             val id = s.device?.id ?: com.screentrace.app.data.db.SourceIds.LEGACY

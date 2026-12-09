@@ -76,7 +76,9 @@ fun CapsuleBarChart(
     /** 每日 top3（详情面板数据源）；缺数据的日期只显示总时长。 */
     topAppsPerDay: Map<LocalDate, List<AppUsage>> = emptyMap(),
     /** 置位键变化时回到默认选中（页面切走 / 换区间，Pager 常驻不销毁组合）。 */
-    resetKey: Any? = null
+    resetKey: Any? = null,
+    /** 单应用详情/周期总结等不展示每日 Top3 明细的场景传 false，避免出现「（该日无应用明细）」矛盾文案。 */
+    showDayApps: Boolean = true
 ) {
     val palette = LocalFreshPalette.current
     if (points.isEmpty()) {
@@ -135,7 +137,8 @@ fun CapsuleBarChart(
     ) {
         TrendDetailPanel(
             point = selectedPoint,
-            apps = topAppsPerDay[selectedPoint.date].orEmpty()
+            apps = topAppsPerDay[selectedPoint.date].orEmpty(),
+            showDayApps = showDayApps
         )
 
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
@@ -313,7 +316,11 @@ fun CapsuleBarChart(
  * 底 chipSurface、圆角 18、内边距 12/14；第一行日期 + 总时长，第二行最多三个应用小药丸。
  */
 @Composable
-private fun TrendDetailPanel(point: DailyPoint, apps: List<AppUsage>) {
+private fun TrendDetailPanel(
+    point: DailyPoint,
+    apps: List<AppUsage>,
+    showDayApps: Boolean = true
+) {
     val palette = LocalFreshPalette.current
     Column(
         modifier = Modifier
@@ -350,6 +357,7 @@ private fun TrendDetailPanel(point: DailyPoint, apps: List<AppUsage>) {
                 style = FreshType.label,
                 color = palette.onSurfaceVariant
             )
+            !showDayApps -> Unit
             apps.isEmpty() -> Text(
                 text = "（该日无应用明细）",
                 style = FreshType.label,

@@ -221,7 +221,8 @@ private fun AppDetailContent(
                         recorded = day.recorded
                     )
                 },
-                resetKey = "${data.pkg}-$days"
+                resetKey = "${data.pkg}-$days",
+                showDayApps = false
             )
         }
 

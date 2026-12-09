@@ -108,7 +108,9 @@ private fun BreakdownRowItem(
             .clip(RoundedCornerShape(10.dp))
             .then(
                 if (clickable) {
-                    Modifier.clickable(role = Role.Button) { onAppClick?.invoke(row.pkg, row.name) }
+                    Modifier
+                        .transformSource(cornerRadius = 10.dp, containerColor = palette.surface)
+                        .clickable(role = Role.Button) { onAppClick?.invoke(row.pkg, row.name) }
                 } else {
                     Modifier
                 }

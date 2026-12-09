@@ -102,7 +102,7 @@ fun NumberWheelSheet(
         dragHandle = {
             Box(
                 Modifier
-                    .padding(top = 12.dp)
+                    .padding(top = 12.dp, bottom = 14.dp)
                     .width(32.dp)
                     .height(4.dp)
                     .clip(CircleShape)
@@ -264,7 +264,7 @@ fun RulerGoalSheet(
         dragHandle = {
             Box(
                 Modifier
-                    .padding(top = 12.dp)
+                    .padding(top = 12.dp, bottom = 14.dp)
                     .width(32.dp)
                     .height(4.dp)
                     .clip(CircleShape)
@@ -491,7 +491,7 @@ fun TimeWheelSheet(
         dragHandle = {
             Box(
                 Modifier
-                    .padding(top = 12.dp)
+                    .padding(top = 12.dp, bottom = 14.dp)
                     .width(32.dp)
                     .height(4.dp)
                     .clip(CircleShape)

@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 品牌青绿圆角徽章（严格落在 Android 12+ 启动屏 66dp 安全圆内） -->
+    <path
+        android:fillColor="#1F7764"
+        android:pathData="M41,27 L67,27 Q81,27 81,41 L81,67 Q81,81 67,81 L41,81 Q27,81 27,67 L27,41 Q27,27 41,27 Z" />
+    <!-- 顶部高光柔层 -->
+    <path
+        android:fillColor="#29907A"
+        android:pathData="M41,27 L67,27 Q81,27 81,41 L81,47 Q54,55 27,47 L27,41 Q27,27 41,27 Z" />
+    <!-- 居中极简屏幕框 -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#F4FBF8"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M41.5,36.5 L66.5,36.5 Q71.5,36.5 71.5,41.5 L71.5,66.5 Q71.5,71.5 66.5,71.5 L41.5,71.5 Q36.5,71.5 36.5,66.5 L36.5,41.5 Q36.5,36.5 41.5,36.5 Z" />
+    <!-- 顶部极简屏幕听筒条 -->
+    <path
+        android:fillColor="#BFE8DC"
+        android:pathData="M49,41.5 L59,41.5 A1.2,1.2 0 0 1 59,43.9 L49,43.9 A1.2,1.2 0 0 1 49,41.5 Z" />
+    <!-- 时间轨迹曲线 -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3.4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M42.5,61 C47,61 48.5,52.5 53,52.5 C57,52.5 58.5,58.5 62.5,55 C64.5,53.2 66,49.5 67.2,47.8" />
+    <!-- 轨迹终点高光节点 -->
+    <path
+        android:fillColor="#A7F3D0"
+        android:pathData="M67.2,47.8m-3,0a3,3 0,1 1,6 0a3,3 0,1 1,-6 0" />
+</vector>
