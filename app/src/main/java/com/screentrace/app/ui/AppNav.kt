@@ -1260,7 +1260,7 @@ fun AppNav(
                     onSelect = { index ->
                         // 二级页内点击当前高亮的 Tab：直接退出二级页回到该根 Tab
                         if (detailPage != null && index == pagerState.currentPage) {
-                            MAIN_PAGES.getOrNull(index)?.let { viewModel.selectMain(it) }
+                            MAIN_PAGES.getOrNull(index)?.let { viewModel.returnToMain(it) }
                             return@FreshNavBar
                         }
                         // CR-17 ② + CR-22 ① + OBS-2：点 tab 只滚 Pager，不直接写路由；
