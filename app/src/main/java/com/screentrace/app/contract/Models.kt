@@ -63,8 +63,13 @@ data class AppUsage(
     val name: String,
     val minutes: Int,
     val launches: Int,
-    val category: AppCategory
-)
+    val category: AppCategory,
+    /** v1.1.0：用户自定义分类名称（null 表示使用内置 [category]）。 */
+    val customCategoryName: String? = null
+) {
+    /** 对外统一展示的分类文案：自定义分类优先，否则回落内置分类。 */
+    val categoryLabel: String get() = customCategoryName ?: category.label
+}
 
 enum class AppCategory(val label: String) {
     VIDEO("视频娱乐"),

@@ -2,6 +2,21 @@
 
 All notable changes to **ScreenTrace（屏迹）** are documented in this file.
 
+## [1.1.0] - Unreleased
+
+Product & UX polish release (`versionCode = 110`, Room schema stays `v12`, Backup protocol stays `schemaVersion = 7`).
+
+### Added
+- **Date Picker Recorded Indicators**: Replaced Material 3 date pickers in `DateSheet` with custom `SelectableMonthGrid`, displaying subtle recorded-day dots on dates with local usage history across single-day and range selection modes.
+- **Custom App Categories**: Create, rename, and delete up to 20 custom app categories stored in a DataStore overlay (zero Room schema migration), reflected across App Categories, App Detail, Ranking breakdown, Excluded Apps, HTML Report, and backward-compatible v7 backups.
+- **Custom Reminder Schedule & Test Notification**: Added `HH:mm` dual-wheel time picker (`TimeWheelSheet`) with quick presets for weekly/monthly summary reminders, cold-start minute restoration, backup persistence, and an in-app "Send Test Notification" button.
+- **Offline HTML Report Redesign**: Redesigned single-file HTML report in the Fresh card aesthetic with automatic dark mode (`prefers-color-scheme: dark`), print CSS, Hero device badge, 2×2 KPI Bento with goal progress bar, daily capsule bars, 4-period + 24h distribution, and custom category pills (zero external resources or JS).
+- **Scoped Data Export, Single-File CSV ZIP & In-App JSON Inspect**: Added date-range selection (All / 7d / 30d / Custom) for JSON and single-file CSV ZIP export (`overview.csv` + 6 UTF-8 BOM detail CSVs), plus an in-app JSON backup preview & structural verification sheet supporting both plaintext and E2EE backups.
+
+### Changed
+- **Settings Redesign & Information Architecture**: Reorganized Settings into 5 clean grouped cards (`目标与采集`, `导出与备份`, `通知与提醒`, `外观与壁纸`, `关于与诊断`) with monochrome line icons, inline channel warning banner, 3-card Compose theme-mode previews, and removal of obsolete placeholder cards.
+- **CI Maintenance**: Upgraded `actions/setup-java` to `v5` across CI and Release workflows.
+
 ## [1.0.0] - 2026-12-07
 
 First public open-source release (`versionCode = 100`, Room schema `v12`, Backup `schemaVersion = 7`).

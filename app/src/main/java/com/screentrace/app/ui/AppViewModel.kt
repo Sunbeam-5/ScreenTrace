@@ -67,11 +67,11 @@ data class TransientNotice(val text: String, val seq: Int)
 
 /** CR-30 阶段 B（§7-64）：设置首页分类入口，点入对应三级子页。 */
 enum class SettingsCategory(val title: String, val subtitle: String) {
-    DATA("采集与数据", "每日目标、后台拉取与权限状态"),
-    BACKUP("备份与同步", "本地导出恢复与云端同步"),
-    REMINDERS("通知与提醒", "周期总结提醒与 Shizuku 掉线提醒"),
-    APPEARANCE("外观与阈值", "主题配色、自定义壁纸与低使用阈值"),
-    ABOUT("关于与诊断", "采集状态诊断、双通道恢复、数据口径与版本")
+    DATA("目标与采集", "每日目标、统计口径与权限"),
+    BACKUP("导出与备份", "HTML 报告、本地备份与云同步"),
+    REMINDERS("通知与提醒", "周期总结推送与掉线提醒"),
+    APPEARANCE("外观与壁纸", "主题风格、深浅模式与壁纸"),
+    ABOUT("关于与诊断", "采集诊断、口径说明与版本")
 }
 
 /** 页面路由（不引入 navigation 库——§6 依赖白名单不含它，单层二级页用状态即可）。 */
@@ -277,6 +277,8 @@ class AppViewModel(
 
     private val _reminderHour = mutableStateOf(com.screentrace.app.data.reminder.ReminderConfig.DEFAULT_HOUR)
     val reminderHour: State<Int> = _reminderHour
+    private val _reminderMinute = mutableStateOf(com.screentrace.app.data.reminder.ReminderConfig.DEFAULT_MINUTE)
+    val reminderMinute: State<Int> = _reminderMinute
 
     private val _notice = mutableStateOf<String?>(null)
     val notice: State<String?> = _notice
@@ -375,6 +377,10 @@ class AppViewModel(
         mutableStateOf(LoadState<List<AppCategoryRow>>(loading = true))
     val appCategories: State<LoadState<List<AppCategoryRow>>> = _appCategories
 
+    /** v1.1.0：用户自定义应用分类名称列表。 */
+    private val _customCategories = mutableStateOf<List<String>>(emptyList())
+    val customCategories: State<List<String>> = _customCategories
+
     /** 批 14d（2A）：统计排除包名集合。 */
     private val _excludedPackages = mutableStateOf<Set<String>>(emptySet())
     val excludedPackages: State<Set<String>> = _excludedPackages
@@ -449,13 +455,21 @@ class AppViewModel(
     fun consumeWallpaperMessage() { _wallpaperMessage.value = null }
 
     private val recordedDatesCache = mutableMapOf<YearMonth, Set<LocalDate>>()
+    private val _recordedDatesByMonth = mutableStateOf<Map<YearMonth, Set<LocalDate>>>(emptyMap())
+    val recordedDatesByMonth: State<Map<YearMonth, Set<LocalDate>>> = _recordedDatesByMonth
 
     /** 日期选择器月度有记录日查询（按月缓存，拉取/恢复/切设备重载时清空）。 */
     suspend fun loadRecordedDates(yearMonth: YearMonth): Set<LocalDate> {
         recordedDatesCache[yearMonth]?.let { return it }
         val dates = runCatching { repository.recordedDatesInMonth(yearMonth) }.getOrDefault(emptySet())
         recordedDatesCache[yearMonth] = dates
+        _recordedDatesByMonth.value = _recordedDatesByMonth.value + (yearMonth to dates)
         return dates
+    }
+
+    fun ensureMonthRecordedDates(yearMonth: YearMonth) {
+        if (_recordedDatesByMonth.value.containsKey(yearMonth)) return
+        viewModelScope.launch { loadRecordedDates(yearMonth) }
     }
 
     private var loadJob: Job? = null
@@ -707,6 +721,15 @@ class AppViewModel(
         }
         viewModelScope.launch {
             runCatching {
+                store.customCategories.collect { list ->
+                    if (list != _customCategories.value) {
+                        _customCategories.value = list
+                    }
+                }
+            }
+        }
+        viewModelScope.launch {
+            runCatching {
                 store.themeVariant.collect { _themeVariant.value = it }
             }
         }
@@ -791,6 +814,9 @@ class AppViewModel(
         viewModelScope.launch {
             runCatching { store.reminderHour.collect { _reminderHour.value = it } }
         }
+        viewModelScope.launch {
+            runCatching { store.reminderMinute.collect { _reminderMinute.value = it } }
+        }
     }
 
     fun setWeeklyReminderEnabled(enabled: Boolean) {
@@ -834,10 +860,25 @@ class AppViewModel(
         openDiagnostics()
     }
 
+    /** v1.1.0：修改周期总结推送时间并立即重排 WorkManager 任务。 */
+    fun setReminderTime(hour: Int, minute: Int) {
+        val h = hour.coerceIn(0, 23)
+        val m = minute.coerceIn(0, 59)
+        _reminderHour.value = h
+        _reminderMinute.value = m
+        val config = currentReminderConfig()
+        onReminderConfigChanged?.invoke(config)
+        settings?.let { store ->
+            viewModelScope.launch { runCatching { store.setReminderTime(h, m) } }
+        }
+        showNotice("提醒时间已更新为 %02d:%02d".format(h, m))
+    }
+
     private fun currentReminderConfig() = com.screentrace.app.data.reminder.ReminderConfig(
         weeklyEnabled = _weeklyReminderEnabled.value,
         monthlyEnabled = _monthlyReminderEnabled.value,
-        hour = _reminderHour.value
+        hour = _reminderHour.value,
+        minute = _reminderMinute.value
     )
 
     /** 日历「低于 x 小时」阈值。改完必须重算：卡片标题与计数都来自 extremes。 */
@@ -1231,6 +1272,77 @@ class AppViewModel(
         ) { it.setCategoryOverride(pkg, category) }
     }
 
+    /** v1.1.0：为应用指定自定义分类。 */
+    fun setAppCustomCategory(pkg: String, customCategoryName: String) {
+        persist(
+            onDone = {
+                loadAppCategories()
+                val cur = _page.value
+                if (cur is AppPage.AppDetail && cur.pkg == pkg) {
+                    loadAppDetail(pkg, _appDetailDays.value)
+                }
+                loadAll()
+            }
+        ) { it.setCustomCategoryOverride(pkg, customCategoryName) }
+    }
+
+    /** v1.1.0：新增自定义分类（校验名称长度、去重与上限）。 */
+    fun addCustomCategory(rawName: String) {
+        val store = settings ?: return
+        viewModelScope.launch {
+            val err = runCatching { store.addCustomCategory(rawName) }
+                .getOrElse { "分类新增失败：${it.message ?: "未知错误"}" }
+            if (err != null) {
+                showNotice(err)
+            } else {
+                val clean = com.screentrace.app.data.prefs.CustomCategoryRules.normalize(rawName)
+                showNotice("已新增分类「$clean」")
+                loadAppCategories()
+            }
+        }
+    }
+
+    /** v1.1.0：重命名自定义分类，并联动更新已分配应用的分类标签。 */
+    fun renameCustomCategory(oldName: String, newRawName: String) {
+        val store = settings ?: return
+        viewModelScope.launch {
+            val err = runCatching { store.renameCustomCategory(oldName, newRawName) }
+                .getOrElse { "重命名失败：${it.message ?: "未知错误"}" }
+            if (err != null) {
+                showNotice(err)
+            } else {
+                val clean = com.screentrace.app.data.prefs.CustomCategoryRules.normalize(newRawName)
+                showNotice("已将「$oldName」重命名为「$clean」")
+                loadAppCategories()
+                val cur = _page.value
+                if (cur is AppPage.AppDetail) {
+                    loadAppDetail(cur.pkg, _appDetailDays.value)
+                }
+                loadAll()
+            }
+        }
+    }
+
+    /** v1.1.0：删除自定义分类，原归属应用回退至内置分类。 */
+    fun deleteCustomCategory(name: String) {
+        val store = settings ?: return
+        viewModelScope.launch {
+            runCatching { store.deleteCustomCategory(name) }
+                .onSuccess {
+                    showNotice("已删除分类「$name」，相关应用已恢复默认分类")
+                    loadAppCategories()
+                    val cur = _page.value
+                    if (cur is AppPage.AppDetail) {
+                        loadAppDetail(cur.pkg, _appDetailDays.value)
+                    }
+                    loadAll()
+                }
+                .onFailure {
+                    showNotice("删除分类失败：${it.message ?: "未知错误"}")
+                }
+        }
+    }
+
     /** 批 14d（1A）：打开单应用详情页（默认近 7 天）。 */
     fun openAppDetail(pkg: String, name: String) {
         if (pkg.isBlank()) return
@@ -1314,7 +1426,8 @@ class AppViewModel(
                 hours = repository.hourlyDistribution(selection),
                 appVersion = appVersion,
                 hideAppNames = hideAppNames,
-                dailyGoalMin = _dailyGoalMin.value
+                dailyGoalMin = _dailyGoalMin.value,
+                deviceLabel = _deviceNickname.value.takeIf { it.isNotBlank() }
             )
             com.screentrace.app.data.export.HtmlReportExporter.fileName(java.time.LocalDateTime.now()) to
                 com.screentrace.app.data.export.HtmlReportExporter.build(input)
@@ -1734,10 +1847,22 @@ class AppViewModel(
 
     // ---- 批 8：备份与恢复 ----
 
-    /** 生成 JSON 完整备份：（建议文件名, 全文）。 */
-    suspend fun buildBackupJson(appVersion: String): Pair<String, String>? {
+    /** 生成 JSON 备份（支持全量或自定义日期范围）：（建议文件名, 全文）。 */
+    suspend fun buildBackupJson(
+        appVersion: String,
+        range: DateSelection.Range? = null
+    ): Pair<String, String>? {
         val repo = backups ?: return null
-        return runCatching { repo.exportJson(appVersion) }.getOrNull()
+        return runCatching { repo.exportJson(appVersion, range = range) }.getOrNull()
+    }
+
+    /** v1.1.0：生成单文件 ZIP 打包的 CSV（含 overview.csv + 6 张明细表，支持日期范围）。 */
+    suspend fun buildCsvZip(
+        appVersion: String,
+        range: DateSelection.Range? = null
+    ): Pair<String, ByteArray>? {
+        val repo = backups ?: return null
+        return runCatching { repo.exportCsvZip(appVersion, range = range) }.getOrNull()
     }
 
     /**
@@ -1924,6 +2049,7 @@ class AppViewModel(
      */
     private fun loadAll(cancelPrevious: Boolean = true) {
         recordedDatesCache.clear()
+        _recordedDatesByMonth.value = emptyMap()
         if (cancelPrevious) loadJob?.cancel()
         rankingJob?.cancel()
         unlockDetailJob?.cancel()

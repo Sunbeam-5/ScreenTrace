@@ -244,6 +244,7 @@ fun AppNav(
     val monthlyReminderEnabled by viewModel.monthlyReminderEnabled
     val shizukuAlertEnabled by viewModel.shizukuAlertEnabled
     val reminderHour by viewModel.reminderHour
+    val reminderMinute by viewModel.reminderMinute
 
     // CR-30 §7-30：点击周期总结通知直达「日历 → 周期总结」对应周期
     LaunchedEffect(launchPeriodType) {
@@ -284,6 +285,7 @@ fun AppNav(
     val collectionVerdict by viewModel.collectionVerdict
     val diagnosticSnapshot by viewModel.diagnosticSnapshot
     val appCategories by viewModel.appCategories
+    val customCategories by viewModel.customCategories
     val excludedPackages by viewModel.excludedPackages
     val appDetailState by viewModel.appDetailState
     val appDetailDays by viewModel.appDetailDays
@@ -1061,9 +1063,11 @@ fun AppNav(
                                         viewModel.buildHtmlReport(hideNames, appVersion)
                                     },
                                     onOpenSharePoster = { showSharePoster = true },
-                                    onBuildBackupJson = { viewModel.buildBackupJson(appVersion) },
+                                    onBuildBackupJson = { range -> viewModel.buildBackupJson(appVersion, range) },
                                     onBackupCompatWarning = { viewModel.backupCompatWarning(appVersion) },
-                                    onBuildCsv = { viewModel.buildCsvFiles(appVersion) },
+                                    onBuildCsvZip = { range -> viewModel.buildCsvZip(appVersion, range) },
+                                    recordedDatesByMonth = viewModel.recordedDatesByMonth.value,
+                                    onMonthVisible = viewModel::ensureMonthRecordedDates,
                                     onDecodeBackup = { text -> viewModel.decodeBackup(text) },
                                     onRestoreBackup = { file, overwrite, importSettings ->
                                         viewModel.restoreBackup(file, overwrite, importSettings)
@@ -1091,7 +1095,9 @@ fun AppNav(
                                                 .cancelNotification(context)
                                         }
                                     },
-                                    reminderHour = reminderHour
+                                    reminderHour = reminderHour,
+                                    reminderMinute = reminderMinute,
+                                    onReminderTimeChange = viewModel::setReminderTime
                                 )
                                 is AppPage.CloudSync -> CloudSyncScreen(
                                     webdavUrl = webdavUrl,
@@ -1129,7 +1135,12 @@ fun AppNav(
                                 )
                                 is AppPage.AppCategories -> AppCategoryScreen(
                                     state = appCategories,
+                                    customCategories = customCategories,
                                     onSetCategory = viewModel::setAppCategory,
+                                    onSetCustomCategory = viewModel::setAppCustomCategory,
+                                    onAddCustomCategory = viewModel::addCustomCategory,
+                                    onRenameCustomCategory = viewModel::renameCustomCategory,
+                                    onDeleteCustomCategory = viewModel::deleteCustomCategory,
                                     onRetry = viewModel::loadAppCategories
                                 )
                                 is AppPage.ExcludedApps -> ExcludedAppsScreen(
@@ -1142,8 +1153,10 @@ fun AppNav(
                                 is AppPage.AppDetail -> AppDetailScreen(
                                     state = appDetailState,
                                     days = appDetailDays,
+                                    customCategories = customCategories,
                                     onDaysChange = viewModel::setAppDetailDays,
                                     onSetCategory = viewModel::setAppCategory,
+                                    onSetCustomCategory = viewModel::setAppCustomCategory,
                                     onSetExcluded = viewModel::setPackageExcluded,
                                     onRetry = { viewModel.loadAppDetail(detail.pkg, appDetailDays) }
                                 )

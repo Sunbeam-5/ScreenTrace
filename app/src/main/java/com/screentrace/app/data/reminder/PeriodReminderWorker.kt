@@ -58,6 +58,46 @@ object PeriodReminderScheduler {
             Manifest.permission.POST_NOTIFICATIONS
         ) == PackageManager.PERMISSION_GRANTED
     }
+
+    fun ensureChannel(context: Context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        if (nm.getNotificationChannel(CHANNEL_ID) != null) return
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            "周期总结提醒",
+            NotificationManager.IMPORTANCE_DEFAULT
+        ).apply {
+            description = "每周一与每月 1 日提醒查看上一完整周期的屏幕使用总结"
+        }
+        nm.createNotificationChannel(channel)
+    }
+
+    /** v1.1.0：发送一条本地测试通知，用于即时验证系统通知权限与渠道畅通。 */
+    fun sendTestNotification(context: Context): Boolean {
+        if (!hasNotificationPermission(context)) return false
+        ensureChannel(context)
+        val intent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        val pi = PendingIntent.getActivity(
+            context,
+            199,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(com.screentrace.app.R.drawable.ic_stat_screentrace)
+            .setContentTitle("屏迹提醒测试")
+            .setContentText("通知通道正常，周/月总结与掉线提醒都会按设定送达。")
+            .setContentIntent(pi)
+            .setAutoCancel(true)
+            .build()
+        return runCatching {
+            NotificationManagerCompat.from(context).notify(2099, notification)
+            true
+        }.getOrDefault(false)
+    }
 }
 
 class PeriodReminderWorker(
@@ -73,7 +113,8 @@ class PeriodReminderWorker(
         val weekly = runCatching { settings.weeklyReminderEnabled.first() }.getOrDefault(false)
         val monthly = runCatching { settings.monthlyReminderEnabled.first() }.getOrDefault(false)
         val hour = runCatching { settings.reminderHour.first() }.getOrDefault(ReminderConfig.DEFAULT_HOUR)
-        val config = ReminderConfig(weeklyEnabled = weekly, monthlyEnabled = monthly, hour = hour)
+        val minute = runCatching { settings.reminderMinute.first() }.getOrDefault(ReminderConfig.DEFAULT_MINUTE)
+        val config = ReminderConfig(weeklyEnabled = weekly, monthlyEnabled = monthly, hour = hour, minute = minute)
 
         if (!config.anyEnabled) {
             runCatching { PeriodReminderScheduler.sync(applicationContext, config) }
@@ -86,7 +127,7 @@ class PeriodReminderWorker(
         val dueList = PeriodReminderPolicy.evaluateDueReminders(now, config, lastWeekly, lastMonthly)
 
         if (dueList.isNotEmpty() && PeriodReminderScheduler.hasNotificationPermission(applicationContext)) {
-            ensureChannel(applicationContext)
+            PeriodReminderScheduler.ensureChannel(applicationContext)
             for (due in dueList) {
                 val selection = DateSelection.Range(due.startDate, due.endDate)
                 val summary = runCatching { container.repository.summary(selection) }.getOrNull()
@@ -105,20 +146,6 @@ class PeriodReminderWorker(
         // 排入下一次提醒
         runCatching { PeriodReminderScheduler.sync(applicationContext, config, now) }
         return Result.success()
-    }
-
-    private fun ensureChannel(context: Context) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-        if (nm.getNotificationChannel(PeriodReminderScheduler.CHANNEL_ID) != null) return
-        val channel = NotificationChannel(
-            PeriodReminderScheduler.CHANNEL_ID,
-            "周期总结提醒",
-            NotificationManager.IMPORTANCE_DEFAULT
-        ).apply {
-            description = "每周一与每月 1 日提醒查看上一完整周期的屏幕使用总结"
-        }
-        nm.createNotificationChannel(channel)
     }
 
     private fun postReminderNotification(context: Context, due: ReminderDue, avgMinutes: Int) {

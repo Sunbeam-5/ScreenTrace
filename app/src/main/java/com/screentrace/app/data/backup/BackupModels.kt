@@ -96,7 +96,15 @@ data class BackupSettings(
     /** §5.12 CR-04：目标超时提醒开关（批 11 落地后才有真实写入方）。 */
     val alertEnabled: Boolean? = null,
     /** 批 14d（2A）：统计排除包名列表（可空兼容旧 v7 备份，null 时恢复不覆盖本地设置）。 */
-    val excludedPackages: List<String>? = null
+    val excludedPackages: List<String>? = null,
+    /** v1.1.0：用户自定义分类名称列表（可空兼容旧 v7 备份，null 时恢复不覆盖本地设置）。 */
+    val customCategories: List<String>? = null,
+    /** v1.1.0：`pkg -> 自定义分类名称` 映射（可空兼容旧 v7 备份）。 */
+    val customCategoryOverrides: Map<String, String>? = null,
+    /** v1.1.0：周期总结提醒小时（0..23，可空兼容旧 v7 备份）。 */
+    val reminderHour: Int? = null,
+    /** v1.1.0：周期总结提醒分钟（0..59，可空兼容旧 v7 备份）。 */
+    val reminderMinute: Int? = null
 )
 
 @Serializable
@@ -311,4 +319,145 @@ object BackupCodec {
         "screen-time-backup-" + at.format(
             java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmm")
         ) + ".json"
+
+    /** v1.1.0：ZIP 打包 CSV 建议文件名。 */
+    fun csvZipFileName(at: java.time.LocalDateTime): String =
+        "screen-time-csv-" + at.format(
+            java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmm")
+        ) + ".zip"
+
+    /**
+     * v1.1.0：对备份文件执行离线结构核验与内容聚合（同时汇总顶层表与 `sources[]` 多设备分量）。
+     */
+    fun verify(file: BackupFile): BackupVerificationReport {
+        val allDays = file.daySummary + file.sources.flatMap { it.daySummary }
+        val allApps = file.appUsage + file.sources.flatMap { it.appUsage }
+        val allHours = file.hourUsage + file.sources.flatMap { it.hourUsage }
+        val allSessions = file.screenSession + file.sources.flatMap { it.screenSession }
+        val allUnlocks = file.unlockEvent + file.sources.flatMap { it.unlockEvent }
+        val allNotifs = file.notificationEvent + file.sources.flatMap { it.notificationEvent }
+        val allEvidences = file.screenEvidence + file.sources.flatMap { it.screenEvidence }
+        val allWindows = file.usageWindow + file.sources.flatMap { it.usageWindow }
+
+        val dates = buildList {
+            addAll(allDays.map { it.date })
+            addAll(allApps.map { it.date })
+            addAll(allHours.map { it.date })
+        }
+
+        val devices = buildList {
+            val topName = file.device?.nickname?.takeIf { it.isNotBlank() }
+                ?: file.device?.model?.takeIf { it.isNotBlank() }
+                ?: file.device?.id
+                ?: "未知设备"
+            add(topName)
+            file.sources.forEach { s ->
+                val n = s.device?.nickname?.takeIf { it.isNotBlank() }
+                    ?: s.device?.model?.takeIf { it.isNotBlank() }
+                    ?: s.device?.id
+                    ?: "历史来源"
+                if (n !in this) add(n)
+            }
+        }
+
+        val topApps = allApps
+            .groupBy { it.pkg }
+            .map { (pkg, rows) ->
+                val label = rows.firstOrNull { it.name.isNotBlank() }?.name ?: pkg
+                BackupAppStat(
+                    pkg = pkg,
+                    name = label,
+                    totalMinutes = rows.sumOf { it.minutes.coerceAtLeast(0) }
+                )
+            }
+            .sortedByDescending { it.totalMinutes }
+            .take(5)
+
+        val warnings = mutableListOf<String>()
+        if (allDays.isEmpty() && allApps.isEmpty()) {
+            warnings += "备份中不含任何统计记录"
+        }
+        if (allDays.any { it.screenMin < 0 || it.screenUnlockMin < 0 || it.unlocks < 0 }) {
+            warnings += "存在负值汇总记录，恢复前请核对来源文件"
+        }
+        if (allApps.any { it.minutes < 0 }) {
+            warnings += "存在负值应用时长记录"
+        }
+        if (file.schemaVersion < SCHEMA_VERSION) {
+            warnings += "旧版协议（v${file.schemaVersion}），部分新增表为空，可正常向下兼容恢复"
+        }
+
+        return BackupVerificationReport(
+            schemaVersion = file.schemaVersion,
+            appVersion = file.appVersion,
+            exportedAt = file.exportedAt,
+            firstDate = dates.minOrNull(),
+            lastDate = dates.maxOrNull(),
+            deviceLabels = devices,
+            dayRows = allDays.size,
+            appRows = allApps.size,
+            hourRows = allHours.size,
+            sessionRows = allSessions.size,
+            unlockRows = allUnlocks.size,
+            notificationRows = allNotifs.size,
+            evidenceRows = allEvidences.size,
+            windowRows = allWindows.size,
+            pullLogRows = file.pullLog.size,
+            hasSettings = file.settings != null,
+            topApps = topApps,
+            warnings = warnings
+        )
+    }
+}
+
+/** v1.1.0：备份预览里的 Top 应用聚合项。 */
+data class BackupAppStat(
+    val pkg: String,
+    val name: String,
+    val totalMinutes: Int
+)
+
+/** v1.1.0：备份文件离线预览与结构核验报告。 */
+data class BackupVerificationReport(
+    val schemaVersion: Int,
+    val appVersion: String,
+    val exportedAt: String,
+    val firstDate: String?,
+    val lastDate: String?,
+    val deviceLabels: List<String>,
+    val dayRows: Int,
+    val appRows: Int,
+    val hourRows: Int,
+    val sessionRows: Int,
+    val unlockRows: Int,
+    val notificationRows: Int,
+    val evidenceRows: Int,
+    val windowRows: Int,
+    val pullLogRows: Int,
+    val hasSettings: Boolean,
+    val topApps: List<BackupAppStat>,
+    val warnings: List<String>
+) {
+    val passed: Boolean get() = warnings.none { it.contains("负值") || it.contains("不含任何") }
+    val rangeText: String
+        get() = when {
+            firstDate == null -> "无记录"
+            firstDate == lastDate -> firstDate
+            else -> "$firstDate ~ $lastDate"
+        }
+}
+
+/** v1.1.0：将多份 CSV 文本打包为单文件 ZIP（纯 JDK `ZipOutputStream`，零新增依赖）。 */
+object BackupZipCodec {
+    fun pack(entries: List<Pair<String, String>>): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        java.util.zip.ZipOutputStream(out).use { zos ->
+            entries.forEach { (name, content) ->
+                zos.putNextEntry(java.util.zip.ZipEntry(name))
+                zos.write(content.toByteArray(Charsets.UTF_8))
+                zos.closeEntry()
+            }
+        }
+        return out.toByteArray()
+    }
 }

@@ -8,7 +8,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Switch
@@ -54,8 +56,10 @@ private val APP_DETAIL_DATE_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern
 fun AppDetailScreen(
     state: LoadState<AppDetailData>,
     days: Int,
+    customCategories: List<String> = emptyList(),
     onDaysChange: (Int) -> Unit,
     onSetCategory: (String, AppCategory) -> Unit,
+    onSetCustomCategory: (String, String) -> Unit = { _, _ -> },
     onSetExcluded: (String, Boolean) -> Unit,
     onRetry: () -> Unit
 ) {
@@ -63,8 +67,10 @@ fun AppDetailScreen(
         state.data != null -> AppDetailContent(
             data = state.data,
             days = days,
+            customCategories = customCategories,
             onDaysChange = onDaysChange,
             onSetCategory = onSetCategory,
+            onSetCustomCategory = onSetCustomCategory,
             onSetExcluded = onSetExcluded
         )
         state.loading -> LoadingSkeleton()
@@ -81,8 +87,10 @@ fun AppDetailScreen(
 private fun AppDetailContent(
     data: AppDetailData,
     days: Int,
+    customCategories: List<String>,
     onDaysChange: (Int) -> Unit,
     onSetCategory: (String, AppCategory) -> Unit,
+    onSetCustomCategory: (String, String) -> Unit,
     onSetExcluded: (String, Boolean) -> Unit
 ) {
     val palette = LocalFreshPalette.current
@@ -127,7 +135,7 @@ private fun AppDetailContent(
                         .padding(horizontal = 10.dp, vertical = 4.dp)
                 ) {
                     Text(
-                        text = data.category.label,
+                        text = data.categoryLabel,
                         style = FreshType.label,
                         color = palette.onSurfaceVariant
                     )
@@ -273,7 +281,7 @@ private fun AppDetailContent(
             ) {
                 Text(text = "修改应用分类", style = FreshType.body, color = palette.onSurface)
                 Text(
-                    text = "${data.category.label} ›",
+                    text = "${data.categoryLabel} ›",
                     style = FreshType.label,
                     color = palette.primary
                 )
@@ -316,7 +324,9 @@ private fun AppDetailContent(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 12.dp)
+                    .padding(bottom = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
@@ -325,8 +335,47 @@ private fun AppDetailContent(
                     color = palette.onSurface,
                     modifier = Modifier.padding(bottom = 6.dp)
                 )
+                if (customCategories.isNotEmpty()) {
+                    Text(
+                        text = "自定义分类",
+                        style = FreshType.label,
+                        color = palette.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                    customCategories.forEach { customName ->
+                        val selected = data.customCategoryName == customName
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (selected) palette.surfaceVariant else palette.panelSurface)
+                                .clickable {
+                                    onSetCustomCategory(data.pkg, customName)
+                                    showCategorySheet = false
+                                }
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = customName,
+                                style = FreshType.body,
+                                color = if (selected) palette.primary else palette.onSurface
+                            )
+                            if (selected) {
+                                Text(text = "当前", style = FreshType.label, color = palette.primary)
+                            }
+                        }
+                    }
+                    Text(
+                        text = "内置分类",
+                        style = FreshType.label,
+                        color = palette.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 6.dp)
+                    )
+                }
                 AppCategory.entries.forEach { cat ->
-                    val selected = cat == data.category
+                    val selected = data.customCategoryName == null && cat == data.category
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()

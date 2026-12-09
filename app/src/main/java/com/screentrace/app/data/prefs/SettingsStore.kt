@@ -133,7 +133,140 @@ class SettingsStore(
     suspend fun setCategoryOverride(pkg: String, category: AppCategory) = dataStore.edit { prefs ->
         val current = prefs[CATEGORY_OVERRIDES] ?: emptySet()
         prefs[CATEGORY_OVERRIDES] = current.filterNot { it.startsWith("$pkg=") }.toSet() + "$pkg=${category.name}"
+        // 切回内置分类时清除该包的自定义分类映射
+        val custom = prefs[CUSTOM_CATEGORY_OVERRIDES] ?: emptySet()
+        prefs[CUSTOM_CATEGORY_OVERRIDES] = custom.filterNot { it.startsWith("$pkg=") }.toSet()
     }
+
+    // ---- v1.1.0：自定义应用分类（DataStore 叠加层，零 Room Schema 迁移）----
+
+    val customCategories: Flow<List<String>> = dataStore.data.map { prefs ->
+        decodeCustomCategories(prefs[CUSTOM_CATEGORIES])
+    }
+
+    val customCategoryOverrides: Flow<Map<String, String>> = dataStore.data.map { prefs ->
+        decodeCustomOverrides(prefs[CUSTOM_CATEGORY_OVERRIDES])
+    }
+
+    /** 新增自定义分类；成功返回 null，校验不通过返回提示文案。 */
+    suspend fun addCustomCategory(rawName: String): String? {
+        var error: String? = null
+        dataStore.edit { prefs ->
+            val current = decodeCustomCategories(prefs[CUSTOM_CATEGORIES])
+            val clean = CustomCategoryRules.normalize(rawName)
+            val err = CustomCategoryRules.validate(clean, current)
+            if (err != null) {
+                error = err
+                return@edit
+            }
+            prefs[CUSTOM_CATEGORIES] = encodeCustomCategories(current + clean)
+        }
+        return error
+    }
+
+    /** 原子重命名自定义分类，并同步更新所有指向旧名称的包名覆盖。 */
+    suspend fun renameCustomCategory(oldName: String, rawNewName: String): String? {
+        var error: String? = null
+        dataStore.edit { prefs ->
+            val current = decodeCustomCategories(prefs[CUSTOM_CATEGORIES])
+            if (oldName !in current) {
+                error = "未找到该分类"
+                return@edit
+            }
+            val clean = CustomCategoryRules.normalize(rawNewName)
+            if (clean == oldName) return@edit
+            val err = CustomCategoryRules.validate(clean, current, ignoreName = oldName)
+            if (err != null) {
+                error = err
+                return@edit
+            }
+            prefs[CUSTOM_CATEGORIES] = encodeCustomCategories(
+                current.map { if (it == oldName) clean else it }
+            )
+            val overrides = decodeCustomOverrides(prefs[CUSTOM_CATEGORY_OVERRIDES])
+                .mapValues { (_, cat) -> if (cat == oldName) clean else cat }
+            prefs[CUSTOM_CATEGORY_OVERRIDES] = encodeCustomOverrides(overrides)
+        }
+        return error
+    }
+
+    /** 删除自定义分类并清理指向它的映射（受影响应用自动回落内置分类）。 */
+    suspend fun deleteCustomCategory(name: String) = dataStore.edit { prefs ->
+        val next = decodeCustomCategories(prefs[CUSTOM_CATEGORIES]).filterNot { it == name }
+        prefs[CUSTOM_CATEGORIES] = encodeCustomCategories(next)
+        val overrides = decodeCustomOverrides(prefs[CUSTOM_CATEGORY_OVERRIDES])
+            .filterValues { it != name }
+        prefs[CUSTOM_CATEGORY_OVERRIDES] = encodeCustomOverrides(overrides)
+    }
+
+    /** 为指定包名设置（或清除）自定义分类覆盖。 */
+    suspend fun setCustomCategoryOverride(pkg: String, customName: String?) = dataStore.edit { prefs ->
+        val cleanPkg = pkg.trim()
+        if (cleanPkg.isEmpty()) return@edit
+        val overrides = decodeCustomOverrides(prefs[CUSTOM_CATEGORY_OVERRIDES]).toMutableMap()
+        if (customName == null) {
+            overrides.remove(cleanPkg)
+        } else {
+            val validCategories = decodeCustomCategories(prefs[CUSTOM_CATEGORIES])
+            if (customName in validCategories) {
+                overrides[cleanPkg] = customName
+            }
+        }
+        prefs[CUSTOM_CATEGORY_OVERRIDES] = encodeCustomOverrides(overrides)
+    }
+
+    /** 备份恢复整批写入自定义分类与覆盖（仅保留有效分类与映射）。 */
+    suspend fun setCustomCategoriesAndOverrides(
+        categories: List<String>,
+        overrides: Map<String, String>
+    ) = dataStore.edit { prefs ->
+        val sanitized = mutableListOf<String>()
+        categories.forEach { raw ->
+            val clean = CustomCategoryRules.normalize(raw)
+            if (CustomCategoryRules.validate(clean, sanitized) == null) {
+                sanitized += clean
+            }
+        }
+        val validSet = sanitized.toSet()
+        val validOverrides = overrides
+            .mapKeys { it.key.trim() }
+            .filterKeys { it.isNotEmpty() }
+            .filterValues { it in validSet }
+        prefs[CUSTOM_CATEGORIES] = encodeCustomCategories(sanitized)
+        prefs[CUSTOM_CATEGORY_OVERRIDES] = encodeCustomOverrides(validOverrides)
+    }
+
+    private fun decodeCustomCategories(raw: String?): List<String> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching {
+            kotlinx.serialization.json.Json.decodeFromString(
+                kotlinx.serialization.builtins.ListSerializer(
+                    kotlinx.serialization.serializer<String>()
+                ),
+                raw
+            )
+        }.getOrDefault(emptyList())
+    }
+
+    private fun encodeCustomCategories(list: List<String>): String =
+        kotlinx.serialization.json.Json.encodeToString(
+            kotlinx.serialization.builtins.ListSerializer(
+                kotlinx.serialization.serializer<String>()
+            ),
+            list
+        )
+
+    private fun decodeCustomOverrides(raw: Set<String>?): Map<String, String> =
+        (raw ?: emptySet()).mapNotNull { encoded ->
+            val idx = encoded.indexOf('=')
+            if (idx <= 0) return@mapNotNull null
+            val pkg = encoded.substring(0, idx)
+            val name = encoded.substring(idx + 1)
+            if (name.isBlank()) null else pkg to name
+        }.toMap()
+
+    private fun encodeCustomOverrides(map: Map<String, String>): Set<String> =
+        map.entries.map { (pkg, name) -> "$pkg=$name" }.toSet()
 
     /**
      * 批 14d（2A）：统计排除包名集合（仅影响应用构成/排行展示，不删改底层原始入库数据，
@@ -362,6 +495,15 @@ class SettingsStore(
         it[REMINDER_HOUR] = hour.coerceIn(0, 23)
     }
 
+    /** v1.1.0：周期总结提醒分钟（0..59，默认 0）。 */
+    val reminderMinute: Flow<Int> = dataStore.data.map {
+        (it[REMINDER_MINUTE] ?: com.screentrace.app.data.reminder.ReminderConfig.DEFAULT_MINUTE).coerceIn(0, 59)
+    }
+    suspend fun setReminderTime(hour: Int, minute: Int) = dataStore.edit {
+        it[REMINDER_HOUR] = hour.coerceIn(0, 23)
+        it[REMINDER_MINUTE] = minute.coerceIn(0, 59)
+    }
+
     val lastWeeklyReminderKey: Flow<String?> = dataStore.data.map { it[LAST_WEEKLY_REMINDER_KEY] }
     suspend fun setLastWeeklyReminderKey(key: String) = dataStore.edit {
         it[LAST_WEEKLY_REMINDER_KEY] = key
@@ -402,6 +544,8 @@ class SettingsStore(
         private val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
         private val LOW_USAGE_THRESHOLD_MIN = intPreferencesKey("low_usage_threshold_min")
         private val CATEGORY_OVERRIDES = stringSetPreferencesKey("category_overrides")
+        private val CUSTOM_CATEGORIES = stringPreferencesKey("custom_categories")
+        private val CUSTOM_CATEGORY_OVERRIDES = stringSetPreferencesKey("custom_category_overrides")
         private val EXCLUDED_PACKAGES = stringSetPreferencesKey("excluded_packages")
         private val SHIZUKU_DISCONNECT_ALERT_ENABLED = booleanPreferencesKey("shizuku_disconnect_alert_enabled")
         private val LAST_SHIZUKU_DISCONNECT_ALERT_MS = androidx.datastore.preferences.core.longPreferencesKey("last_shizuku_disconnect_alert_ms")
@@ -434,6 +578,7 @@ class SettingsStore(
         private val WEEKLY_REMINDER_ENABLED = booleanPreferencesKey("weekly_reminder_enabled")
         private val MONTHLY_REMINDER_ENABLED = booleanPreferencesKey("monthly_reminder_enabled")
         private val REMINDER_HOUR = intPreferencesKey("reminder_hour")
+        private val REMINDER_MINUTE = intPreferencesKey("reminder_minute")
         private val LAST_WEEKLY_REMINDER_KEY = stringPreferencesKey("last_weekly_reminder_key")
         private val LAST_MONTHLY_REMINDER_KEY = stringPreferencesKey("last_monthly_reminder_key")
     }
@@ -507,5 +652,28 @@ enum class SyncFrequency(val label: String, val days: Long) {
     companion object {
         fun of(raw: String?): SyncFrequency =
             entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: OFF
+    }
+}
+
+/** v1.1.0：自定义应用分类的命名与数量校验规则（纯 Kotlin，JVM 可测）。 */
+object CustomCategoryRules {
+    const val MAX_COUNT = 20
+    const val MAX_LENGTH = 12
+
+    fun normalize(raw: String): String =
+        raw.trim().replace(Regex("\\s+"), " ")
+
+    fun validate(
+        name: String,
+        existing: List<String>,
+        ignoreName: String? = null
+    ): String? {
+        val clean = normalize(name)
+        if (clean.isEmpty()) return "分类名称不能为空"
+        if (clean.length > MAX_LENGTH) return "分类名称最多 $MAX_LENGTH 个字"
+        if (AppCategory.entries.any { it.label == clean }) return "与内置分类「$clean」重名"
+        if (existing.any { it == clean && it != ignoreName }) return "已存在同名分类「$clean」"
+        if (ignoreName == null && existing.size >= MAX_COUNT) return "最多创建 $MAX_COUNT 个自定义分类"
+        return null
     }
 }

@@ -138,9 +138,25 @@ class BackupRepository(
         return groups
     }
 
-    suspend fun buildFile(appVersion: String, at: LocalDateTime = LocalDateTime.now()): BackupFile {
+    /**
+     * 生成备份文件快照；传入 [range] 时仅导出该日期闭区间内的记录（同时过滤八张统计表与 `pull_log`）。
+     */
+    suspend fun buildFile(
+        appVersion: String,
+        at: LocalDateTime = LocalDateTime.now(),
+        range: com.screentrace.app.contract.DateSelection.Range? = null
+    ): BackupFile {
         val info = runCatching { device() }.getOrNull()
         val src = sourceDeviceId()
+        val allowedDates: Set<String>? = range?.let { r ->
+            buildSet {
+                var d = r.start
+                while (!d.isAfter(r.end)) {
+                    add(d.toString())
+                    d = d.plusDays(1)
+                }
+            }
+        }
 
         val days = db.daySummaryDao().getAll().groupBy { it.sourceDeviceId }
         val apps = db.appUsageDao().getAll().groupBy { it.sourceDeviceId }
@@ -180,9 +196,15 @@ class BackupRepository(
 
         val allIds = days.keys + apps.keys + hours.keys + sessions.keys + unlocks.keys + notifs.keys +
             evidences.keys + windows.keys
-        val top = rowsOf(src)
-        val sources = (allIds - src).sorted().map { id ->
-            val r = rowsOf(id)
+        val topRaw = rowsOf(src)
+        val top = if (allowedDates != null) topRaw.allowedIn(allowedDates) else topRaw
+        val sources = (allIds - src).sorted().mapNotNull { id ->
+            val raw = rowsOf(id)
+            val r = if (allowedDates != null) raw.allowedIn(allowedDates) else raw
+            val hasAny = r.daySummary.isNotEmpty() || r.appUsage.isNotEmpty() || r.hourUsage.isNotEmpty() ||
+                r.screenSession.isNotEmpty() || r.unlockEvent.isNotEmpty() || r.notificationEvent.isNotEmpty() ||
+                r.screenEvidence.isNotEmpty() || r.usageWindow.isNotEmpty()
+            if (allowedDates != null && !hasAny) return@mapNotNull null
             BackupSource(
                 device = sourceDeviceOf(id),
                 daySummary = r.daySummary,
@@ -204,12 +226,17 @@ class BackupRepository(
             daySummary = top.daySummary,
             appUsage = top.appUsage,
             hourUsage = top.hourUsage,
-            pullLog = db.pullLogDao().getAll().map {
-                PullLogDto(
-                    it.pulledAt, it.source, it.ok, it.note, it.collectionStatus,
-                    it.eventWindowStartMs, it.eventWindowEndMs, it.sourceDeviceId
-                )
-            },
+            pullLog = db.pullLogDao().getAll()
+                .let { list ->
+                    if (allowedDates == null) list
+                    else list.filter { CrossDeviceMerge.dateOf(it.pulledAt, zone) in allowedDates }
+                }
+                .map {
+                    PullLogDto(
+                        it.pulledAt, it.source, it.ok, it.note, it.collectionStatus,
+                        it.eventWindowStartMs, it.eventWindowEndMs, it.sourceDeviceId
+                    )
+                },
             unlockEvent = top.unlockEvent,
             notificationEvent = top.notificationEvent,
             screenSession = top.screenSession,
@@ -223,9 +250,13 @@ class BackupRepository(
         )
     }
 
-    suspend fun exportJson(appVersion: String): Pair<String, String> {
-        val file = buildFile(appVersion)
-        return BackupCodec.fileName(LocalDateTime.now()) to BackupCodec.encode(file)
+    suspend fun exportJson(
+        appVersion: String,
+        range: com.screentrace.app.contract.DateSelection.Range? = null
+    ): Pair<String, String> {
+        val now = LocalDateTime.now()
+        val file = buildFile(appVersion, at = now, range = range)
+        return BackupCodec.fileName(now) to BackupCodec.encode(file)
     }
 
     /**
@@ -259,7 +290,11 @@ class BackupRepository(
             pullFrequency = runCatching { store.pullFrequency.first().name }.getOrNull(),
             categoryOverrides = overrides.mapValues { it.value.name },
             alertEnabled = null, // 批 11 才有真实开关
-            excludedPackages = runCatching { store.excludedPackages.first().sorted() }.getOrNull()
+            excludedPackages = runCatching { store.excludedPackages.first().sorted() }.getOrNull(),
+            customCategories = runCatching { store.customCategories.first() }.getOrNull(),
+            customCategoryOverrides = runCatching { store.customCategoryOverrides.first() }.getOrNull(),
+            reminderHour = runCatching { store.reminderHour.first() }.getOrNull(),
+            reminderMinute = runCatching { store.reminderMinute.first() }.getOrNull()
         )
     }
 
@@ -267,8 +302,11 @@ class BackupRepository(
      * §5.10「导出 CSV 明细」：七张明细表各一个文本（UTF-8 带 BOM，Excel 直接打开不乱码）。
      * CR-28：六张统计/事件表含 `source_device_id` 列，`sources[]` 分量行展平并入（不丢任何来源）。
      */
-    suspend fun exportCsv(appVersion: String): List<Pair<String, String>> {
-        val file = buildFile(appVersion)
+    suspend fun exportCsv(
+        appVersion: String,
+        range: com.screentrace.app.contract.DateSelection.Range? = null
+    ): List<Pair<String, String>> {
+        val file = buildFile(appVersion, range = range)
         val stamp = LocalDateTime.now().format(
             java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmm")
         )
@@ -331,6 +369,54 @@ class BackupRepository(
                 flatSessions.map { (src, it) -> listOf("${it.startMs}", "${it.endMs}", it.kind, src) }
             )
         )
+    }
+
+    /**
+     * v1.1.0：单文件 ZIP 打包导出（含 `overview.csv` 每日总览 + 6 张明细 CSV，全部 UTF-8 带 BOM）。
+     */
+    suspend fun exportCsvZip(
+        appVersion: String,
+        range: com.screentrace.app.contract.DateSelection.Range? = null
+    ): Pair<String, ByteArray> {
+        val now = LocalDateTime.now()
+        val file = buildFile(appVersion, at = now, range = range)
+        val details = exportCsv(appVersion, range = range)
+        val topId = topSourceOf(file)
+        val flatDays = file.daySummary.map { topId to it } + file.sources.flatMap { s ->
+            val id = s.device?.id ?: com.screentrace.app.data.db.SourceIds.LEGACY
+            s.daySummary.map { id to it }
+        }
+        val flatApps = file.appUsage.map { topId to it } + file.sources.flatMap { s ->
+            val id = s.device?.id ?: com.screentrace.app.data.db.SourceIds.LEGACY
+            s.appUsage.map { id to it }
+        }
+        val appsByDayAndSrc = flatApps.groupBy { (src, app) -> src to app.date }
+        val overviewBody = buildString {
+            append('\uFEFF')
+            appendLine(
+                listOf(
+                    "date", "screen_unlock_min", "screen_min", "unlocks",
+                    "launches", "longest_session_min", "top_app_name", "top_app_minutes", "source_device_id"
+                ).joinToString(",") { escapeCsv(it) }
+            )
+            flatDays.sortedBy { it.second.date }.forEach { (src, day) ->
+                val topApp = appsByDayAndSrc[src to day.date]?.maxByOrNull { it.second.minutes }?.second
+                val row = listOf(
+                    day.date,
+                    "${day.screenUnlockMin}",
+                    "${day.screenMin}",
+                    "${day.unlocks}",
+                    "${day.launches}",
+                    "${day.longestSessionMin}",
+                    topApp?.name ?: "",
+                    "${topApp?.minutes ?: 0}",
+                    src
+                )
+                appendLine(row.joinToString(",") { escapeCsv(it) })
+            }
+        }
+        val entries = listOf("overview.csv" to overviewBody) + details
+        return BackupCodec.csvZipFileName(now) to BackupZipCodec.pack(entries)
     }
 
     private fun escapeCsv(value: String): String =
@@ -918,6 +1004,17 @@ class BackupRepository(
         }
         restored.excludedPackages?.let { list ->
             store.setExcludedPackages(list.asSequence().map { it.trim() }.filter { it.isNotEmpty() }.toSet())
+        }
+        if (restored.customCategories != null || restored.customCategoryOverrides != null) {
+            store.setCustomCategoriesAndOverrides(
+                categories = restored.customCategories.orEmpty(),
+                overrides = restored.customCategoryOverrides.orEmpty()
+            )
+        }
+        if (restored.reminderHour != null || restored.reminderMinute != null) {
+            val h = (restored.reminderHour ?: com.screentrace.app.data.reminder.ReminderConfig.DEFAULT_HOUR).coerceIn(0, 23)
+            val m = (restored.reminderMinute ?: com.screentrace.app.data.reminder.ReminderConfig.DEFAULT_MINUTE).coerceIn(0, 59)
+            store.setReminderTime(h, m)
         }
         return true
     }

@@ -70,4 +70,21 @@ class PeriodReminderPolicyTest {
         val delay = PeriodReminderPolicy.nextTriggerDelayMillis(monMorning, config)
         assertEquals(10L * 3600 * 1000, delay)
     }
+
+    @Test
+    fun `自定义非整点提醒时间按分钟精确判定触发边界与延迟`() {
+        val config = ReminderConfig(weeklyEnabled = true, monthlyEnabled = false, hour = 21, minute = 30)
+
+        val before = LocalDateTime.of(2026, 12, 7, 21, 29)
+        assertTrue(PeriodReminderPolicy.evaluateDueReminders(before, config).isEmpty())
+
+        val exact = LocalDateTime.of(2026, 12, 7, 21, 30)
+        val due = PeriodReminderPolicy.evaluateDueReminders(exact, config)
+        assertEquals(1, due.size)
+        assertEquals(PeriodType.WEEK, due.single().periodType)
+
+        val monMorning = LocalDateTime.of(2026, 12, 7, 20, 0)
+        val delay = PeriodReminderPolicy.nextTriggerDelayMillis(monMorning, config)
+        assertEquals(90L * 60 * 1000, delay)
+    }
 }

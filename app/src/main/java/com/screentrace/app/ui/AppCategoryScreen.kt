@@ -5,16 +5,23 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -32,48 +39,132 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.screentrace.app.contract.AppCategory
 import com.screentrace.app.contract.AppCategoryRow
+import com.screentrace.app.data.prefs.CustomCategoryRules
 import com.screentrace.app.theme.FreshType
 import com.screentrace.app.theme.LocalFreshPalette
 import com.screentrace.app.uikit.AppIcon
 import com.screentrace.app.uikit.EmptyState
 import com.screentrace.app.uikit.ErrorRetry
+import com.screentrace.app.uikit.FreshCard
 import com.screentrace.app.uikit.LoadingSkeleton
+import com.screentrace.app.uikit.PrimaryButton
+import com.screentrace.app.uikit.SecondaryButton
 
 /**
  * §5.8「权限与数据」组：应用分类管理（二级页）。
  *
- * 分类是**用户意图**而不是统计结果：同一个包在不同统计规则下可以算社交也可以算工具，
- * 所以这里改的覆盖值会在读取层叠到排行/详情/导出上，并随备份一起带走（§4）。
+ * v1.1.0：支持自定义应用分类（新增 / 重命名 / 删除），分类覆盖值在读取层叠到
+ * 排行、详情、排除页与 HTML 报告上，并随备份一起带走（§4）。
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AppCategoryScreen(
     state: LoadState<List<AppCategoryRow>>,
+    customCategories: List<String> = emptyList(),
     onSetCategory: (String, AppCategory) -> Unit,
+    onSetCustomCategory: (String, String) -> Unit = { _, _ -> },
+    onAddCustomCategory: (String) -> Unit = {},
+    onRenameCustomCategory: (String, String) -> Unit = { _, _ -> },
+    onDeleteCustomCategory: (String) -> Unit = {},
     onRetry: () -> Unit
 ) {
     val palette = LocalFreshPalette.current
     var editing by remember { mutableStateOf<AppCategoryRow?>(null) }
+    var showAddDialog by remember { mutableStateOf(false) }
+    var managingCustom by remember { mutableStateOf<String?>(null) }
+    var renamingCustom by remember { mutableStateOf<String?>(null) }
+    var deletingCustom by remember { mutableStateOf<String?>(null) }
 
-    when {
-        state.data != null -> {
-            val rows = state.data
-            if (rows.isEmpty()) {
-                EmptyState(
-                    title = "还没有可管理的应用",
-                    description = "拉取一次数据后，出现过的应用会列在这里，可以按包名修改分类。"
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // 自定义分类管理卡
+        FreshCard(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "自定义分类",
+                    style = FreshType.sectionTitle,
+                    color = palette.onSurface
                 )
-            } else {
-                // 首帧仅组合可见的 12 行，等 240ms 转场动画落定后再补齐余下应用，保证进场 120fps 不掉帧
-                var renderAll by remember { mutableStateOf(rows.size <= 12) }
-                androidx.compose.runtime.LaunchedEffect(rows.size) {
-                    if (!renderAll) {
-                        kotlinx.coroutines.delay(240)
-                        renderAll = true
+                Text(
+                    text = "${customCategories.size}/${CustomCategoryRules.MAX_COUNT}",
+                    style = FreshType.label,
+                    color = palette.onSurfaceVariant
+                )
+            }
+            Text(
+                text = if (customCategories.isEmpty()) {
+                    "内置 7 类不够用时，可以建自己的分组（如学习、工作、通勤）。"
+                } else {
+                    "点击自定义分类可重命名或删除；删除后对应应用自动恢复默认分类。"
+                },
+                style = FreshType.label,
+                color = palette.onSurfaceVariant
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                customCategories.forEach { name ->
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50.dp))
+                            .background(palette.primaryContainer)
+                            .semantics {
+                                role = Role.Button
+                                contentDescription = "自定义分类 $name，点击管理"
+                            }
+                            .clickable { managingCustom = name }
+                            .padding(horizontal = 12.dp, vertical = 7.dp)
+                    ) {
+                        Text(
+                            text = name,
+                            style = FreshType.label,
+                            color = palette.onPrimaryContainer
+                        )
                     }
                 }
-                val visibleRows = if (renderAll) rows else rows.take(12)
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (customCategories.size < CustomCategoryRules.MAX_COUNT) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50.dp))
+                            .background(palette.track)
+                            .semantics {
+                                role = Role.Button
+                                contentDescription = "新建自定义分类"
+                            }
+                            .clickable { showAddDialog = true }
+                            .padding(horizontal = 12.dp, vertical = 7.dp)
+                    ) {
+                        Text(
+                            text = "+ 新建分类",
+                            style = FreshType.label,
+                            color = palette.primary
+                        )
+                    }
+                }
+            }
+        }
+
+        when {
+            state.data != null -> {
+                val rows = state.data
+                if (rows.isEmpty()) {
+                    EmptyState(
+                        title = "还没有可管理的应用",
+                        description = "拉取一次数据后，出现过的应用会列在这里，可以按包名修改分类。"
+                    )
+                } else {
+                    var renderAll by remember { mutableStateOf(rows.size <= 12) }
+                    androidx.compose.runtime.LaunchedEffect(rows.size) {
+                        if (!renderAll) {
+                            kotlinx.coroutines.delay(240)
+                            renderAll = true
+                        }
+                    }
+                    val visibleRows = if (renderAll) rows else rows.take(12)
                     Text(
                         text = "共 ${rows.size} 个应用。修改后排行、详情与导出会立刻按新分类显示。",
                         style = FreshType.label,
@@ -84,9 +175,9 @@ fun AppCategoryScreen(
                     }
                 }
             }
+            state.error != null -> ErrorRetry(message = state.error, onRetry = onRetry)
+            else -> LoadingSkeleton()
         }
-        state.error != null -> ErrorRetry(message = state.error, onRetry = onRetry)
-        else -> LoadingSkeleton()
     }
 
     val target = editing
@@ -101,6 +192,7 @@ fun AppCategoryScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp)
                     .padding(bottom = 32.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -111,10 +203,34 @@ fun AppCategoryScreen(
                     style = FreshType.label,
                     color = palette.onSurfaceVariant
                 )
+                if (customCategories.isNotEmpty()) {
+                    Text(
+                        text = "自定义分类",
+                        style = FreshType.label,
+                        color = palette.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 6.dp)
+                    )
+                    customCategories.forEach { customName ->
+                        CategoryOption(
+                            label = customName,
+                            selected = target.customCategoryName == customName,
+                            onClick = {
+                                onSetCustomCategory(target.pkg, customName)
+                                editing = null
+                            }
+                        )
+                    }
+                }
+                Text(
+                    text = "内置分类",
+                    style = FreshType.label,
+                    color = palette.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 6.dp)
+                )
                 AppCategory.entries.forEach { category ->
                     CategoryOption(
-                        category = category,
-                        selected = category == target.category,
+                        label = category.label,
+                        selected = target.customCategoryName == null && category == target.category,
                         onClick = {
                             onSetCategory(target.pkg, category)
                             editing = null
@@ -124,11 +240,158 @@ fun AppCategoryScreen(
             }
         }
     }
+
+    if (showAddDialog) {
+        var input by remember { mutableStateOf("") }
+        val error = remember(input, customCategories) {
+            if (input.isEmpty()) null else CustomCategoryRules.validate(CustomCategoryRules.normalize(input), customCategories)
+        }
+        AlertDialog(
+            onDismissRequest = { showAddDialog = false },
+            containerColor = palette.panelSurface,
+            title = { Text("新建自定义分类", style = FreshType.sectionTitle, color = palette.onSurface) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedTextField(
+                        value = input,
+                        onValueChange = { if (it.length <= CustomCategoryRules.MAX_LENGTH + 4) input = it },
+                        singleLine = true,
+                        label = { Text("分类名称（1–${CustomCategoryRules.MAX_LENGTH} 字）") },
+                        isError = error != null
+                    )
+                    if (error != null) {
+                        Text(text = error, style = FreshType.label, color = palette.error)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = input.isNotBlank() && error == null,
+                    onClick = {
+                        onAddCustomCategory(input)
+                        showAddDialog = false
+                    }
+                ) { Text("确定") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAddDialog = false }) { Text("取消") }
+            }
+        )
+    }
+
+    val currentCustom = managingCustom
+    if (currentCustom != null) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { managingCustom = null },
+            sheetState = sheetState,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            containerColor = palette.panelSurface
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "管理分类「$currentCustom」",
+                    style = FreshType.sectionTitle,
+                    color = palette.onSurface
+                )
+                PrimaryButton(
+                    text = "重命名",
+                    onClick = {
+                        managingCustom = null
+                        renamingCustom = currentCustom
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                SecondaryButton(
+                    text = "删除分类",
+                    onClick = {
+                        managingCustom = null
+                        deletingCustom = currentCustom
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+    }
+
+    val toRename = renamingCustom
+    if (toRename != null) {
+        var input by remember(toRename) { mutableStateOf(toRename) }
+        val error = remember(input, customCategories, toRename) {
+            val clean = CustomCategoryRules.normalize(input)
+            if (clean == toRename) null else CustomCategoryRules.validate(clean, customCategories, ignoreName = toRename)
+        }
+        AlertDialog(
+            onDismissRequest = { renamingCustom = null },
+            containerColor = palette.panelSurface,
+            title = { Text("重命名分类", style = FreshType.sectionTitle, color = palette.onSurface) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedTextField(
+                        value = input,
+                        onValueChange = { if (it.length <= CustomCategoryRules.MAX_LENGTH + 4) input = it },
+                        singleLine = true,
+                        label = { Text("新名称（1–${CustomCategoryRules.MAX_LENGTH} 字）") },
+                        isError = error != null
+                    )
+                    if (error != null) {
+                        Text(text = error, style = FreshType.label, color = palette.error)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = input.isNotBlank() && error == null,
+                    onClick = {
+                        onRenameCustomCategory(toRename, input)
+                        renamingCustom = null
+                    }
+                ) { Text("保存") }
+            },
+            dismissButton = {
+                TextButton(onClick = { renamingCustom = null }) { Text("取消") }
+            }
+        )
+    }
+
+    val toDelete = deletingCustom
+    if (toDelete != null) {
+        AlertDialog(
+            onDismissRequest = { deletingCustom = null },
+            containerColor = palette.panelSurface,
+            title = { Text("删除「$toDelete」？", style = FreshType.sectionTitle, color = palette.onSurface) },
+            text = {
+                Text(
+                    text = "删除后不会丢任何使用记录，原来归到该分类的应用会自动回到默认内置分类。",
+                    style = FreshType.body,
+                    color = palette.onSurfaceVariant
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onDeleteCustomCategory(toDelete)
+                        deletingCustom = null
+                    }
+                ) { Text("删除", color = palette.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { deletingCustom = null }) { Text("取消") }
+            }
+        )
+    }
 }
 
 @Composable
 private fun CategoryRow(row: AppCategoryRow, onClick: () -> Unit) {
     val palette = LocalFreshPalette.current
+    val isCustom = row.customCategoryName != null
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -136,7 +399,7 @@ private fun CategoryRow(row: AppCategoryRow, onClick: () -> Unit) {
             .background(palette.surface)
             .semantics {
                 role = Role.Button
-                contentDescription = "${row.name}，当前分类 ${row.category.label}，点击修改"
+                contentDescription = "${row.name}，当前分类 ${row.categoryLabel}，点击修改"
             }
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 12.dp),
@@ -160,16 +423,23 @@ private fun CategoryRow(row: AppCategoryRow, onClick: () -> Unit) {
                 overflow = TextOverflow.Ellipsis
             )
         }
-        Text(
-            text = row.category.label,
-            style = FreshType.label,
-            color = palette.primary
-        )
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(50.dp))
+                .background(if (isCustom) palette.primaryContainer else palette.track)
+                .padding(horizontal = 10.dp, vertical = 4.dp)
+        ) {
+            Text(
+                text = row.categoryLabel,
+                style = FreshType.label,
+                color = if (isCustom) palette.onPrimaryContainer else palette.primary
+            )
+        }
     }
 }
 
 @Composable
-private fun CategoryOption(category: AppCategory, selected: Boolean, onClick: () -> Unit) {
+private fun CategoryOption(label: String, selected: Boolean, onClick: () -> Unit) {
     val palette = LocalFreshPalette.current
     Row(
         modifier = Modifier
@@ -190,7 +460,7 @@ private fun CategoryOption(category: AppCategory, selected: Boolean, onClick: ()
                 .background(if (selected) palette.primary else palette.onSurfaceVariant)
         )
         Text(
-            text = category.label,
+            text = label,
             style = FreshType.body,
             color = if (selected) palette.onPrimaryContainer else palette.onSurfaceVariant
         )

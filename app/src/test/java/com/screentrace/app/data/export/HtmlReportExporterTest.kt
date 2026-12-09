@@ -134,4 +134,28 @@ class HtmlReportExporterTest {
         val name = HtmlReportExporter.fileName(LocalDateTime.of(2026, 11, 12, 8, 5))
         assertEquals("screen-time-report-20261112-0805.html", name)
     }
+
+    @Test
+    fun `支持深色模式与打印样式且展示设备标签与自定义分类`() {
+        val customApp = AppUsage(
+            date = day,
+            pkg = "com.study.app",
+            name = "复习助手",
+            minutes = 120,
+            launches = 4,
+            category = AppCategory.TOOLS,
+            customCategoryName = "学习<专精>"
+        )
+        val html = HtmlReportExporter.build(
+            input(apps = listOf(customApp)).copy(deviceLabel = "Pixel <主力>")
+        )
+        assertTrue(html.contains("@media (prefers-color-scheme: dark)"))
+        assertTrue(html.contains("@media print"))
+        assertTrue(html.contains("Pixel &lt;主力&gt;"))
+        assertTrue(html.contains("学习&lt;专精&gt;"))
+        assertTrue(html.contains("凌晨"))
+        assertTrue(html.contains("上午"))
+        assertTrue(html.contains("下午"))
+        assertTrue(html.contains("晚间"))
+    }
 }

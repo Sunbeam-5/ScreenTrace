@@ -50,7 +50,14 @@ class ScreenTraceApp : Application() {
             val monthly = runCatching { container.settings.monthlyReminderEnabled.first() }.getOrDefault(false)
             val hour = runCatching { container.settings.reminderHour.first() }
                 .getOrDefault(ReminderConfig.DEFAULT_HOUR)
-            val reminderConfig = ReminderConfig(weeklyEnabled = weekly, monthlyEnabled = monthly, hour = hour)
+            val minute = runCatching { container.settings.reminderMinute.first() }
+                .getOrDefault(ReminderConfig.DEFAULT_MINUTE)
+            val reminderConfig = ReminderConfig(
+                weeklyEnabled = weekly,
+                monthlyEnabled = monthly,
+                hour = hour,
+                minute = minute
+            )
             runCatching { PeriodReminderScheduler.sync(this@ScreenTraceApp, reminderConfig) }
                 .onFailure { Log.w(TAG, "周期总结提醒排程失败", it) }
         }
