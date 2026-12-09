@@ -136,4 +136,18 @@ class AppBreakdownMathTest {
         assertEquals(raw, AppBreakdownMath.reconcileToScreenCap(raw, capMinutes = 0))
         assertTrue(AppBreakdownMath.reconcileToScreenCap(emptyList(), capMinutes = 100).isEmpty())
     }
+
+    @Test
+    fun `reconcileTopAppsPerDay 先全量收敛再截前3保证与今日应用构成同口径`() {
+        val raw = listOf(app("A", 181), app("B", 101), app("C", 47), app("D", 47), app("E", 129))
+        val day = LocalDate.of(2026, 12, 9)
+        val expectedTop3 = AppBreakdownMath.reconcileToScreenCap(raw, capMinutes = 489).take(3)
+        val perDay = AppBreakdownMath.reconcileTopAppsPerDay(
+            allAppsByDay = mapOf(day to raw),
+            dailyTrend = listOf(com.screentrace.app.contract.DailyPoint(day, minutes = 489, recorded = true)),
+            limit = 3
+        )
+        assertEquals(expectedTop3, perDay[day])
+        assertEquals(3, perDay[day]?.size)
+    }
 }
