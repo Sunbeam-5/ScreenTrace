@@ -8,6 +8,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DateRange
@@ -50,6 +51,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -156,11 +158,13 @@ fun SettingsScreen(
     buildReport: suspend (Boolean) -> Pair<String, String>?,
     /** 14a 余项（v4）：打开独立的「分享长图」实时预览页。 */
     onOpenSharePoster: () -> Unit = {},
-    /** 批 8：备份导出/恢复（§5.10）。 */
-    onBuildBackupJson: suspend () -> Pair<String, String>? = { null },
+    /** 批 8 / v1.1.0：备份导出/恢复（支持自定义日期范围与单文件 CSV ZIP）。 */
+    onBuildBackupJson: suspend (com.screentrace.app.contract.DateSelection.Range?) -> Pair<String, String>? = { null },
     /** CR-28 三层兼容：导出含多来源分量时的旧版本兼容警告。 */
     onBackupCompatWarning: (suspend () -> String?)? = null,
-    onBuildCsv: suspend () -> List<Pair<String, String>> = { emptyList() },
+    onBuildCsvZip: suspend (com.screentrace.app.contract.DateSelection.Range?) -> Pair<String, ByteArray>? = { null },
+    recordedDatesByMonth: Map<java.time.YearMonth, Set<java.time.LocalDate>> = emptyMap(),
+    onMonthVisible: (java.time.YearMonth) -> Unit = {},
     onDecodeBackup: suspend (String) -> com.screentrace.app.data.backup.BackupCodec.DecodeResult =
         { com.screentrace.app.data.backup.BackupCodec.decode(it) },
     onRestoreBackup: suspend (
@@ -183,6 +187,8 @@ fun SettingsScreen(
     shizukuAlertEnabled: Boolean = false,
     onShizukuAlertChange: (Boolean) -> Unit = {},
     reminderHour: Int = 20,
+    reminderMinute: Int = 0,
+    onReminderTimeChange: (Int, Int) -> Unit = { _, _ -> },
     /** CR-30 阶段 E（§7-67）：「关于与诊断」所需的八态结论与诊断快照（默认 null 兼容既有调用）。 */
     collectionVerdict: com.screentrace.app.data.pull.DataCollectionVerdict? = null,
     diagnosticSnapshot: com.screentrace.app.data.pull.PullDiagnosticSnapshot? = null
@@ -216,11 +222,13 @@ fun SettingsScreen(
         SettingsCategoryHome(
             dailyGoalMin = dailyGoalMin,
             pullFrequency = pullFrequency,
+            channelStatuses = channelStatuses,
             cloudSummary = cloudSummary,
             weeklyReminderEnabled = weeklyReminderEnabled,
             monthlyReminderEnabled = monthlyReminderEnabled,
             shizukuAlertEnabled = shizukuAlertEnabled,
             reminderHour = reminderHour,
+            reminderMinute = reminderMinute,
             themeVariant = themeVariant,
             customThemeEnabled = customThemeEnabled,
             dynamicColor = dynamicColor,
@@ -242,6 +250,10 @@ fun SettingsScreen(
                 pulling = pulling,
                 onPullNow = onPullNow
             )
+            ThresholdGroup(
+                lowThresholdMin = lowThresholdMin,
+                onLowThresholdChange = onLowThresholdChange
+            )
             PermissionGroup(
                 channelStatuses = channelStatuses,
                 onRefreshStatuses = onRefreshStatuses,
@@ -249,20 +261,25 @@ fun SettingsScreen(
                 onOpenAppCategories = onOpenAppCategories,
                 excludedAppsCount = excludedAppsCount,
                 onOpenExcludedApps = onOpenExcludedApps,
-                appVersion = appVersion,
-                buildReport = buildReport,
                 onNotice = onNotice
             )
         }
 
         SettingsCategory.BACKUP -> {
+            HtmlReportGroup(
+                appVersion = appVersion,
+                buildReport = buildReport,
+                onNotice = onNotice
+            )
             BackupGroup(
                 appVersion = appVersion,
                 onBuildJson = onBuildBackupJson,
-                onBuildCsv = onBuildCsv,
+                onBuildCsvZip = onBuildCsvZip,
                 onExportWarning = onBackupCompatWarning,
                 onDecode = onDecodeBackup,
                 onRestore = onRestoreBackup,
+                recordedDatesByMonth = recordedDatesByMonth,
+                onMonthVisible = onMonthVisible,
                 cloudSummary = cloudSummary,
                 onOpenCloudSync = onOpenCloudSync,
                 onNotice = onNotice
@@ -278,15 +295,13 @@ fun SettingsScreen(
                 shizukuAlertEnabled = shizukuAlertEnabled,
                 onShizukuAlertChange = onShizukuAlertChange,
                 reminderHour = reminderHour,
+                reminderMinute = reminderMinute,
+                onReminderTimeChange = onReminderTimeChange,
                 onNotice = onNotice
             )
         }
 
         SettingsCategory.APPEARANCE -> {
-            ThresholdGroup(
-                lowThresholdMin = lowThresholdMin,
-                onLowThresholdChange = onLowThresholdChange
-            )
             AppearanceGroup(
                 themeVariant = themeVariant,
                 onOpenStyleSheet = onOpenStyleSheet,
@@ -325,15 +340,6 @@ fun SettingsScreen(
                 onNotice = onNotice
             )
             AboutGroup(coverage = coverage, appVersion = appVersion)
-            SettingsGroup("AI 分析") {
-                val palette = LocalFreshPalette.current
-                Text(text = "默认关闭 · 当前无联网分析", style = FreshType.body, color = palette.onSurfaceVariant)
-                Text(
-                    text = "后续版本若启用需由你自行配置模型端点与 API Key，且仅发送聚合统计。",
-                    style = FreshType.label,
-                    color = palette.onSurfaceVariant
-                )
-            }
         }
     }
     }
@@ -344,11 +350,13 @@ fun SettingsScreen(
 private fun SettingsCategoryHome(
     dailyGoalMin: Int,
     pullFrequency: PullFrequency,
+    channelStatuses: List<Pair<PullChannel, ProviderStatus>>,
     cloudSummary: String,
     weeklyReminderEnabled: Boolean,
     monthlyReminderEnabled: Boolean,
     shizukuAlertEnabled: Boolean,
     reminderHour: Int,
+    reminderMinute: Int,
     themeVariant: ThemeVariant,
     customThemeEnabled: Boolean,
     dynamicColor: Boolean,
@@ -360,15 +368,12 @@ private fun SettingsCategoryHome(
     onSelectCategory: (SettingsCategory) -> Unit
 ) {
     val palette = LocalFreshPalette.current
-    val reminderParts = buildList {
-        when {
-            weeklyReminderEnabled && monthlyReminderEnabled -> add("周/月总结 $reminderHour:00")
-            weeklyReminderEnabled -> add("每周一 $reminderHour:00")
-            monthlyReminderEnabled -> add("每月 1 日 $reminderHour:00")
-        }
-        if (shizukuAlertEnabled) add("Shizuku 掉线提醒")
+    val timeText = "%02d:%02d".format(reminderHour, reminderMinute)
+    val reminderSummary = when {
+        weeklyReminderEnabled || monthlyReminderEnabled -> timeText
+        shizukuAlertEnabled -> "开着"
+        else -> "未开启"
     }
-    val reminderSummary = if (reminderParts.isEmpty()) "未开启" else reminderParts.joinToString(" · ")
     val themeSource = com.screentrace.app.theme.WallpaperPalette.resolveThemeSource(
         wallpaperEnabled = wallpaperConfig.enabled,
         wallpaperScope = wallpaperConfig.colorScope,
@@ -376,58 +381,23 @@ private fun SettingsCategoryHome(
         dynamicColorActive = dynamicColor && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
     )
     val themeLabel = when (themeSource) {
-        com.screentrace.app.theme.ThemeColorSource.WALLPAPER_FULL_THEME -> "壁纸驱动"
+        com.screentrace.app.theme.ThemeColorSource.WALLPAPER_FULL_THEME -> "壁纸"
         com.screentrace.app.theme.ThemeColorSource.CUSTOM_SEED -> "自定义"
-        com.screentrace.app.theme.ThemeColorSource.DYNAMIC_COLOR -> "动态取色"
+        com.screentrace.app.theme.ThemeColorSource.DYNAMIC_COLOR -> "动态"
         com.screentrace.app.theme.ThemeColorSource.PRESET -> themeVariant.label
     }
+    val backupShort = when {
+        cloudSummary.contains("成功") -> "已同步"
+        cloudSummary.contains("失败") -> "待检查"
+        else -> "本地"
+    }
     val summaries = mapOf(
-        SettingsCategory.DATA to "目标 ${dailyGoalMin / 60}h · ${pullFrequency.label}",
-        SettingsCategory.BACKUP to cloudSummary.ifEmpty { "本地导出 / 恢复" },
+        SettingsCategory.DATA to "${dailyGoalMin / 60}h · ${pullFrequency.label}",
+        SettingsCategory.BACKUP to backupShort,
         SettingsCategory.REMINDERS to reminderSummary,
         SettingsCategory.APPEARANCE to "$themeLabel · ${themeMode.label}",
         SettingsCategory.ABOUT to "v$appVersion"
     )
-    // 批 14c：设置首页图标化卡片视觉升级（顶部「分享长图」强调卡 + 五分类图标徽章行）
-    SettingsGroup("分享与导出") {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .clickable(onClick = onOpenSharePoster)
-                .padding(vertical = 6.dp, horizontal = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(CircleShape)
-                    .background(palette.primaryContainer),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Share,
-                    contentDescription = null,
-                    tint = palette.onPrimaryContainer,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Text(text = "分享长图", style = FreshType.body, color = palette.onSurface)
-                Text(
-                    text = "自由组合模块，实时预览并保存到相册或分享",
-                    style = FreshType.label,
-                    color = palette.onSurfaceVariant
-                )
-            }
-            Text(text = "›", style = FreshType.sectionTitle, color = palette.onSurfaceVariant)
-        }
-    }
-
     val catIcons = mapOf(
         SettingsCategory.DATA to Icons.Default.Refresh,
         SettingsCategory.BACKUP to Icons.Default.DateRange,
@@ -435,35 +405,128 @@ private fun SettingsCategoryHome(
         SettingsCategory.APPEARANCE to Icons.Default.Star,
         SettingsCategory.ABOUT to Icons.Default.Info
     )
-    SettingsGroup("设置分类") {
-        SettingsCategory.entries.forEach { cat ->
+
+    // 通道异常内联提示条（仅当已探测且无可用采集通道时出现）
+    val noWorkingChannel = channelStatuses.isNotEmpty() &&
+        channelStatuses.none { it.second == ProviderStatus.AVAILABLE }
+    if (noWorkingChannel) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .background(palette.error.copy(alpha = 0.10f))
+                .clickable { onSelectCategory(SettingsCategory.ABOUT) }
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(palette.error)
+            )
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(text = "数据采集通道未就绪", style = FreshType.body, color = palette.error)
+                Text(
+                    text = "Shizuku 或使用情况访问暂不可用，点此排查恢复",
+                    style = FreshType.label,
+                    color = palette.onSurfaceVariant
+                )
+            }
+            Text(text = "›", style = FreshType.sectionTitle, color = palette.error)
+        }
+    }
+
+    // 卡片 1：分享长图（独立强调入口，去冗余标题）
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .background(palette.surface)
+            .clickable(onClick = onOpenSharePoster)
+            .padding(horizontal = 18.dp, vertical = 15.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.Share,
+                contentDescription = null,
+                tint = palette.primary,
+                modifier = Modifier.size(22.dp)
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(text = "分享长图", style = FreshType.body, color = palette.onSurface)
+                Text(
+                    text = "挑选模块生成使用海报，保存相册或直接分享",
+                    style = FreshType.label,
+                    color = palette.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Text(text = "›", style = FreshType.sectionTitle, color = palette.onSurfaceVariant)
+        }
+    }
+
+    // 卡片 2：核心功能分组（目标与采集 / 导出与备份 / 通知与提醒）
+    SettingsNavCard(
+        categories = listOf(SettingsCategory.DATA, SettingsCategory.BACKUP, SettingsCategory.REMINDERS),
+        icons = catIcons,
+        summaries = summaries,
+        onSelectCategory = onSelectCategory
+    )
+
+    // 卡片 3：外观与关于分组（外观与壁纸 / 关于与诊断）
+    SettingsNavCard(
+        categories = listOf(SettingsCategory.APPEARANCE, SettingsCategory.ABOUT),
+        icons = catIcons,
+        summaries = summaries,
+        onSelectCategory = onSelectCategory
+    )
+}
+
+@Composable
+private fun SettingsNavCard(
+    categories: List<SettingsCategory>,
+    icons: Map<SettingsCategory, androidx.compose.ui.graphics.vector.ImageVector>,
+    summaries: Map<SettingsCategory, String>,
+    onSelectCategory: (SettingsCategory) -> Unit
+) {
+    val palette = LocalFreshPalette.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .background(palette.surface)
+            .padding(horizontal = 18.dp, vertical = 6.dp)
+    ) {
+        categories.forEachIndexed { idx, cat ->
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(14.dp))
                     .semantics {
                         role = Role.Button
                         contentDescription = "${cat.title}，${summaries[cat]}"
                     }
                     .clickable { onSelectCategory(cat) }
-                    .padding(vertical = 8.dp, horizontal = 2.dp),
+                    .padding(vertical = 13.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .background(palette.surfaceVariant),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = catIcons[cat] ?: Icons.Default.Info,
-                        contentDescription = null,
-                        tint = palette.primary,
-                        modifier = Modifier.size(19.dp)
-                    )
-                }
+                Icon(
+                    imageVector = icons[cat] ?: Icons.Default.Info,
+                    contentDescription = null,
+                    tint = palette.onSurfaceVariant,
+                    modifier = Modifier.size(21.dp)
+                )
                 Column(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(2.dp)
@@ -484,13 +547,19 @@ private fun SettingsCategoryHome(
                     Text(
                         text = summaries[cat].orEmpty(),
                         style = FreshType.label,
-                        color = palette.primary
+                        color = palette.onSurfaceVariant
                     )
                     Text(text = "›", style = FreshType.sectionTitle, color = palette.onSurfaceVariant)
                 }
             }
-            if (cat != SettingsCategory.entries.last()) {
-                Box(Modifier.fillMaxWidth().height(1.dp).background(palette.track))
+            if (idx < categories.lastIndex) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(start = 35.dp)
+                        .height(1.dp)
+                        .background(palette.track)
+                )
             }
         }
     }
@@ -619,33 +688,13 @@ private fun PermissionGroup(
     onOpenAppCategories: () -> Unit,
     excludedAppsCount: Int = 0,
     onOpenExcludedApps: () -> Unit = {},
-    appVersion: String,
-    buildReport: suspend (Boolean) -> Pair<String, String>?,
-    onNotice: (String) -> Unit
+    onNotice: (String) -> Unit = {}
 ) {
     val palette = LocalFreshPalette.current
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
 
     val shizuku = channelStatuses.firstOrNull { it.first == PullChannel.SHIZUKU }?.second
     val usageStats = channelStatuses.firstOrNull { it.first == PullChannel.USAGE_STATS }?.second
-
-    // 导出：先备好内容，再由系统文件选择器决定落盘位置（SAF，不需要存储权限）
-    var pending by remember { mutableStateOf<Pair<String, String>?>(null) }
-    var showExportSheet by remember { mutableStateOf(false) }
-    val launcher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("text/html")
-    ) { uri ->
-        val payload = pending
-        pending = null
-        if (uri == null || payload == null) return@rememberLauncherForActivityResult
-        val ok = runCatching {
-            context.contentResolver.openOutputStream(uri)?.use { out ->
-                out.write(payload.second.toByteArray(Charsets.UTF_8))
-            } ?: error("无法写入所选位置")
-        }.isSuccess
-        onNotice(if (ok) "已导出 ${payload.first}" else "导出失败，请换个位置再试")
-    }
 
     SettingsGroup("权限与数据") {
         Text(text = "Shizuku（主通道）", style = FreshType.body, color = palette.onSurface)
@@ -733,18 +782,44 @@ private fun PermissionGroup(
             style = FreshType.label,
             color = palette.onSurfaceVariant
         )
+    }
+}
 
-        Box(Modifier.fillMaxWidth().height(1.dp).background(palette.track))
+@Composable
+private fun HtmlReportGroup(
+    appVersion: String,
+    buildReport: suspend (Boolean) -> Pair<String, String>?,
+    onNotice: (String) -> Unit
+) {
+    val palette = LocalFreshPalette.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var showExportSheet by remember { mutableStateOf(false) }
+    var pending by remember { mutableStateOf<Pair<String, String>?>(null) }
+    val launcher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/html")
+    ) { uri ->
+        val payload = pending
+        pending = null
+        if (uri == null || payload == null) return@rememberLauncherForActivityResult
+        val ok = runCatching {
+            context.contentResolver.openOutputStream(uri)?.use { out ->
+                out.write(payload.second.toByteArray(Charsets.UTF_8))
+            } ?: error("无法写入所选位置")
+        }.isSuccess
+        onNotice(if (ok) "已导出 ${payload.first}" else "导出失败，请换个位置再试")
+    }
 
-        Text(text = "导出 HTML 报告", style = FreshType.body, color = palette.onSurface)
+    SettingsGroup("离线使用报告") {
         Text(
-            text = "导出当前筛选区间的使用概览，单文件、断网可看。",
+            text = "生成清新卡片风单文件 HTML 报告，支持深浅色与打印，断网即可在浏览器打开。",
             style = FreshType.label,
             color = palette.onSurfaceVariant
         )
         SecondaryButton(
-            text = "选择保存位置",
-            onClick = { showExportSheet = true }
+            text = "导出 HTML 报告",
+            onClick = { showExportSheet = true },
+            modifier = Modifier.fillMaxWidth()
         )
     }
 
@@ -926,13 +1001,10 @@ private fun AppearanceGroup(
             },
             onClick = onOpenCustomTheme
         )
-        Text(text = "日夜间模式", style = FreshType.body, color = palette.onSurface)
-        SegmentedControl(
-            items = com.screentrace.app.data.prefs.ThemeMode.entries.map { it.label },
-            selectedIndex = themeMode.ordinal,
-            onSelect = { idx ->
-                onThemeModeChange(com.screentrace.app.data.prefs.ThemeMode.entries[idx])
-            }
+        Text(text = "深浅模式", style = FreshType.body, color = palette.onSurface)
+        ThemeModePreviewRow(
+            selected = themeMode,
+            onSelect = onThemeModeChange
         )
         SettingSwitchRow(
             label = "跟随壁纸动态取色",
@@ -1086,6 +1158,8 @@ private fun ReminderGroup(
     shizukuAlertEnabled: Boolean,
     onShizukuAlertChange: (Boolean) -> Unit,
     reminderHour: Int,
+    reminderMinute: Int,
+    onReminderTimeChange: (Int, Int) -> Unit,
     onNotice: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -1096,6 +1170,7 @@ private fun ReminderGroup(
         )
     }
     var pendingEnableTarget by remember { mutableStateOf<String?>(null) }
+    var showTimePicker by remember { mutableStateOf(false) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -1106,6 +1181,11 @@ private fun ReminderGroup(
                 "WEEK" -> onWeeklyChange(true)
                 "MONTH" -> onMonthlyChange(true)
                 "SHIZUKU" -> onShizukuAlertChange(true)
+                "TEST" -> {
+                    val ok = com.screentrace.app.data.reminder.PeriodReminderScheduler
+                        .sendTestNotification(context)
+                    onNotice(if (ok) "已发送测试通知，请查看状态栏" else "测试通知发送失败")
+                }
             }
         } else {
             onNotice("未授予通知权限，无法发送本地提醒通知")
@@ -1129,50 +1209,104 @@ private fun ReminderGroup(
         }
     }
 
-    SettingsGroup("通知与提醒") {
-        Text(
-            text = "周期总结仅在周期完整结束后提醒，无有效数据时不发送通知。",
-            style = FreshType.label,
-            color = palette.onSurfaceVariant
-        )
+    val timeLabel = "%02d:%02d".format(reminderHour, reminderMinute)
+
+    SettingsGroup("周期总结") {
         SettingSwitchRow(
-            label = "每周总结提醒（周一 $reminderHour:00）",
+            label = "每周总结",
+            subtitle = "每周一推送上一周使用报告",
             checked = weeklyEnabled,
             onCheckedChange = { toggleWithPermission("WEEK", it, onWeeklyChange) }
         )
+        Box(Modifier.fillMaxWidth().height(1.dp).background(palette.track))
         SettingSwitchRow(
-            label = "每月总结提醒（每月 1 日 $reminderHour:00）",
+            label = "每月总结",
+            subtitle = "每月 1 日推送上一月使用报告",
             checked = monthlyEnabled,
             onCheckedChange = { toggleWithPermission("MONTH", it, onMonthlyChange) }
         )
         Box(Modifier.fillMaxWidth().height(1.dp).background(palette.track))
-        SettingSwitchRow(
-            label = "Shizuku 掉线提醒",
-            checked = shizukuAlertEnabled,
-            onCheckedChange = { toggleWithPermission("SHIZUKU", it, onShizukuAlertChange) }
+        ActionRow(
+            label = "推送时间",
+            value = timeLabel,
+            onClick = { showTimePicker = true }
         )
         Text(
-            text = "仅在曾使用 Shizuku 主通道且连续超过 24 小时未成功采集时温和提醒（每 24 小时最多 1 次，22:00–08:00 免打扰）。",
+            text = if (weeklyEnabled || monthlyEnabled) {
+                "仅在完整周期结束后按 $timeLabel 附近推送，无有效记录时不打扰。"
+            } else {
+                "打开上方任一开关后，将按 $timeLabel 推送周期总结。"
+            },
             style = FreshType.label,
             color = palette.onSurfaceVariant
         )
+    }
+
+    SettingsGroup("通道状态") {
+        SettingSwitchRow(
+            label = "Shizuku 掉线提醒",
+            subtitle = "主通道断开超 24 小时提醒，22:00–08:00 免打扰",
+            checked = shizukuAlertEnabled,
+            onCheckedChange = { toggleWithPermission("SHIZUKU", it, onShizukuAlertChange) }
+        )
+    }
+
+    SettingsGroup("通知权限与测试") {
         StatusLine(
             text = if (hasPermission) "通知权限已开启" else "通知权限未开启（开启开关时申请）",
             ok = hasPermission
         )
-        if (!hasPermission) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
             SecondaryButton(
-                text = "去系统设置开启通知权限",
+                text = "发一条测试",
                 onClick = {
-                    val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-                        putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    val granted = com.screentrace.app.data.reminder.PeriodReminderScheduler
+                        .hasNotificationPermission(context)
+                    hasPermission = granted
+                    if (granted) {
+                        val ok = com.screentrace.app.data.reminder.PeriodReminderScheduler
+                            .sendTestNotification(context)
+                        onNotice(if (ok) "已发送测试通知，请查看状态栏" else "测试通知发送失败")
+                    } else if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                        pendingEnableTarget = "TEST"
+                        permissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                    } else {
+                        onNotice("通知权限未开启，请先在系统设置中放行")
                     }
-                    runCatching { context.startActivity(intent) }
                 },
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.weight(1f)
             )
+            if (!hasPermission) {
+                SecondaryButton(
+                    text = "去系统设置",
+                    onClick = {
+                        val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                            putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        runCatching { context.startActivity(intent) }
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+            }
         }
+    }
+
+    if (showTimePicker) {
+        com.screentrace.app.uikit.TimeWheelSheet(
+            title = "推送时间",
+            hour = reminderHour,
+            minute = reminderMinute,
+            hint = "周总结在每周一、月总结在每月 1 日的这个时间附近送达。",
+            onConfirm = { h, m ->
+                onReminderTimeChange(h, m)
+                showTimePicker = false
+            },
+            onDismiss = { showTimePicker = false }
+        )
     }
 }
 
@@ -1395,7 +1529,12 @@ internal fun SettingsGroup(title: String, content: @Composable ColumnScope.() ->
 }
 
 @Composable
-private fun SettingSwitchRow(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+private fun SettingSwitchRow(
+    label: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    subtitle: String? = null
+) {
     val palette = LocalFreshPalette.current
     Row(
         modifier = Modifier
@@ -1407,18 +1546,29 @@ private fun SettingSwitchRow(label: String, checked: Boolean, onCheckedChange: (
                 role = Role.Switch,
                 onValueChange = onCheckedChange
             )
-            .padding(vertical = 4.dp),
+            .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Text(
-            text = label,
-            style = FreshType.body,
-            color = palette.onSurface,
+        Column(
             modifier = Modifier
                 .weight(1f)
-                .padding(end = 12.dp)
-        )
+                .padding(end = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = label,
+                style = FreshType.body,
+                color = palette.onSurface
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = FreshType.label,
+                    color = palette.onSurfaceVariant
+                )
+            }
+        }
         Switch(
             checked = checked,
             onCheckedChange = null,
@@ -1499,5 +1649,142 @@ internal fun ChoiceChip(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
+    }
+}
+
+
+/** v1.1.0：纯 Compose 三联迷你界面预览卡（跟随系统 / 浅色 / 深色）。 */
+@Composable
+private fun ThemeModePreviewRow(
+    selected: com.screentrace.app.data.prefs.ThemeMode,
+    onSelect: (com.screentrace.app.data.prefs.ThemeMode) -> Unit
+) {
+    val palette = LocalFreshPalette.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        com.screentrace.app.data.prefs.ThemeMode.entries.forEach { mode ->
+            val isSelected = mode == selected
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(16.dp))
+                    .border(
+                        width = if (isSelected) 2.dp else 1.dp,
+                        color = if (isSelected) palette.primary else palette.track,
+                        shape = RoundedCornerShape(16.dp)
+                    )
+                    .background(if (isSelected) palette.primaryContainer.copy(alpha = 0.25f) else palette.track.copy(alpha = 0.45f))
+                    .semantics {
+                        role = Role.RadioButton
+                        contentDescription = "${mode.label}模式"
+                    }
+                    .clickable { onSelect(mode) }
+                    .padding(8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                ThemeModeMiniMock(mode = mode, accent = palette.primary)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    if (isSelected) {
+                        Box(
+                            Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(palette.primary)
+                        )
+                    }
+                    Text(
+                        text = mode.label,
+                        style = FreshType.label,
+                        color = if (isSelected) palette.primary else palette.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThemeModeMiniMock(
+    mode: com.screentrace.app.data.prefs.ThemeMode,
+    accent: Color
+) {
+    val lightBg = Color(0xFFF3F7F4)
+    val lightCard = Color(0xFFFFFFFF)
+    val lightLine = Color(0xFFD5E1DA)
+    val darkBg = Color(0xFF101714)
+    val darkCard = Color(0xFF1B2621)
+    val darkLine = Color(0xFF2E3D36)
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(54.dp)
+            .clip(RoundedCornerShape(10.dp))
+    ) {
+        when (mode) {
+            com.screentrace.app.data.prefs.ThemeMode.SYSTEM -> {
+                Row(Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(54.dp)
+                            .background(lightBg)
+                            .padding(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Box(Modifier.fillMaxWidth(0.75f).height(6.dp).clip(CircleShape).background(accent))
+                        Box(Modifier.fillMaxWidth().height(16.dp).clip(RoundedCornerShape(4.dp)).background(lightCard))
+                        Box(Modifier.fillMaxWidth(0.6f).height(5.dp).clip(CircleShape).background(lightLine))
+                    }
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(54.dp)
+                            .background(darkBg)
+                            .padding(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Box(Modifier.fillMaxWidth(0.75f).height(6.dp).clip(CircleShape).background(accent))
+                        Box(Modifier.fillMaxWidth().height(16.dp).clip(RoundedCornerShape(4.dp)).background(darkCard))
+                        Box(Modifier.fillMaxWidth(0.6f).height(5.dp).clip(CircleShape).background(darkLine))
+                    }
+                }
+            }
+            com.screentrace.app.data.prefs.ThemeMode.LIGHT -> {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(54.dp)
+                        .background(lightBg)
+                        .padding(7.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Box(Modifier.fillMaxWidth(0.45f).height(6.dp).clip(CircleShape).background(accent))
+                    Box(Modifier.fillMaxWidth().height(16.dp).clip(RoundedCornerShape(5.dp)).background(lightCard))
+                    Box(Modifier.fillMaxWidth(0.7f).height(5.dp).clip(CircleShape).background(lightLine))
+                }
+            }
+            com.screentrace.app.data.prefs.ThemeMode.DARK -> {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(54.dp)
+                        .background(darkBg)
+                        .padding(7.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Box(Modifier.fillMaxWidth(0.45f).height(6.dp).clip(CircleShape).background(accent))
+                    Box(Modifier.fillMaxWidth().height(16.dp).clip(RoundedCornerShape(5.dp)).background(darkCard))
+                    Box(Modifier.fillMaxWidth(0.7f).height(5.dp).clip(CircleShape).background(darkLine))
+                }
+            }
+        }
     }
 }

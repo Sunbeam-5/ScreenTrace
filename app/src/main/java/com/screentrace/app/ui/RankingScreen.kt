@@ -116,18 +116,18 @@ private fun RankingContent(data: RankingData, onAppClick: ((String, String) -> U
             style = FreshType.body,
             color = palette.onSurface
         )
-        // 分类构成：名称 + 百分比图例（颜色非唯一区分，§5.4）
+        // 分类构成：名称 + 百分比图例（颜色非唯一区分，§5.4）；支持自定义分类名称聚合
         val byCategory = apps
-            .groupBy { it.category }
+            .groupBy { it.categoryLabel }
             .mapValues { (_, rows) -> rows.sumOf { it.minutes } }
             .toList()
             .sortedByDescending { it.second }
         val total = byCategory.sumOf { it.second }.coerceAtLeast(1)
-        val segments = byCategory.mapIndexed { index, (category, minutes) ->
+        val segments = byCategory.mapIndexed { index, (categoryLabel, minutes) ->
             Segment(
                 weight = minutes.toFloat(),
                 color = palette.chartList()[index % 5],
-                label = "${category.label} ${minutes * 100 / total}%"
+                label = "$categoryLabel ${minutes * 100 / total}%"
             )
         }
         SegmentedBar(segments = segments)

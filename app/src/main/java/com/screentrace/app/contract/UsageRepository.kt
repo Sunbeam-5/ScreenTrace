@@ -193,7 +193,14 @@ data class NotificationCounts(val interruptions: Int, val seen: Int)
  * category 已叠加用户覆盖（与排行页读到的同源），所以设置页改完再进来看到的就是新分类，
  * 不会出现「分类页显示社交、排行页显示其他」的双口径。
  */
-data class AppCategoryRow(val pkg: String, val name: String, val category: AppCategory)
+data class AppCategoryRow(
+    val pkg: String,
+    val name: String,
+    val category: AppCategory,
+    val customCategoryName: String? = null
+) {
+    val categoryLabel: String get() = customCategoryName ?: category.label
+}
 
 /** 批 14d（1A）：单应用详情页逐日数据点（分钟与启动次数）。 */
 data class AppDetailDay(
@@ -226,8 +233,12 @@ data class AppDetailData(
     val notificationInterruptions: Int,
     val notificationSeen: Int,
     /** 当前是否位于统计排除列表（排除不影响详情页查看历史，仅隐藏于应用构成与排行）。 */
-    val excluded: Boolean
-)
+    val excluded: Boolean,
+    /** v1.1.0：用户自定义分类名称（null 表示使用内置 [category]）。 */
+    val customCategoryName: String? = null
+) {
+    val categoryLabel: String get() = customCategoryName ?: category.label
+}
 
 /**
  * 数据层契约（§6「定契约」第一步）。UI / ViewModel 只依赖这个接口，

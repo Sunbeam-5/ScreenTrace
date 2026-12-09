@@ -1,6 +1,5 @@
 package com.screentrace.app.ui
 
-import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -8,20 +7,22 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,33 +36,51 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.documentfile.provider.DocumentFile
+import com.screentrace.app.contract.DateSelection
+import com.screentrace.app.contract.UsageCalculator
 import com.screentrace.app.data.backup.BackupCodec
 import com.screentrace.app.data.backup.BackupFile
 import com.screentrace.app.data.backup.BackupRepository
 import com.screentrace.app.data.backup.BackupSummary
+import com.screentrace.app.data.backup.BackupVerificationReport
 import com.screentrace.app.theme.FreshType
 import com.screentrace.app.theme.LocalFreshPalette
 import com.screentrace.app.uikit.PrimaryButton
 import com.screentrace.app.uikit.SecondaryButton
+import com.screentrace.app.uikit.SelectableMonthGrid
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.launch
 
+private enum class ExportFormat { JSON, CSV_ZIP }
+private enum class ExportRangePreset(val label: String) {
+    ALL("全部数据"),
+    LAST_7("近 7 天"),
+    LAST_30("近 30 天"),
+    CUSTOM("自定义范围")
+}
+
+private val EXPORT_DATE_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd")
+
 /**
- * §5.10 设置页「备份与同步」组（本地部分）：导出 JSON / CSV、从文件恢复。
- *
- * 恢复流程严格按文档四步走：校验 → 摘要 → 选策略（合并默认、覆盖带红色警示与二次确认）
- * → 单事务执行并回报结果。**不做静默默认**——覆盖会清空八张表，这是不可逆操作。
+ * §5.10 设置页「导出与备份」组（v1.1.0 升级）：
+ * - 支持自定义日期范围导出 JSON 与单文件 CSV ZIP（含 overview.csv + 6 张明细表）；
+ * - 支持手机端内置 JSON 备份预览与结构核验（兼容明文与端到端加密备份），并可一键衔接恢复；
+ * - 恢复流程严格保持校验 → 摘要 → 选策略（合并默认 / 覆盖二次确认）→ 单事务执行。
  */
 @Composable
 fun BackupGroup(
     appVersion: String,
-    onBuildJson: suspend () -> Pair<String, String>?,
-    onBuildCsv: suspend () -> List<Pair<String, String>>,
+    onBuildJson: suspend (DateSelection.Range?) -> Pair<String, String>?,
+    onBuildCsvZip: suspend (DateSelection.Range?) -> Pair<String, ByteArray>?,
     /** CR-28 三层兼容：导出含多来源分量时的旧版本兼容警告（null = 无需提示）。 */
     onExportWarning: (suspend () -> String?)? = null,
     onDecode: suspend (String) -> BackupCodec.DecodeResult,
     onRestore: suspend (BackupFile, Boolean, Boolean) -> BackupRepository.RestoreResult?,
-    /** 真机反馈 #3：云同步配置挪二级页，本组只放一行入口。 */
+    /** v1.1.0：按月有记录日期映射，用于自定义导出范围的日历标点。 */
+    recordedDatesByMonth: Map<YearMonth, Set<LocalDate>> = emptyMap(),
+    onMonthVisible: (YearMonth) -> Unit = {},
     cloudSummary: String = "",
     onOpenCloudSync: () -> Unit = {},
     onNotice: (String) -> Unit
@@ -71,12 +90,13 @@ fun BackupGroup(
     val scope = rememberCoroutineScope()
 
     var pendingJson by remember { mutableStateOf<Pair<String, String>?>(null) }
-    var pendingCsv by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+    var pendingZip by remember { mutableStateOf<Pair<String, ByteArray>?>(null) }
+    var exportSheetFormat by remember { mutableStateOf<ExportFormat?>(null) }
+    var openModeInspect by remember { mutableStateOf(false) }
+    var inspectCandidate by remember { mutableStateOf<Triple<BackupFile, BackupSummary, BackupVerificationReport>?>(null) }
     var restoreCandidate by remember { mutableStateOf<Pair<BackupFile, BackupSummary>?>(null) }
-
     var busy by remember { mutableStateOf(false) }
 
-    // ① JSON：单文件走 CreateDocument
     val jsonLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
@@ -91,45 +111,25 @@ fun BackupGroup(
         onNotice(if (ok) "已导出 ${payload.first}" else "导出失败，请换个位置再试")
     }
 
-    // ② CSV：七张表各一个文件，只能选目录（SAF 目录树）
-    val treeLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocumentTree()
+    val zipLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/zip")
     ) { uri ->
-        val files = pendingCsv
-        pendingCsv = emptyList()
-        if (uri == null || files.isEmpty()) return@rememberLauncherForActivityResult
-        val written = runCatching {
-            // 需要持久化权限才能在目录里反复写；拿不到也不算失败，本次仍可写
-            runCatching {
-                context.contentResolver.takePersistableUriPermission(
-                    uri,
-                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION
-                )
-            }
-            val dir = DocumentFile.fromTreeUri(context, uri) ?: error("无法访问所选目录")
-            var count = 0
-            files.forEach { (name, content) ->
-                // 同名文件先删再建，避免重复导出时留下两份
-                dir.findFile(name)?.delete()
-                val doc = dir.createFile("text/csv", name) ?: return@forEach
-                context.contentResolver.openOutputStream(doc.uri)?.use {
-                    it.write(content.toByteArray(Charsets.UTF_8))
-                }
-                count++
-            }
-            count
-        }.getOrNull()
-        onNotice(
-            if (written == files.size) "已导出 $written 个 CSV 文件"
-            else "CSV 导出未完成（$written/${files.size}），请重试"
-        )
+        val payload = pendingZip
+        pendingZip = null
+        if (uri == null || payload == null) return@rememberLauncherForActivityResult
+        val ok = runCatching {
+            context.contentResolver.openOutputStream(uri)?.use {
+                it.write(payload.second)
+            } ?: error("写入失败")
+        }.isSuccess
+        onNotice(if (ok) "已导出 ${payload.first}（含总览与 6 张明细 CSV）" else "CSV 导出失败，请换个位置再试")
     }
 
-    // ③ 恢复：读文件（文本）
     val openLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
+        val inspectOnly = openModeInspect
         scope.launch {
             val text = runCatching {
                 context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
@@ -139,8 +139,15 @@ fun BackupGroup(
                 return@launch
             }
             when (val decoded = onDecode(text)) {
-                is BackupCodec.DecodeResult.Invalid -> onNotice("无法导入：${decoded.reason}")
-                is BackupCodec.DecodeResult.Ok -> restoreCandidate = decoded.file to decoded.summary
+                is BackupCodec.DecodeResult.Invalid -> onNotice("无法读取：${decoded.reason}")
+                is BackupCodec.DecodeResult.Ok -> {
+                    if (inspectOnly) {
+                        val report = BackupCodec.verify(decoded.file)
+                        inspectCandidate = Triple(decoded.file, decoded.summary, report)
+                    } else {
+                        restoreCandidate = decoded.file to decoded.summary
+                    }
+                }
             }
         }
     }
@@ -153,11 +160,9 @@ fun BackupGroup(
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text(text = "备份与同步", style = FreshType.sectionTitle, color = palette.onSurface)
-
-        Text(text = "导出数据", style = FreshType.body, color = palette.onSurface)
+        Text(text = "导出数据", style = FreshType.sectionTitle, color = palette.onSurface)
         Text(
-            text = "JSON 含八张表与设置，用于换机恢复；CSV 是七张明细表，给 Excel 用。",
+            text = "可按全部或自定义日期范围导出。JSON 用于换机与完整备份；CSV 打包为单个 ZIP，解压即可用 Excel 打开。",
             style = FreshType.label,
             color = palette.onSurfaceVariant
         )
@@ -165,69 +170,104 @@ fun BackupGroup(
             SecondaryButton(
                 text = "导出 JSON",
                 enabled = !busy,
-                onClick = {
-                    if (busy) return@SecondaryButton
-                    busy = true
-                    scope.launch {
-                        val payload = onBuildJson()
-                        busy = false
-                        if (payload == null) {
-                            onNotice("导出失败：数据读取异常")
-                        } else {
-                            pendingJson = payload
-                            // CR-28 三层兼容：含多来源分量时提示旧版本导入会丢 sources[]
-                            val warning = onExportWarning?.invoke()
-                            if (warning != null) onNotice(warning)
-                            jsonLauncher.launch(payload.first)
-                        }
-                    }
-                }
+                onClick = { exportSheetFormat = ExportFormat.JSON },
+                modifier = Modifier.weight(1f)
             )
             SecondaryButton(
-                text = "导出 CSV",
+                text = "导出 CSV (ZIP)",
                 enabled = !busy,
-                onClick = {
-                    if (busy) return@SecondaryButton
-                    busy = true
-                    scope.launch {
-                        val files = onBuildCsv()
-                        busy = false
-                        if (files.isEmpty()) {
-                            onNotice("导出失败：数据读取异常")
-                        } else {
-                            pendingCsv = files
-                            treeLauncher.launch(null)
-                        }
-                    }
-                }
+                onClick = { exportSheetFormat = ExportFormat.CSV_ZIP },
+                modifier = Modifier.weight(1f)
             )
         }
 
         Box(Modifier.fillMaxWidth().height(1.dp).background(palette.track))
 
-        Text(text = "从文件恢复", style = FreshType.body, color = palette.onSurface)
+        Text(text = "备份预览与恢复", style = FreshType.sectionTitle, color = palette.onSurface)
         Text(
-            text = "恢复前会先显示备份摘要，再由你选择「合并」或「覆盖」。",
+            text = "支持在手机端直接预览 JSON 备份并核验结构，恢复前可选择「合并」或「覆盖」。",
             style = FreshType.label,
             color = palette.onSurfaceVariant
         )
-        SecondaryButton(
-            text = "选择备份文件",
-            enabled = !busy,
-            onClick = { openLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) }
-        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SecondaryButton(
+                text = "预览与核验",
+                enabled = !busy,
+                onClick = {
+                    openModeInspect = true
+                    openLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                },
+                modifier = Modifier.weight(1f)
+            )
+            SecondaryButton(
+                text = "从文件恢复",
+                enabled = !busy,
+                onClick = {
+                    openModeInspect = false
+                    openLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                },
+                modifier = Modifier.weight(1f)
+            )
+        }
 
         Box(Modifier.fillMaxWidth().height(1.dp).background(palette.track))
-        // 真机反馈 #3：配置项多，挪二级页；这里只留一行状态入口
         ActionRow(
             label = "云端同步（WebDAV）",
             value = cloudSummary,
             onClick = onOpenCloudSync
         )
-        Text(
-            text = "Google Drive 随下一版提供。",
-            style = FreshType.label,
-            color = palette.onSurfaceVariant
+    }
+
+    val activeFormat = exportSheetFormat
+    if (activeFormat != null) {
+        ExportOptionsSheet(
+            format = activeFormat,
+            recordedDatesByMonth = recordedDatesByMonth,
+            onMonthVisible = onMonthVisible,
+            onDismiss = { exportSheetFormat = null },
+            onConfirm = { range ->
+                exportSheetFormat = null
+                if (busy) return@ExportOptionsSheet
+                busy = true
+                scope.launch {
+                    when (activeFormat) {
+                        ExportFormat.JSON -> {
+                            val payload = onBuildJson(range)
+                            busy = false
+                            if (payload == null) {
+                                onNotice("导出失败：数据读取异常")
+                            } else {
+                                pendingJson = payload
+                                val warning = onExportWarning?.invoke()
+                                if (warning != null) onNotice(warning)
+                                jsonLauncher.launch(payload.first)
+                            }
+                        }
+                        ExportFormat.CSV_ZIP -> {
+                            val payload = onBuildCsvZip(range)
+                            busy = false
+                            if (payload == null) {
+                                onNotice("CSV 导出失败：数据读取异常")
+                            } else {
+                                pendingZip = payload
+                                zipLauncher.launch(payload.first)
+                            }
+                        }
+                    }
+                }
+            }
+        )
+    }
+
+    val inspect = inspectCandidate
+    if (inspect != null) {
+        BackupInspectSheet(
+            report = inspect.third,
+            onDismiss = { inspectCandidate = null },
+            onProceedRestore = {
+                inspectCandidate = null
+                restoreCandidate = inspect.first to inspect.second
+            }
         )
     }
 
@@ -258,6 +298,248 @@ fun BackupGroup(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
+private fun ExportOptionsSheet(
+    format: ExportFormat,
+    recordedDatesByMonth: Map<YearMonth, Set<LocalDate>>,
+    onMonthVisible: (YearMonth) -> Unit,
+    onDismiss: () -> Unit,
+    onConfirm: (DateSelection.Range?) -> Unit
+) {
+    val palette = LocalFreshPalette.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val today = remember { LocalDate.now() }
+    var preset by remember { mutableStateOf(ExportRangePreset.ALL) }
+    var customStart by remember { mutableStateOf<LocalDate?>(today.minusDays(6)) }
+    var customEnd by remember { mutableStateOf<LocalDate?>(today) }
+    var visibleMonth by remember { mutableStateOf(YearMonth.from(today)) }
+
+    LaunchedEffect(preset, visibleMonth) {
+        if (preset == ExportRangePreset.CUSTOM) {
+            onMonthVisible(visibleMonth)
+        }
+    }
+
+    val resolvedRange: DateSelection.Range? = when (preset) {
+        ExportRangePreset.ALL -> null
+        ExportRangePreset.LAST_7 -> DateSelection.Range(today.minusDays(6), today)
+        ExportRangePreset.LAST_30 -> DateSelection.Range(today.minusDays(29), today)
+        ExportRangePreset.CUSTOM -> {
+            val s = customStart
+            val e = customEnd ?: customStart
+            if (s != null && e != null) {
+                if (s <= e) DateSelection.Range(s, e) else DateSelection.Range(e, s)
+            } else null
+        }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        containerColor = palette.panelSurface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = if (format == ExportFormat.JSON) "导出 JSON 备份" else "导出 CSV (ZIP)",
+                style = FreshType.sectionTitle,
+                color = palette.onSurface
+            )
+            Text(
+                text = if (format == ExportFormat.JSON) {
+                    "选择要包含的数据日期范围，完整备份建议选「全部数据」。"
+                } else {
+                    "打包为单个 ZIP 文件，内含 overview.csv 总览与 6 张明细表（UTF-8 BOM）。"
+                },
+                style = FreshType.label,
+                color = palette.onSurfaceVariant
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                ExportRangePreset.entries.forEach { item ->
+                    val selected = preset == item
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(CircleShape)
+                            .background(if (selected) palette.primary else palette.track)
+                            .clickable { preset = item }
+                            .padding(vertical = 9.dp, horizontal = 4.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = item.label,
+                            style = FreshType.label,
+                            color = if (selected) palette.onPrimary else palette.onSurfaceVariant,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+            if (preset == ExportRangePreset.CUSTOM) {
+                SelectableMonthGrid(
+                    displayedMonth = visibleMonth,
+                    today = today,
+                    recordedDates = recordedDatesByMonth[visibleMonth].orEmpty(),
+                    selectedStart = customStart,
+                    selectedEnd = customEnd,
+                    isRangeMode = true,
+                    onMonthChange = { visibleMonth = it },
+                    onDateClick = { clicked ->
+                        val s = customStart
+                        val e = customEnd
+                        if (s == null || e != null) {
+                            customStart = clicked
+                            customEnd = null
+                        } else if (clicked < s) {
+                            customEnd = s
+                            customStart = clicked
+                        } else {
+                            customEnd = clicked
+                        }
+                    }
+                )
+            }
+            val summaryText = resolvedRange?.let {
+                "导出范围：${it.start.format(EXPORT_DATE_FMT)} 至 ${it.end.format(EXPORT_DATE_FMT)}"
+            } ?: "导出范围：全部历史记录"
+            Text(text = summaryText, style = FreshType.label, color = palette.primary)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                SecondaryButton(
+                    text = "取消",
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f)
+                )
+                PrimaryButton(
+                    text = "选择保存位置",
+                    enabled = preset != ExportRangePreset.CUSTOM || resolvedRange != null,
+                    onClick = { onConfirm(resolvedRange) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BackupInspectSheet(
+    report: BackupVerificationReport,
+    onDismiss: () -> Unit,
+    onProceedRestore: () -> Unit
+) {
+    val palette = LocalFreshPalette.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        containerColor = palette.panelSurface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(text = "备份预览与核验", style = FreshType.sectionTitle, color = palette.onSurface)
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(if (report.passed) palette.primaryContainer else palette.error.copy(alpha = 0.14f))
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = if (report.passed) "结构核验通过" else "发现异常提醒",
+                        style = FreshType.label,
+                        color = if (report.passed) palette.onPrimaryContainer else palette.error
+                    )
+                }
+            }
+            SummaryLine("协议 / App 版本", "schema v${report.schemaVersion} · App v${report.appVersion}")
+            SummaryLine("导出时间", report.exportedAt)
+            SummaryLine("数据日期范围", report.rangeText)
+            SummaryLine("来源设备", report.deviceLabels.joinToString("、"))
+            SummaryLine(
+                "数据表统计",
+                "日汇总 ${report.dayRows} · 应用 ${report.appRows} · 时段 ${report.hourRows} · " +
+                    "会话 ${report.sessionRows} · 解锁 ${report.unlockRows} · 通知 ${report.notificationRows}"
+            )
+            SummaryLine("包含设置快照", if (report.hasSettings) "是" else "否")
+
+            if (report.topApps.isNotEmpty()) {
+                Box(Modifier.fillMaxWidth().height(1.dp).background(palette.track))
+                Text(text = "累计使用 Top ${report.topApps.size}", style = FreshType.body, color = palette.onSurface)
+                report.topApps.forEachIndexed { idx, app ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "${idx + 1}. ${app.name}",
+                            style = FreshType.label,
+                            color = palette.onSurface
+                        )
+                        Text(
+                            text = UsageCalculator.formatDuration(app.totalMinutes),
+                            style = FreshType.label,
+                            color = palette.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            if (report.warnings.isNotEmpty()) {
+                Box(Modifier.fillMaxWidth().height(1.dp).background(palette.track))
+                report.warnings.forEach { warn ->
+                    Text(
+                        text = "• $warn",
+                        style = FreshType.label,
+                        color = if (report.passed) palette.onSurfaceVariant else palette.error
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                SecondaryButton(
+                    text = "关闭",
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f)
+                )
+                PrimaryButton(
+                    text = "去恢复这份备份",
+                    onClick = onProceedRestore,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
 internal fun RestoreSheet(
     summary: BackupSummary,
     appVersion: String,
@@ -268,7 +550,6 @@ internal fun RestoreSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var overwrite by remember { mutableStateOf(false) }
     var importSettings by remember { mutableStateOf(false) }
-    // 覆盖需要二次确认：第一次点只是把警示亮出来，第二次才真的执行
     var overwriteArmed by remember { mutableStateOf(false) }
 
     ModalBottomSheet(
@@ -280,6 +561,7 @@ internal fun RestoreSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -342,7 +624,7 @@ internal fun RestoreSheet(
             }
             Text(
                 text = if (summary.hasSettings) {
-                    "目标 / 主题 / 分类 / 阈值 / 拉取频率会一起恢复；不勾选则只恢复统计数据。"
+                    "目标 / 主题 / 分类 / 阈值 / 提醒时间 / 拉取频率会一起恢复；不勾选则只恢复统计数据。"
                 } else {
                     "该备份不含设置，只能恢复统计数据。"
                 },

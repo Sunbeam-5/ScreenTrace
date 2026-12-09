@@ -140,7 +140,7 @@ fun ExcludedAppsScreen(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "${row.category.label} · ${row.pkg}",
+                                        text = "${row.categoryLabel} · ${row.pkg}",
                                         style = FreshType.label,
                                         color = palette.onSurfaceVariant,
                                         maxLines = 1,

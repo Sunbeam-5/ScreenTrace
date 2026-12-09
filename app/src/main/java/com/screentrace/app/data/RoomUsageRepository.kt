@@ -226,6 +226,8 @@ class RoomUsageRepository(
         limit: Int
     ): Map<LocalDate, List<AppUsage>> {
         val overrides = settings?.categoryOverrides?.first() ?: emptyMap()
+        val validCustom = settings?.customCategories?.first()?.toSet().orEmpty()
+        val customOverrides = settings?.customCategoryOverrides?.first().orEmpty()
         val excluded = settings?.excludedPackages?.first() ?: emptySet()
         return com.screentrace.app.uikit.PerfProbe.measure("Room/topAppsPerDay") {
             db.appUsageDao()
@@ -254,7 +256,8 @@ class RoomUsageRepository(
                         launches = it.launches,
                         category = overrides[it.pkg] ?: runCatching {
                             com.screentrace.app.contract.AppCategory.valueOf(it.category)
-                        }.getOrDefault(com.screentrace.app.contract.AppCategory.OTHER)
+                        }.getOrDefault(com.screentrace.app.contract.AppCategory.OTHER),
+                        customCategoryName = customOverrides[it.pkg]?.takeIf { c -> c in validCustom }
                     )
                 }
                 date to top
@@ -266,6 +269,8 @@ class RoomUsageRepository(
     override suspend fun appRanking(selection: DateSelection, limit: Int): List<AppUsage> {
         // 分类覆盖（用户修改）与统计排除名单（批 14d 2A）均在读取层叠加，不动底层原始入库数据
         val overrides = settings?.categoryOverrides?.first() ?: emptyMap()
+        val validCustom = settings?.customCategories?.first()?.toSet().orEmpty()
+        val customOverrides = settings?.customCategoryOverrides?.first().orEmpty()
         val excluded = settings?.excludedPackages?.first() ?: emptySet()
         return com.screentrace.app.uikit.PerfProbe.measure("Room/appRanking") {
             db.appUsageDao()
@@ -281,7 +286,8 @@ class RoomUsageRepository(
                         launches = it.launches,
                         category = overrides[it.pkg] ?: runCatching {
                             com.screentrace.app.contract.AppCategory.valueOf(it.category)
-                        }.getOrDefault(com.screentrace.app.contract.AppCategory.OTHER)
+                        }.getOrDefault(com.screentrace.app.contract.AppCategory.OTHER),
+                        customCategoryName = customOverrides[it.pkg]?.takeIf { c -> c in validCustom }
                     )
                 }
         }
@@ -356,12 +362,15 @@ class RoomUsageRepository(
      */
     override suspend fun appCategories(): List<AppCategoryRow> {
         val overrides = settings?.categoryOverrides?.first() ?: emptyMap()
+        val validCustom = settings?.customCategories?.first()?.toSet().orEmpty()
+        val customOverrides = settings?.customCategoryOverrides?.first().orEmpty()
         return db.appUsageDao().allNames()
             .map { row ->
                 AppCategoryRow(
                     pkg = row.pkg,
                     name = displayName(row.pkg, row.name),
-                    category = overrides[row.pkg] ?: AppNames.categoryOf(row.pkg)
+                    category = overrides[row.pkg] ?: AppNames.categoryOf(row.pkg),
+                    customCategoryName = customOverrides[row.pkg]?.takeIf { c -> c in validCustom }
                 )
             }
             .sortedWith(compareBy({ it.category.ordinal }, { it.name }))
@@ -469,6 +478,8 @@ class RoomUsageRepository(
     override suspend fun appDetail(pkg: String, selection: DateSelection): AppDetailData {
         val database = db
         val overrides = settings?.categoryOverrides?.first() ?: emptyMap()
+        val validCustom = settings?.customCategories?.first()?.toSet().orEmpty()
+        val customOverrides = settings?.customCategoryOverrides?.first().orEmpty()
         val excluded = settings?.excludedPackages?.first() ?: emptySet()
         val start = selection.startDate
         val end = selection.endDate
@@ -552,7 +563,8 @@ class RoomUsageRepository(
             hasNotificationSource = hasNotifSource,
             notificationInterruptions = interruptions,
             notificationSeen = seen,
-            excluded = pkg in excluded
+            excluded = pkg in excluded,
+            customCategoryName = customOverrides[pkg]?.takeIf { it in validCustom }
         )
     }
 

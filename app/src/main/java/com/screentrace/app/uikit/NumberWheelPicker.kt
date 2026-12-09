@@ -441,3 +441,215 @@ fun RulerGoalSheet(
         }
     }
 }
+
+
+/**
+ * v1.1.0：时:分双滚轮选择器（供周期总结提醒推送时间使用）。
+ * 顶部附带常用预设胶囊，底部与 [NumberWheelSheet] 保持一致的吸附滚轮体验。
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@Composable
+fun TimeWheelSheet(
+    title: String,
+    hour: Int,
+    minute: Int,
+    hint: String? = null,
+    onConfirm: (Int, Int) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val palette = LocalFreshPalette.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val hours = remember { (0..23).toList() }
+    val minutes = remember { (0..59).toList() }
+    val hourState = rememberLazyListState(initialFirstVisibleItemIndex = hour.coerceIn(0, 23))
+    val minuteState = rememberLazyListState(initialFirstVisibleItemIndex = minute.coerceIn(0, 59))
+    val hourFling = rememberSnapFlingBehavior(lazyListState = hourState)
+    val minuteFling = rememberSnapFlingBehavior(lazyListState = minuteState)
+    val scope = rememberCoroutineScope()
+    val itemPx = with(LocalDensity.current) { ItemHeight.toPx() }
+    var pickedHour by remember(hour) { mutableIntStateOf(hour.coerceIn(0, 23)) }
+    var pickedMinute by remember(minute) { mutableIntStateOf(minute.coerceIn(0, 59)) }
+
+    LaunchedEffect(hourState, itemPx) {
+        snapshotFlow {
+            hourState.firstVisibleItemIndex + if (hourState.firstVisibleItemScrollOffset > itemPx / 2f) 1 else 0
+        }.distinctUntilChanged().collect { idx -> pickedHour = hours.getOrElse(idx) { hour } }
+    }
+    LaunchedEffect(minuteState, itemPx) {
+        snapshotFlow {
+            minuteState.firstVisibleItemIndex + if (minuteState.firstVisibleItemScrollOffset > itemPx / 2f) 1 else 0
+        }.distinctUntilChanged().collect { idx -> pickedMinute = minutes.getOrElse(idx) { minute } }
+    }
+
+    val presets = remember { listOf(9 to 0, 20 to 0, 21 to 30, 22 to 0) }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        containerColor = palette.panelSurface,
+        dragHandle = {
+            Box(
+                Modifier
+                    .padding(top = 12.dp)
+                    .width(32.dp)
+                    .height(4.dp)
+                    .clip(CircleShape)
+                    .background(palette.onSurfaceVariant)
+            )
+        }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(top = 8.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(text = title, style = FreshType.sectionTitle, color = palette.onSurface)
+                Text(
+                    text = "%02d:%02d".format(pickedHour, pickedMinute),
+                    style = FreshType.sectionTitle,
+                    color = palette.primary
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                presets.forEach { (ph, pm) ->
+                    val active = pickedHour == ph && pickedMinute == pm
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(CircleShape)
+                            .background(if (active) palette.primaryContainer else palette.track)
+                            .clickable {
+                                pickedHour = ph
+                                pickedMinute = pm
+                                scope.launch {
+                                    hourState.animateScrollToItem(ph)
+                                    minuteState.animateScrollToItem(pm)
+                                }
+                            }
+                            .padding(vertical = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "%02d:%02d".format(ph, pm),
+                            style = FreshType.label,
+                            color = if (active) palette.onPrimaryContainer else palette.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(ItemHeight * VisibleItems)
+                    .semantics {
+                        contentDescription = title
+                        stateDescription = "%02d:%02d".format(pickedHour, pickedMinute)
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(ItemHeight)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(palette.primaryContainer.copy(alpha = 0.55f))
+                )
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    LazyColumn(
+                        state = hourState,
+                        flingBehavior = hourFling,
+                        contentPadding = PaddingValues(vertical = ItemHeight * ((VisibleItems - 1) / 2)),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(ItemHeight * VisibleItems)
+                    ) {
+                        itemsIndexed(hours) { idx, h ->
+                            val selected = h == pickedHour
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(ItemHeight)
+                                    .clickable { scope.launch { hourState.animateScrollToItem(idx) } },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "%02d 时".format(h),
+                                    style = if (selected) FreshType.sectionTitle else FreshType.body,
+                                    color = if (selected) palette.primary else palette.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        text = ":",
+                        style = FreshType.sectionTitle,
+                        color = palette.primary,
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    )
+                    LazyColumn(
+                        state = minuteState,
+                        flingBehavior = minuteFling,
+                        contentPadding = PaddingValues(vertical = ItemHeight * ((VisibleItems - 1) / 2)),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(ItemHeight * VisibleItems)
+                    ) {
+                        itemsIndexed(minutes) { idx, m ->
+                            val selected = m == pickedMinute
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(ItemHeight)
+                                    .clickable { scope.launch { minuteState.animateScrollToItem(idx) } },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "%02d 分".format(m),
+                                    style = if (selected) FreshType.sectionTitle else FreshType.body,
+                                    color = if (selected) palette.primary else palette.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            if (hint != null) {
+                Text(
+                    text = hint,
+                    style = FreshType.label,
+                    color = palette.onSurfaceVariant
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                SecondaryButton(
+                    text = "取消",
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f)
+                )
+                PrimaryButton(
+                    text = "确定",
+                    onClick = { onConfirm(pickedHour, pickedMinute) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
