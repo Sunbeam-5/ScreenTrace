@@ -256,6 +256,9 @@ interface UsageRepository {
     /** 当前库里最近一个有记录的自然日（用于切换远端设备后自动定位到有数据的日期）。 */
     suspend fun latestRecordedDate(): LocalDate? = null
 
+    /** 指定月份内存在任意有效记录的自然日集合（day_summary / app_usage / hour_usage 任一有有效记录）。 */
+    suspend fun recordedDatesInMonth(yearMonth: YearMonth): Set<LocalDate> = emptySet()
+
     suspend fun summary(selection: DateSelection): Summary
     suspend fun dailyTrend(selection: DateSelection): List<DailyPoint>
     suspend fun appRanking(selection: DateSelection, limit: Int = 20): List<AppUsage>

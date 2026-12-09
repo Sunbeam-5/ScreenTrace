@@ -448,6 +448,16 @@ class AppViewModel(
     val wallpaperMessage: State<String?> = _wallpaperMessage
     fun consumeWallpaperMessage() { _wallpaperMessage.value = null }
 
+    private val recordedDatesCache = mutableMapOf<YearMonth, Set<LocalDate>>()
+
+    /** 日期选择器月度有记录日查询（按月缓存，拉取/恢复/切设备重载时清空）。 */
+    suspend fun loadRecordedDates(yearMonth: YearMonth): Set<LocalDate> {
+        recordedDatesCache[yearMonth]?.let { return it }
+        val dates = runCatching { repository.recordedDatesInMonth(yearMonth) }.getOrDefault(emptySet())
+        recordedDatesCache[yearMonth] = dates
+        return dates
+    }
+
     private var loadJob: Job? = null
     private var rankingJob: Job? = null
     private var unlockDetailJob: Job? = null
@@ -1913,6 +1923,7 @@ class AppViewModel(
      * 若在这里再 cancel 一次就是「自己取消自己」（CR-15 评审 P2-5）。
      */
     private fun loadAll(cancelPrevious: Boolean = true) {
+        recordedDatesCache.clear()
         if (cancelPrevious) loadJob?.cancel()
         rankingJob?.cancel()
         unlockDetailJob?.cancel()

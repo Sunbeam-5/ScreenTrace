@@ -71,6 +71,9 @@ interface DaySummaryDao {
     @Query("SELECT COUNT(*) FROM day_summary WHERE date BETWEEN :start AND :end")
     suspend fun countBetween(start: String, end: String): Int
 
+    @Query("SELECT DISTINCT date FROM day_summary WHERE date BETWEEN :start AND :end")
+    suspend fun datesBetween(start: String, end: String): List<String>
+
     @Query("SELECT MAX(date) FROM day_summary")
     suspend fun latestDate(): String?
 
@@ -150,6 +153,9 @@ interface AppUsageDao {
      */
     @Query("SELECT DISTINCT date FROM app_usage")
     suspend fun dates(): List<String>
+
+    @Query("SELECT DISTINCT date FROM app_usage WHERE date BETWEEN :start AND :end AND minutes > 0")
+    suspend fun datesBetween(start: String, end: String): List<String>
 
     @Query("SELECT * FROM app_usage WHERE date = :date AND pkg = :pkg")
     suspend fun get(date: String, pkg: String): AppUsageEntity?
@@ -253,6 +259,10 @@ interface HourUsageDao {
     /** 评审 P2-2：「有记录」按分钟合计判，0 分钟行不算有使用。 */
     @Query("SELECT COALESCE(SUM(minutes), 0) FROM hour_usage WHERE date BETWEEN :start AND :end")
     suspend fun sumMinutesBetween(start: String, end: String): Int
+
+    /** 评审 P2-2 同口径：0 分钟占位行不算有记录。 */
+    @Query("SELECT DISTINCT date FROM hour_usage WHERE date BETWEEN :start AND :end AND minutes > 0")
+    suspend fun datesBetween(start: String, end: String): List<String>
 
     @Query("DELETE FROM hour_usage WHERE date = :date AND hour = :hour")
     suspend fun delete(date: String, hour: Int)
