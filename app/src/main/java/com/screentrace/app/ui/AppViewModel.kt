@@ -914,6 +914,13 @@ class AppViewModel(
         _page.value = page
     }
 
+    /** 二级页内点击当前高亮底栏 Tab：强制退出二级页（含设置三级分类栈）回到对应主页面。 */
+    fun returnToMain(page: AppPage) {
+        _settingsCategory.value = null
+        if (_page.value == page) return
+        _page.value = page
+    }
+
     fun openRanking() {
         rankingScope = null
         _page.value = AppPage.Ranking(returnTo = AppPage.mainOf(_page.value))
