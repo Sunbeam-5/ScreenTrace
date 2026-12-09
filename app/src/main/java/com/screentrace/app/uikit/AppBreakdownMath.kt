@@ -101,4 +101,22 @@ object AppBreakdownMath {
             if (m > 0) app.copy(minutes = m) else null
         }
     }
+
+    /**
+     * 对逐日全量应用列表按对应日期的亮屏上限做同口径收敛后再截取前 [limit] 名，
+     * 保证「统计页趋势图点柱前 3 应用」与「今日页应用构成」分钟数严格一致。
+     */
+    fun reconcileTopAppsPerDay(
+        allAppsByDay: Map<java.time.LocalDate, List<AppUsage>>,
+        dailyTrend: List<com.screentrace.app.contract.DailyPoint>,
+        limit: Int = 3
+    ): Map<java.time.LocalDate, List<AppUsage>> {
+        val capByDate = dailyTrend
+            .filter { it.recorded && it.minutes > 0 }
+            .associate { it.date to it.minutes }
+        return allAppsByDay.mapValues { (date, apps) ->
+            val cap = capByDate[date] ?: 0
+            reconcileToScreenCap(apps, cap).take(limit)
+        }
+    }
 }

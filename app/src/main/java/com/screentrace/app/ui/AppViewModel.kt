@@ -1555,7 +1555,7 @@ class AppViewModel(
                 val notifDef = async { repository.metricDetail(MetricKind.NOTIFICATION, selection) }
                 val trendDailyDef = if (trendSelection == selection) dailyDef else async { repository.dailyTrend(trendSelection) }
                 val trendSummaryDef = if (trendSelection == selection) summaryDef else async { repository.summary(trendSelection) }
-                val topAppsPerDayDef = async { repository.topAppsPerDay(trendSelection, limit = 3) }
+                val topAppsPerDayDef = async { repository.topAppsPerDay(trendSelection, limit = Int.MAX_VALUE) }
                 val monthLevelsDef = async { repository.monthLevels(yearMonth) }
 
                 PosterQueryBundle(
@@ -1595,6 +1595,15 @@ class AppViewModel(
                 ) to "日均"
             }
 
+            val reconciledPosterApps = if (range == com.screentrace.app.data.export.PngExportRange.TODAY) {
+                com.screentrace.app.uikit.AppBreakdownMath
+                    .reconcileToScreenCap(apps, summary.totalScreenUnlockMin)
+            } else {
+                apps
+            }
+            val reconciledPosterTopApps = com.screentrace.app.uikit.AppBreakdownMath
+                .reconcileTopAppsPerDay(topAppsPerDay, trendDaily, limit = 3)
+
             val data = com.screentrace.app.data.export.PngPosterData(
                 range = range,
                 selection = selection,
@@ -1606,8 +1615,8 @@ class AppViewModel(
                 trendDaily = trendDaily,
                 trendTitle = trendTitle,
                 trendAverageMin = trendSummary.averageScreenUnlockMin,
-                apps = apps,
-                topAppsPerDay = topAppsPerDay,
+                apps = reconciledPosterApps,
+                topAppsPerDay = reconciledPosterTopApps,
                 hours = hours,
                 periods = periods,
                 periodSubtitle = periodSubtitle,
@@ -2401,7 +2410,11 @@ class AppViewModel(
                                 qualifiedHourly.eligibleDays
                             ),
                             extremes = repository.extremes(statsSel, threshold),
-                            topAppsPerDay = repository.topAppsPerDay(statsSel, limit = 3),
+                            topAppsPerDay = com.screentrace.app.uikit.AppBreakdownMath.reconcileTopAppsPerDay(
+                                allAppsByDay = repository.topAppsPerDay(statsSel, limit = Int.MAX_VALUE),
+                                dailyTrend = statsTrend,
+                                limit = 3
+                            ),
                             clockOccupiedMin = repository.clockOccupied(statsSel).values.sum()
                         )
                     )
@@ -2458,7 +2471,7 @@ class AppViewModel(
                 val prevDef = async { repository.summary(UsageCalculator.previousPeriod(statsSel)) }
                 val trendDef = async { repository.dailyTrend(statsSel) }
                 val extremesDef = async { repository.extremes(statsSel, threshold) }
-                val topAppsDef = async { repository.topAppsPerDay(statsSel, limit = 3) }
+                val topAppsDef = async { repository.topAppsPerDay(statsSel, limit = Int.MAX_VALUE) }
                 val clockDef = async { repository.clockOccupied(statsSel) }
 
                 val statsSummary = summaryDef.await()
@@ -2489,7 +2502,11 @@ class AppViewModel(
                                 qualifiedHourly.eligibleDays
                             ),
                             extremes = extremesDef.await(),
-                            topAppsPerDay = topAppsDef.await(),
+                            topAppsPerDay = com.screentrace.app.uikit.AppBreakdownMath.reconcileTopAppsPerDay(
+                                allAppsByDay = topAppsDef.await(),
+                                dailyTrend = statsTrend,
+                                limit = 3
+                            ),
                             clockOccupiedMin = clockDef.await().values.sum()
                         )
                     )
