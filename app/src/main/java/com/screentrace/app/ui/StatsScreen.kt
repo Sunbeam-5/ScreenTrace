@@ -188,7 +188,7 @@ private fun StatsContent(
             add("使用时长（截止今天 $hhmm）")
         }
         if (data.summary.completeDays > 0) {
-            val base = "日均按 ${data.summary.completeDays} 个完整日计算" +
+            val base = "日均与极值按 ${data.summary.completeDays} 个完整日计算" +
                 if (data.summary.inProgressDays > 0) " · 不含今日进行中" else ""
             add(base)
         }

@@ -32,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -84,7 +85,9 @@ fun SharePosterScreen(
     var showWatermark by remember { mutableStateOf(true) }
     var backgroundMode by remember { mutableStateOf(PngBackgroundMode.TOP_FADE) }
 
+    val rangeCache = remember { mutableStateMapOf<PngExportRange, Pair<String, PngPosterData>>() }
     var loadedPair by remember { mutableStateOf<Pair<String, PngPosterData>?>(null) }
+    var displayedPair by remember { mutableStateOf<Pair<String, PngPosterData>?>(null) }
     var loading by remember { mutableStateOf(true) }
     var exporting by remember { mutableStateOf(false) }
     var inlineMessage by remember { mutableStateOf<String?>(null) }
@@ -103,7 +106,7 @@ fun SharePosterScreen(
         }
     }
 
-    // Android 8–9（API 26–28）回退 SAF 保存
+    // Android 8–9（API 26–28）回退 SAF 保存 PNG
     var pendingSafBytes by remember { mutableStateOf<Pair<String, ByteArray>?>(null) }
     val safLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("image/png")
@@ -121,15 +124,61 @@ fun SharePosterScreen(
         onNotice(msg)
     }
 
+    // 分享长图的离线 HTML 版本（SAF 导出）
+    var pendingHtml by remember { mutableStateOf<Pair<String, String>?>(null) }
+    val htmlSafLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/html")
+    ) { uri ->
+        val payload = pendingHtml
+        pendingHtml = null
+        if (uri == null || payload == null) return@rememberLauncherForActivityResult
+        val ok = runCatching {
+            context.contentResolver.openOutputStream(uri)?.use { out ->
+                out.write(payload.second.toByteArray(Charsets.UTF_8))
+            } ?: error("无法写入所选位置")
+        }.isSuccess
+        val msg = if (ok) "已导出 ${payload.first}" else "导出失败，请换个位置再试"
+        inlineMessage = msg
+        onNotice(msg)
+    }
+
     LaunchedEffect(range) {
-        // ReviewFix P2-4：切换周期立即清空旧周期数据，加载失败亦不保留旧数据
+        val requestedRange = range
+        val cached = rangeCache[requestedRange]
+        if (cached != null) {
+            loadedPair = cached
+            displayedPair = cached
+            loading = false
+            return@LaunchedEffect
+        }
+        // 导出校验仍严格清空 loadedPair，但预览保留上一张 displayedPair 避免切 Tab 时闪出空白转圈
         loading = true
         loadedPair = null
-        val requestedRange = range
-        val res = loadPosterData(requestedRange)
+        val res = loadPosterData(requestedRange)?.takeIf { it.second.range == requestedRange }
+        if (res != null) {
+            rangeCache[requestedRange] = res
+        }
         if (requestedRange == range) {
-            loadedPair = res?.takeIf { it.second.range == requestedRange }
+            loadedPair = res
+            if (res != null) displayedPair = res
             loading = false
+        }
+    }
+
+    // 进场立即并发预热其余周期，切今日 / 近7天 / 近30天实现 0ms 无闪切换
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.coroutineScope {
+            for (other in PngExportRange.entries) {
+                if (other == PngExportRange.LAST_7_DAYS) continue
+                launch {
+                    if (rangeCache.containsKey(other)) return@launch
+                    val preloaded = runCatching { loadPosterData(other) }.getOrNull()
+                        ?.takeIf { it.second.range == other }
+                    if (preloaded != null) {
+                        rangeCache[other] = preloaded
+                    }
+                }
+            }
         }
     }
 
@@ -138,6 +187,12 @@ fun SharePosterScreen(
         loadedData = loadedPair?.second
     )
     val livePosterData: PngPosterData? = matchedData?.copy(
+        modules = selectedModules,
+        hideAppNames = hideAppNames,
+        showWatermark = showWatermark,
+        backgroundMode = backgroundMode
+    )
+    val previewPosterData: PngPosterData? = (matchedData ?: displayedPair?.second)?.copy(
         modules = selectedModules,
         hideAppNames = hideAppNames,
         showWatermark = showWatermark,
@@ -182,7 +237,7 @@ fun SharePosterScreen(
             Column(modifier = Modifier.weight(1f)) {
                 Text(text = "分享长图", style = FreshType.sectionTitle, color = palette.onSurface)
                 Text(
-                    text = "勾选模块即时预览 · 390dp 主流手机分享比例",
+                    text = "勾选模块即时预览 · 支持长图与离线 HTML",
                     style = FreshType.label,
                     color = palette.onSurfaceVariant
                 )
@@ -206,11 +261,11 @@ fun SharePosterScreen(
                 Density(density = baseDensity.density * previewScale, fontScale = 1f)
             }
 
-            if (livePosterData == null && loading) {
+            if (previewPosterData == null && loading) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = palette.primary)
                 }
-            } else if (livePosterData != null) {
+            } else if (previewPosterData != null) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -227,7 +282,7 @@ fun SharePosterScreen(
                             LocalDensity provides previewDensity,
                             LocalForceReduceMotion provides true
                         ) {
-                            PngPosterContent(data = livePosterData)
+                            PngPosterContent(data = previewPosterData)
                         }
                     }
                 }
@@ -314,6 +369,12 @@ fun SharePosterScreen(
                         if (next != range) {
                             range = next
                             selectedModules = next.defaultModules()
+                            // 同步命中预热缓存，避免切 Tab 首帧 loadedPair 与 range 短暂不匹配导致底部按钮闪灰
+                            rangeCache[next]?.let { cached ->
+                                loadedPair = cached
+                                displayedPair = cached
+                                loading = false
+                            }
                         }
                     }
                 )
@@ -369,7 +430,7 @@ fun SharePosterScreen(
                     }
                 }
 
-                // 4. 保存到相册 + 系统分享双按钮（加载中或周期不匹配时严格禁用）
+                // 4. 保存到相册 + 导出 HTML + 系统分享三按钮（加载中或周期不匹配时严格禁用）
                 val canExport = com.screentrace.app.data.export.SharePosterGuard.canExport(
                     loading = loading,
                     exporting = exporting,
@@ -379,10 +440,10 @@ fun SharePosterScreen(
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     PrimaryButton(
-                        text = if (exporting) "生成中…" else "保存到相册",
+                        text = if (exporting) "生成中…" else "存相册",
                         enabled = canExport,
                         onClick = {
                             val pair = loadedPair ?: return@PrimaryButton
@@ -394,7 +455,7 @@ fun SharePosterScreen(
                                 }.getOrNull()
                                 exporting = false
                                 if (bytes == null) {
-                                    inlineMessage = "长图生成失败，请稍后再试" 
+                                    inlineMessage = "长图生成失败，请稍后再试"
                                     return@launch
                                 }
                                 val savedUri = savePosterToGallery(context, pair.first, bytes)
@@ -410,7 +471,21 @@ fun SharePosterScreen(
                                 }
                             }
                         },
-                        modifier = Modifier.weight(1.4f)
+                        modifier = Modifier.weight(1.15f)
+                    )
+                    SecondaryButton(
+                        text = "导出 HTML",
+                        enabled = canExport,
+                        onClick = {
+                            val data = livePosterData ?: return@SecondaryButton
+                            val fileName = com.screentrace.app.data.export.HtmlReportExporter
+                                .fileName(java.time.LocalDateTime.now())
+                            val html = com.screentrace.app.data.export.HtmlReportExporter
+                                .buildFromPoster(data)
+                            pendingHtml = fileName to html
+                            htmlSafLauncher.launch(fileName)
+                        },
+                        modifier = Modifier.weight(1.1f)
                     )
                     SecondaryButton(
                         text = "分享",
@@ -425,14 +500,14 @@ fun SharePosterScreen(
                                 }.getOrNull()
                                 exporting = false
                                 if (bytes == null) {
-                                    inlineMessage = "长图生成失败，请稍后再试" 
+                                    inlineMessage = "长图生成失败，请稍后再试"
                                     return@launch
                                 }
                                 val shared = sharePosterViaSystemSheet(context, pair.first, bytes)
-                                if (!shared) inlineMessage = "无法调起系统分享，请先保存到相册" 
+                                if (!shared) inlineMessage = "无法调起系统分享，请先保存到相册"
                             }
                         },
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(0.85f)
                     )
                 }
             }

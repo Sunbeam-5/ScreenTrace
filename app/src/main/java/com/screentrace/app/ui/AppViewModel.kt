@@ -56,11 +56,14 @@ import java.time.YearMonth
  * 白名单未命中一律常驻（安全默认）——失败/需引导类文案绝不能被几秒抹掉。
  */
 private val TRANSIENT_NOTICE_PREFIXES = listOf(
-    "已导出", "已保存", "已恢复", "云端配置已保存", "连接成功", "已上传", "刚刚已更新", "已复制"
+    "已导出", "已保存", "已恢复", "云端配置已保存", "云端配置与新加密口令已保存",
+    "连接成功", "已上传", "刚刚已更新", "已复制", "已发送",
+    "已新增", "已将", "已删除", "提醒时间已更新", "已清除", "已切回", "已切换", "已并入"
 )
 
 fun isTransientNotice(message: String): Boolean =
-    TRANSIENT_NOTICE_PREFIXES.any { message.startsWith(it) }
+    TRANSIENT_NOTICE_PREFIXES.any { message.startsWith(it) } &&
+        !message.contains("失败")
 
 /** 短时提示带序号：连发同文案也要重启 2.5s 计时（`LaunchedEffect` 的 key 会变）。 */
 data class TransientNotice(val text: String, val seq: Int)
@@ -68,7 +71,7 @@ data class TransientNotice(val text: String, val seq: Int)
 /** CR-30 阶段 B（§7-64）：设置首页分类入口，点入对应三级子页。 */
 enum class SettingsCategory(val title: String, val subtitle: String) {
     DATA("目标与采集", "每日目标、统计口径与权限"),
-    BACKUP("导出与备份", "HTML 报告、本地备份与云同步"),
+    BACKUP("导出与备份", "本地备份、导出 CSV 与云同步"),
     REMINDERS("通知与提醒", "周期总结推送与掉线提醒"),
     APPEARANCE("外观与壁纸", "主题风格、深浅模式与壁纸"),
     ABOUT("关于与诊断", "采集诊断、口径说明与版本")
@@ -449,6 +452,15 @@ class AppViewModel(
     private val _wallpaperConfig = mutableStateOf(WallpaperConfig())
     val wallpaperConfig: State<WallpaperConfig> = _wallpaperConfig
 
+    data class PendingWallpaperPick(
+        val rawBitmap: android.graphics.Bitmap,
+        val preview: ImageBitmap,
+        val analysis: com.screentrace.app.data.wallpaper.WallpaperAnalysis
+    )
+
+    private val _pendingWallpaperPick = mutableStateOf<PendingWallpaperPick?>(null)
+    val pendingWallpaperPick: State<PendingWallpaperPick?> = _pendingWallpaperPick
+
     /** 设置页卡片内的就地反馈（成功/失败都不弹全局横幅）。 */
     private val _wallpaperMessage = mutableStateOf<String?>(null)
     val wallpaperMessage: State<String?> = _wallpaperMessage
@@ -457,6 +469,8 @@ class AppViewModel(
     private val recordedDatesCache = mutableMapOf<YearMonth, Set<LocalDate>>()
     private val _recordedDatesByMonth = mutableStateOf<Map<YearMonth, Set<LocalDate>>>(emptyMap())
     val recordedDatesByMonth: State<Map<YearMonth, Set<LocalDate>>> = _recordedDatesByMonth
+    private val periodCache = mutableMapOf<PeriodType, PeriodSummary>()
+    private val appDetailCache = mutableMapOf<Pair<String, Int>, AppDetailData>()
 
     /** 日期选择器月度有记录日查询（按月缓存，拉取/恢复/切设备重载时清空）。 */
     suspend fun loadRecordedDates(yearMonth: YearMonth): Set<LocalDate> {
@@ -920,6 +934,9 @@ class AppViewModel(
     /** §5.11 入口：从统计页 / 日历页进入周期总结，默认按传入的周期类型。 */
     fun openPeriod(type: PeriodType = _periodType.value) {
         _periodType.value = type
+        periodCache[type]?.let { cached ->
+            _periodState.value = LoadState(data = cached)
+        }
         _page.value = AppPage.Period(returnTo = AppPage.mainOf(_page.value))
         loadPeriod()
     }
@@ -928,6 +945,9 @@ class AppViewModel(
     fun setPeriodType(type: PeriodType) {
         if (type == _periodType.value && _periodState.value.data != null) return
         _periodType.value = type
+        periodCache[type]?.let { cached ->
+            _periodState.value = LoadState(data = cached)
+        }
         loadPeriod()
     }
 
@@ -1102,6 +1122,45 @@ class AppViewModel(
     fun setCustomThemeSeed(argb: Long?) {
         _customThemeSeed.value = argb
         persist(onDone = onWidgetRefresh) { it.setCustomThemeSeed(argb) }
+    }
+
+    /** 原子切换预设风格：先在同一帧同步更新全部内存状态，再单事务落盘，消除「壁纸→预设」瞬时闪回。 */
+    fun selectThemePreset(variant: ThemeVariant) {
+        val currentWp = _wallpaperConfig.value
+        val exitFull = currentWp.enabled &&
+            currentWp.colorScope == com.screentrace.app.data.wallpaper.WallpaperColorScope.FULL_THEME
+        if (exitFull) {
+            _wallpaperConfig.value = currentWp.copy(
+                colorScope = com.screentrace.app.data.wallpaper.WallpaperColorScope.CARDS_ONLY
+            )
+        }
+        _themeVariant.value = variant
+        _customThemeSeed.value = null
+        _dynamicColor.value = false
+        persist(onDone = onWidgetRefresh) { it.applyThemePreset(variant, exitFull) }
+    }
+
+    /** 原子应用自定义种子色：同帧退出壁纸全套主题并单事务落盘，消除「壁纸→种子色」闪回。 */
+    fun applyCustomThemeSeed(argb: Long) {
+        val currentWp = _wallpaperConfig.value
+        val exitFull = currentWp.enabled &&
+            currentWp.colorScope == com.screentrace.app.data.wallpaper.WallpaperColorScope.FULL_THEME
+        if (exitFull) {
+            _wallpaperConfig.value = currentWp.copy(
+                colorScope = com.screentrace.app.data.wallpaper.WallpaperColorScope.CARDS_ONLY
+            )
+        }
+        _customThemeSeed.value = argb
+        persist(onDone = onWidgetRefresh) { it.applyCustomThemeSeed(argb, exitFull) }
+    }
+
+    /** 同步切换至壁纸整套主题。 */
+    fun selectWallpaperFullTheme() {
+        val next = _wallpaperConfig.value.copy(
+            colorScope = com.screentrace.app.data.wallpaper.WallpaperColorScope.FULL_THEME
+        )
+        _wallpaperConfig.value = next
+        persist(onDone = onWidgetRefresh) { it.setWallpaper(next) }
     }
 
     /** §5.8 每日目标：批 7 设置页滑块调用，落 DataStore。 */
@@ -1346,8 +1405,11 @@ class AppViewModel(
     /** 批 14d（1A）：打开单应用详情页（默认近 7 天）。 */
     fun openAppDetail(pkg: String, name: String) {
         if (pkg.isBlank()) return
-        _page.value = AppPage.AppDetail(pkg = pkg, name = name, returnTo = _page.value)
         _appDetailDays.value = 7
+        appDetailCache[pkg to 7]?.let { cached ->
+            _appDetailState.value = LoadState(data = cached)
+        }
+        _page.value = AppPage.AppDetail(pkg = pkg, name = name, returnTo = _page.value)
         loadAppDetail(pkg, 7)
     }
 
@@ -1355,14 +1417,20 @@ class AppViewModel(
         val target = if (days == 30) 30 else 7
         _appDetailDays.value = target
         val cur = _page.value as? AppPage.AppDetail ?: return
+        appDetailCache[cur.pkg to target]?.let { cached ->
+            _appDetailState.value = LoadState(data = cached)
+        }
         loadAppDetail(cur.pkg, target)
     }
 
     fun loadAppDetail(pkg: String? = null, days: Int = _appDetailDays.value) {
         val targetPkg = pkg ?: (_page.value as? AppPage.AppDetail)?.pkg ?: return
         val selection = DateSelection.lastDays(days)
-        val hasExisting = _appDetailState.value.data?.pkg == targetPkg
-        if (!hasExisting) {
+        val cached = appDetailCache[targetPkg to days]
+        val hasExisting = _appDetailState.value.data?.pkg == targetPkg || cached != null
+        if (cached != null) {
+            _appDetailState.value = LoadState(data = cached)
+        } else if (!hasExisting) {
             _appDetailState.value = LoadState(loading = true)
         }
         appDetailJob?.cancel()
@@ -1370,6 +1438,9 @@ class AppViewModel(
             try {
                 val detail = withContext(Dispatchers.IO) {
                     repository.appDetail(targetPkg, selection)
+                }
+                if (detail != null) {
+                    appDetailCache[targetPkg to days] = detail
                 }
                 _appDetailState.value = LoadState(data = detail)
             } catch (e: CancellationException) {
@@ -1444,27 +1515,55 @@ class AppViewModel(
     suspend fun buildPngPosterData(
         range: com.screentrace.app.data.export.PngExportRange,
         appVersion: String
-    ): Pair<String, com.screentrace.app.data.export.PngPosterData>? {
-        return try {
+    ): Pair<String, com.screentrace.app.data.export.PngPosterData>? = withContext(Dispatchers.IO) {
+        try {
             val today = todayProvider()
             val now = java.time.LocalDateTime.now()
             val selection = range.toDateSelection(today)
-            val summary = repository.summary(selection)
-            val daily = repository.dailyTrend(selection)
-            val apps = repository.appRanking(selection, limit = REPORT_APP_LIMIT)
-            val hours = repository.hourlyDistribution(selection)
-            val unlock = repository.metricDetail(MetricKind.UNLOCK, selection)
-            val notification = repository.metricDetail(MetricKind.NOTIFICATION, selection)
-
-            // 趋势卡：今日模式自动补取近 7 天趋势，杜绝 1 根柱子 + "—"
             val trendSelection = if (range == com.screentrace.app.data.export.PngExportRange.TODAY) {
                 DateSelection.Range(today.minusDays(6), today)
             } else {
                 selection
             }
-            val trendDaily = if (trendSelection == selection) daily else repository.dailyTrend(trendSelection)
-            val trendSummary = if (trendSelection == selection) summary else repository.summary(trendSelection)
-            val topAppsPerDay = repository.topAppsPerDay(trendSelection, limit = 3)
+            val yearMonth = YearMonth.from(selection.endDate)
+
+            // 全部独立查询切至 IO 并发执行，彻底消除 7 天 / 30 天串行查库卡顿
+            val (
+                summary,
+                daily,
+                apps,
+                hours,
+                unlock,
+                notification,
+                trendDaily,
+                trendSummary,
+                topAppsPerDay,
+                monthLevels
+            ) = coroutineScope {
+                val summaryDef = async { repository.summary(selection) }
+                val dailyDef = async { repository.dailyTrend(selection) }
+                val appsDef = async { repository.appRanking(selection, limit = REPORT_APP_LIMIT) }
+                val hoursDef = async { repository.hourlyDistribution(selection) }
+                val unlockDef = async { repository.metricDetail(MetricKind.UNLOCK, selection) }
+                val notifDef = async { repository.metricDetail(MetricKind.NOTIFICATION, selection) }
+                val trendDailyDef = if (trendSelection == selection) dailyDef else async { repository.dailyTrend(trendSelection) }
+                val trendSummaryDef = if (trendSelection == selection) summaryDef else async { repository.summary(trendSelection) }
+                val topAppsPerDayDef = async { repository.topAppsPerDay(trendSelection, limit = 3) }
+                val monthLevelsDef = async { repository.monthLevels(yearMonth) }
+
+                PosterQueryBundle(
+                    summary = summaryDef.await(),
+                    daily = dailyDef.await(),
+                    apps = appsDef.await(),
+                    hours = hoursDef.await(),
+                    unlock = unlockDef.await(),
+                    notification = notifDef.await(),
+                    trendDaily = trendDailyDef.await(),
+                    trendSummary = trendSummaryDef.await(),
+                    topAppsPerDay = topAppsPerDayDef.await(),
+                    monthLevels = monthLevelsDef.await()
+                )
+            }
             val trendTitle = if (range == com.screentrace.app.data.export.PngExportRange.TODAY) {
                 "近 7 天日均亮屏"
             } else {
@@ -1488,9 +1587,6 @@ class AppViewModel(
                     qualifiedHourly.eligibleDays
                 ) to "日均"
             }
-
-            val yearMonth = YearMonth.from(selection.endDate)
-            val monthLevels = repository.monthLevels(yearMonth)
 
             val data = com.screentrace.app.data.export.PngPosterData(
                 range = range,
@@ -1619,31 +1715,54 @@ class AppViewModel(
         }
     }
 
-    /** 选图回调：取消或失败都保留原壁纸与参数（§5.4 失败处理）。 */
+    /** 选图回调：先解码预览进入裁切页，取消或失败都保留原壁纸与参数（§5.4 失败处理）。 */
     fun onWallpaperPicked(uri: Uri?) {
         // 取消选择先返回：这个分支不该依赖 store 是否装配，测试也能直接打靶
         if (uri == null) return
         val store = wallpaperStore ?: return
         viewModelScope.launch {
-            val analysis = withContext(Dispatchers.IO) { store.save(uri) }
-            if (analysis == null) {
+            val decoded = withContext(Dispatchers.IO) { store.decodeForPreview(uri) }
+            if (decoded == null) {
                 _wallpaperMessage.value = "图片读取失败，已保留原壁纸"
                 return@launch
             }
-            _wallpaperBitmap.value = withContext(Dispatchers.IO) {
-                store.loadBitmap()?.asImageBitmap()
-            }
-            // CR-20 ②：主色与亮度一起落盘（主色决定卡片配色跟着壁纸走）
-            val next = _wallpaperConfig.value.copy(
-                enabled = true,
-                brightness = analysis.brightness,
-                seedColor = analysis.seedColor
+            val (bmp, analysis) = decoded
+            _pendingWallpaperPick.value = PendingWallpaperPick(
+                rawBitmap = bmp,
+                preview = bmp.asImageBitmap(),
+                analysis = analysis
             )
-            _wallpaperConfig.value = next
-            runCatching { settings?.setWallpaper(next) }
-            onWidgetRefresh?.invoke()
-            _wallpaperMessage.value = "壁纸已应用"
         }
+    }
+
+    /** 裁切页点「应用」后正式落盘并启用新壁纸。 */
+    suspend fun confirmPendingWallpaper(scale: Float, offsetX: Float, offsetY: Float) {
+        val pending = _pendingWallpaperPick.value ?: return
+        val store = wallpaperStore ?: return
+        val ok = withContext(Dispatchers.IO) { store.writeBitmap(pending.rawBitmap) }
+        _pendingWallpaperPick.value = null
+        if (!ok) {
+            _wallpaperMessage.value = "壁纸保存失败，已保留原壁纸"
+            return
+        }
+        _wallpaperBitmap.value = pending.preview
+        val next = _wallpaperConfig.value.copy(
+            enabled = true,
+            brightness = pending.analysis.brightness,
+            seedColor = pending.analysis.seedColor,
+            cropScale = WallpaperTuning.clampCropScale(scale),
+            cropOffsetX = WallpaperTuning.clampCropOffset(offsetX),
+            cropOffsetY = WallpaperTuning.clampCropOffset(offsetY)
+        )
+        _wallpaperConfig.value = next
+        runCatching { settings?.setWallpaper(next) }
+        onWidgetRefresh?.invoke()
+        _wallpaperMessage.value = "壁纸已应用"
+    }
+
+    /** 裁切页取消新选壁纸：丢弃临时预览，保持原壁纸不变。 */
+    fun cancelPendingWallpaper() {
+        _pendingWallpaperPick.value = null
     }
 
     /** 质量加固 #5：滑杆拖动期间仅更新内存态预览，松手后再落盘与刷新小组件。 */
@@ -2047,9 +2166,15 @@ class AppViewModel(
      * [cancelPrevious] = false 供 [applySelection] 使用：它自己就是这个 job，
      * 若在这里再 cancel 一次就是「自己取消自己」（CR-15 评审 P2-5）。
      */
+    private fun invalidatePeriodCache() {
+        periodCache.clear()
+        appDetailCache.clear()
+    }
+
     private fun loadAll(cancelPrevious: Boolean = true) {
         recordedDatesCache.clear()
         _recordedDatesByMonth.value = emptyMap()
+        invalidatePeriodCache()
         if (cancelPrevious) loadJob?.cancel()
         rankingJob?.cancel()
         unlockDetailJob?.cancel()
@@ -2222,8 +2347,10 @@ class AppViewModel(
                         detailUnlock ?: repository.metricDetail(MetricKind.UNLOCK, todayEffective)
                     }
 
-                    val top = todayApps.take(4)
-                    val otherMinutes = todayApps.drop(4).sumOf { it.minutes }
+                    val reconciledTodayApps = com.screentrace.app.uikit.AppBreakdownMath
+                        .reconcileToScreenCap(todayApps, todaySummary.totalScreenUnlockMin)
+                    val top = reconciledTodayApps.take(4)
+                    val otherMinutes = reconciledTodayApps.drop(4).sumOf { it.minutes }
                     val todayTotalMinutes = todayHours.sumOf { it.minutes }
                     val todayNight = UsageCalculator.nightMinutes(todayHours)
                     val dayPercent = com.screentrace.app.uikit.AppBreakdownMath.dayPercent(
@@ -2407,8 +2534,10 @@ class AppViewModel(
                     hourEligibleDays = qualifiedHourly.eligibleDays
                 )
                 if (!period.summary.hasAnyRecord) {
+                    periodCache.remove(type)
                     LoadState(data = null, empty = EmptyReason.NO_EVENT_DATA)
                 } else {
+                    periodCache[type] = period
                     LoadState(data = period)
                 }
             } catch (e: CancellationException) {
@@ -2476,5 +2605,18 @@ class AppViewModel(
         const val REPORT_APP_LIMIT = 20
     }
 }
+
+private data class PosterQueryBundle(
+    val summary: com.screentrace.app.contract.Summary,
+    val daily: List<com.screentrace.app.contract.DailyPoint>,
+    val apps: List<com.screentrace.app.contract.AppUsage>,
+    val hours: List<com.screentrace.app.contract.HourBucket>,
+    val unlock: com.screentrace.app.contract.MetricDetail,
+    val notification: com.screentrace.app.contract.MetricDetail,
+    val trendDaily: List<com.screentrace.app.contract.DailyPoint>,
+    val trendSummary: com.screentrace.app.contract.Summary,
+    val topAppsPerDay: Map<LocalDate, List<com.screentrace.app.contract.AppUsage>>,
+    val monthLevels: List<com.screentrace.app.contract.CalendarLevel>
+)
 
 private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)

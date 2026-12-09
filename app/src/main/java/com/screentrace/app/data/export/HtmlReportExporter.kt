@@ -185,7 +185,11 @@ object HtmlReportExporter {
                     val percent = if (appsTotal > 0) app.minutes * 100 / appsTotal else 0
                     val color = CHART_COLORS[index % CHART_COLORS.size]
                     val label = if (input.hideAppNames) "应用 ${index + 1}" else app.name
-                    val catText = app.categoryLabel
+                    val catText = if (input.hideAppNames && app.categoryLabel != app.category.label) {
+                        "自定义分类"
+                    } else {
+                        app.categoryLabel
+                    }
                     appendLine(
                         "<tr>" +
                             "<td><div class=\"app-cell\"><span class=\"dot\" style=\"background:$color\"></span>" +
@@ -262,6 +266,270 @@ object HtmlReportExporter {
             appendLine("<li>本报告为离线单文件，不含任何外部资源与脚本，断网与打印均可正常阅读。</li>")
             appendLine("</ul>")
             appendLine("</section>")
+
+            appendLine("</main>")
+            appendLine("</body>")
+            appendLine("</html>")
+        }
+    }
+
+    /**
+     * v1.1.0：分享长图的离线 HTML 版本，复用同一份 [PngPosterData] 与勾选的 6 大模块。
+     * 硬约束同 [build]：零脚本、零外链、支持深浅色与打印，勾选隐藏应用名时同步脱敏自定义分类名。
+     */
+    fun buildFromPoster(data: PngPosterData, deviceLabel: String? = null): String {
+        val s = data.summary
+        val appsTotal = data.apps.sumOf { it.minutes }
+        val maxDaily = data.trendDaily.maxOfOrNull { if (it.recorded) it.minutes else 0 } ?: 0
+        val maxHour = data.hours.maxOfOrNull { it.minutes } ?: 0
+        val modules = data.modules
+
+        return buildString {
+            appendLine("<!DOCTYPE html>")
+            appendLine("<html lang=\"zh-CN\">")
+            appendLine("<head>")
+            appendLine("<meta charset=\"utf-8\">")
+            appendLine("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">")
+            appendLine("<title>屏迹 · 使用报告</title>")
+            appendLine("<style>")
+            appendLine(CSS)
+            appendLine("</style>")
+            appendLine("</head>")
+            appendLine("<body>")
+            appendLine("<main>")
+
+            // ---- Hero 头部卡片 ----
+            appendLine("<header class=\"hero\">")
+            appendLine("<div class=\"hero-top\">")
+            appendLine("<span class=\"brand\">屏迹 ScreenTrace</span>")
+            deviceLabel?.takeIf { it.isNotBlank() }?.let { dev ->
+                appendLine("<span class=\"pill\">${escape(dev)}</span>")
+            }
+            appendLine("</div>")
+            appendLine("<h1>屏迹 · ${escape(data.range.label)}使用报告</h1>")
+            appendLine("<div class=\"hero-meta\">")
+            appendLine("<span class=\"range-pill\">${escape(data.rangeLabel)}</span>")
+            appendLine("<span class=\"meta-text\">导出时间 ${escape(data.exportedAt)} · v${escape(data.appVersion)}</span>")
+            appendLine("</div>")
+            appendLine("</header>")
+
+            if (!data.hasAnyContent) {
+                appendLine("<section class=\"card-block\"><p class=\"empty\">该区间没有可用记录。</p></section>")
+                appendLine("</main></body></html>")
+                return@buildString
+            }
+
+            // ---- 模块 1：目标圆环（核心概览 + 目标进度）----
+            if (PngExportModule.HERO_RING in modules) {
+                val isSingleDay = data.range == PngExportRange.TODAY
+                val mainMinutes = if (isSingleDay) s.totalScreenUnlockMin else s.averageScreenUnlockMin
+                val mainLabel = if (isSingleDay) "今日屏幕使用" else "完整日日均"
+                val mainValueText = mainMinutes?.let { UsageCalculator.formatDuration(it) } ?: "—"
+                appendLine("<section class=\"card-block\">")
+                appendLine("<div class=\"sec-head\"><h2>使用概览</h2><span class=\"sec-sub\">有记录 ${s.recordedDays} / ${s.totalDays} 天</span></div>")
+                appendLine("<div class=\"kpi-grid\">")
+                appendLine(kpiCard(mainLabel, mainValueText, accent = true))
+                if (!isSingleDay) {
+                    appendLine(kpiCard("区间合计", UsageCalculator.formatDuration(s.totalScreenUnlockMin)))
+                } else {
+                    val dayPct = data.dayPercent?.let { "$it%" } ?: "—"
+                    appendLine(kpiCard("日间占比 (06–22时)", dayPct))
+                }
+                appendLine("</div>")
+                if (data.dailyGoalMin > 0 && mainMinutes != null) {
+                    val pct = (mainMinutes * 100 / data.dailyGoalMin).coerceAtLeast(0)
+                    val over = mainMinutes > data.dailyGoalMin
+                    val fillClass = if (over) "fill over" else "fill"
+                    appendLine("<div class=\"goal-box\">")
+                    appendLine(
+                        "<div class=\"goal-head\"><span>每日目标进度</span>" +
+                            "<span class=\"num\">${escape(UsageCalculator.formatDuration(mainMinutes))} / " +
+                            "${escape(UsageCalculator.formatDuration(data.dailyGoalMin))}（$pct%）</span></div>"
+                    )
+                    appendLine("<span class=\"track\"><span class=\"$fillClass\" style=\"width:${pct.coerceAtMost(100)}%\"></span></span>")
+                    appendLine("</div>")
+                }
+                appendLine("</section>")
+            }
+
+            // ---- 模块 2：解锁与通知 ----
+            if (PngExportModule.UNLOCK_NOTIFICATION in modules) {
+                val unlockText = data.unlock?.total?.let { "$it 次" }
+                    ?: if (s.averageUnlocks > 0) "日均 ${s.averageUnlocks} 次" else "—"
+                val notifText = data.notification?.total?.let { "$it 条" } ?: "—"
+                appendLine("<section class=\"card-block\">")
+                appendLine("<div class=\"sec-head\"><h2>解锁与通知</h2><span class=\"sec-sub\">${escape(data.range.label)}</span></div>")
+                appendLine("<div class=\"kpi-grid\">")
+                appendLine(kpiCard("解锁次数", unlockText))
+                appendLine(kpiCard("通知数量", notifText))
+                appendLine("</div>")
+                appendLine("</section>")
+            }
+
+            // ---- 模块 3：应用构成 ----
+            if (PngExportModule.APP_BREAKDOWN in modules && data.apps.isNotEmpty()) {
+                appendLine("<section class=\"card-block\">")
+                appendLine("<div class=\"sec-head\"><h2>应用构成</h2><span class=\"sec-sub\">共 ${data.apps.size} 款</span></div>")
+                if (data.hideAppNames) {
+                    appendLine("<p class=\"sub\">已隐藏应用名称与自定义分类名，仅显示占比与颜色。</p>")
+                }
+                appendLine("<table class=\"data-table app-table\">")
+                appendLine("<thead><tr><th>应用</th><th>分类</th><th>时长</th><th>占比</th></tr></thead>")
+                appendLine("<tbody>")
+                data.apps.forEachIndexed { index, app ->
+                    val percent = if (appsTotal > 0) app.minutes * 100 / appsTotal else 0
+                    val color = CHART_COLORS[index % CHART_COLORS.size]
+                    val label = if (data.hideAppNames) "应用 ${index + 1}" else app.name
+                    val catText = if (data.hideAppNames && app.categoryLabel != app.category.label) {
+                        "自定义分类"
+                    } else {
+                        app.categoryLabel
+                    }
+                    appendLine(
+                        "<tr>" +
+                            "<td><div class=\"app-cell\"><span class=\"dot\" style=\"background:$color\"></span>" +
+                            "<span class=\"app-name\">${escape(label)}</span></div>" +
+                            "<span class=\"mini-track\"><span class=\"mini-fill\" style=\"width:${percent.coerceIn(0, 100)}%;background:$color\"></span></span></td>" +
+                            "<td><span class=\"cat-pill\">${escape(catText)}</span></td>" +
+                            "<td class=\"num\">${escape(UsageCalculator.formatDuration(app.minutes))}</td>" +
+                            "<td>$percent%</td>" +
+                            "</tr>"
+                    )
+                }
+                appendLine("</tbody></table>")
+                appendLine(
+                    "<p class=\"footnote\">应用时长合计 ${escape(UsageCalculator.formatDuration(appsTotal))}；" +
+                        "各应用相加可能大于屏幕使用合计（同一时段多个应用并行时各自计数）。</p>"
+                )
+                appendLine("</section>")
+            }
+
+            // ---- 模块 4：每日趋势 ----
+            if (PngExportModule.DAILY_TREND in modules && data.trendDaily.isNotEmpty()) {
+                val goalRef = data.dailyGoalMin.takeIf { it > 0 }
+                val chartMax = maxOf(maxDaily, goalRef ?: 0).coerceAtLeast(1)
+                val avgSub = data.trendAverageMin?.let { "日均 ${UsageCalculator.formatDuration(it)}" }
+                    ?: "共 ${data.trendDaily.count { it.recorded }} 天有记录"
+                appendLine("<section class=\"card-block\">")
+                appendLine("<div class=\"sec-head\"><h2>${escape(data.trendTitle)}</h2><span class=\"sec-sub\">${escape(avgSub)}</span></div>")
+                if (data.trendDaily.size > 1) {
+                    appendLine("<div class=\"daily-chart\">")
+                    if (goalRef != null) {
+                        val goalBottom = (goalRef * 100 / chartMax).coerceIn(5, 96)
+                        appendLine(
+                            "<div class=\"goal-line\" style=\"bottom:$goalBottom%\">" +
+                                "<span>目标 ${escape(UsageCalculator.formatDuration(goalRef))}</span></div>"
+                        )
+                    }
+                    appendLine("<div class=\"daily-bars\">")
+                    data.trendDaily.forEach { point ->
+                        val minutes = if (point.recorded) point.minutes else 0
+                        val height = if (point.recorded && minutes > 0) {
+                            (minutes * 100 / chartMax).coerceIn(4, 100)
+                        } else 0
+                        val over = goalRef != null && point.recorded && minutes > goalRef
+                        val barClass = when {
+                            !point.recorded || minutes == 0 -> "dbar empty-bar"
+                            over -> "dbar over"
+                            else -> "dbar"
+                        }
+                        appendLine(
+                            "<div class=\"dcol\">" +
+                                "<span class=\"dtrack\"><span class=\"$barClass\" style=\"height:$height%\"></span></span>" +
+                                "<span class=\"dlabel\">${point.date.dayOfMonth}</span>" +
+                                "</div>"
+                        )
+                    }
+                    appendLine("</div></div>")
+                }
+                appendLine("<table class=\"data-table\">")
+                appendLine("<thead><tr><th>日期</th><th>时长</th><th class=\"bar-col\">占比</th></tr></thead>")
+                appendLine("<tbody>")
+                data.trendDaily.forEach { point ->
+                    val minutes = if (point.recorded) point.minutes else 0
+                    val width = if (maxDaily > 0 && point.recorded) (minutes * 100 / maxDaily).coerceIn(0, 100) else 0
+                    val overClass = if (goalRef != null && point.recorded && minutes > goalRef) " over" else ""
+                    appendLine(
+                        "<tr><td class=\"num\">${escape(dayLabel(point))}</td>" +
+                            "<td class=\"num\">${if (point.recorded) escape(UsageCalculator.formatDuration(minutes)) else "<span class=\"muted\">无记录</span>"}</td>" +
+                            "<td class=\"bar-col\"><span class=\"track\"><span class=\"fill$overClass\" style=\"width:$width%\"></span></span></td></tr>"
+                    )
+                }
+                appendLine("</tbody></table>")
+                appendLine("</section>")
+            }
+
+            // ---- 模块 5：时段分布 ----
+            if (PngExportModule.PERIOD_DISTRIBUTION in modules &&
+                (data.periods.any { it > 0 } || data.hours.any { it.minutes > 0 })
+            ) {
+                val periodNames = listOf("凌晨", "上午", "下午", "晚间")
+                val periodTotal = data.periods.sum().coerceAtLeast(1)
+                appendLine("<section class=\"card-block\">")
+                appendLine("<div class=\"sec-head\"><h2>时段分布</h2><span class=\"sec-sub\">${escape(data.periodSubtitle)}</span></div>")
+                if (data.periods.size == 4) {
+                    appendLine("<div class=\"period-grid\">")
+                    periodNames.forEachIndexed { idx, name ->
+                        val min = data.periods[idx]
+                        val pct = min * 100 / periodTotal
+                        appendLine(
+                            "<div class=\"period-card\">" +
+                                "<span class=\"pk\">${escape(name)}</span>" +
+                                "<span class=\"pv num\">$pct%</span>" +
+                                "<span class=\"ps num\">${escape(UsageCalculator.formatDuration(min))}</span>" +
+                                "</div>"
+                        )
+                    }
+                    appendLine("</div>")
+                }
+                if (data.hours.any { it.minutes > 0 }) {
+                    val byHour = data.hours.associateBy { it.hour }
+                    val peakHour = data.hours.maxByOrNull { it.minutes }?.hour
+                    appendLine("<div class=\"hours\">")
+                    for (h in 0..23) {
+                        val bucketMin = byHour[h]?.minutes ?: 0
+                        val height = if (maxHour > 0 && bucketMin > 0) (bucketMin * 100 / maxHour).coerceIn(6, 100) else 0
+                        val peakClass = if (h == peakHour && bucketMin > 0) " peak" else ""
+                        appendLine(
+                            "<div class=\"hour\">" +
+                                "<span class=\"hbar\"><span class=\"hfill$peakClass\" style=\"height:$height%\"></span></span>" +
+                                "<span class=\"hlabel num\">${if (h % 3 == 0) "$h" else ""}</span>" +
+                                "</div>"
+                        )
+                    }
+                    appendLine("</div>")
+                }
+                appendLine("</section>")
+            }
+
+            // ---- 模块 6：月度日历 ----
+            if (PngExportModule.MONTH_CALENDAR in modules && data.monthLevels.isNotEmpty()) {
+                val ym = data.yearMonth
+                val byDay = data.monthLevels.associateBy { it.date.dayOfMonth }
+                val firstDayOffset = ym.atDay(1).dayOfWeek.value - 1 // 周一=0 .. 周日=6
+                appendLine("<section class=\"card-block\">")
+                appendLine("<div class=\"sec-head\"><h2>月度日历</h2><span class=\"sec-sub\">${ym.year}年${ym.monthValue}月</span></div>")
+                appendLine("<div class=\"cal-grid\">")
+                listOf("一", "二", "三", "四", "五", "六", "日").forEach { w ->
+                    appendLine("<span class=\"cal-wk\">$w</span>")
+                }
+                repeat(firstDayOffset) { appendLine("<span class=\"cal-cell empty\"></span>") }
+                for (day in 1..ym.lengthOfMonth()) {
+                    val lv = byDay[day]
+                    val levelClass = if (lv != null && lv.recorded) "lv-${lv.level.coerceIn(0, 4)}" else "lv-none"
+                    appendLine("<span class=\"cal-cell $levelClass num\">$day</span>")
+                }
+                appendLine("</div>")
+                appendLine("</section>")
+            }
+
+            if (data.showWatermark) {
+                appendLine("<section class=\"card-block notes-card\">")
+                appendLine("<ul class=\"notes\">")
+                appendLine("<li>由 屏迹 ScreenTrace v${escape(data.appVersion)} 生成 · 离线单文件，不含任何外部资源与脚本。</li>")
+                appendLine("</ul>")
+                appendLine("</section>")
+            }
 
             appendLine("</main>")
             appendLine("</body>")
@@ -426,6 +694,18 @@ object HtmlReportExporter {
         .hlabel { font-size: 10px; color: var(--muted); margin-top: 4px; min-height: 14px; }
         .notes { margin: 8px 0 0; padding-left: 18px; font-size: 12px; color: var(--muted); }
         .notes li { margin: 4px 0; }
+        .cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+        .cal-wk { text-align: center; font-size: 11px; color: var(--muted); padding-bottom: 4px; }
+        .cal-cell {
+            aspect-ratio: 1 / 1; border-radius: 10px; display: flex; align-items: center; justify-content: center;
+            font-size: 12px; font-weight: 500; background: var(--surface-soft); color: var(--muted);
+        }
+        .cal-cell.empty { background: transparent; }
+        .cal-cell.lv-0 { background: var(--surface-soft); color: var(--ink); }
+        .cal-cell.lv-1 { background: rgba(27, 107, 90, 0.22); color: var(--ink); }
+        .cal-cell.lv-2 { background: rgba(27, 107, 90, 0.45); color: var(--ink); }
+        .cal-cell.lv-3 { background: rgba(27, 107, 90, 0.72); color: #FFFFFF; }
+        .cal-cell.lv-4 { background: var(--primary); color: #FFFFFF; }
         @media (max-width: 480px) {
             .period-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
         }

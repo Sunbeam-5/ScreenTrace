@@ -1,6 +1,8 @@
 package com.screentrace.app.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,6 +15,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Icon
@@ -28,10 +31,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.screentrace.app.data.sync.SyncManager
 import com.screentrace.app.data.sync.deviceBackupSummary
@@ -41,16 +50,11 @@ import com.screentrace.app.theme.LocalFreshPalette
 import kotlinx.coroutines.launch
 
 /**
- * §5.2 CR-20 ① / CR-21 ①③：顶栏「切换设备」点开的**设备列表面板**浮层。
+ * §5.2 CR-20 ① / CR-21 ①③：顶栏「切换设备」点开的**设备列表面板**浮层（v1.1 视觉重制）。
  *
- * 不是新页面、不写路由：只是顶栏下方浮出一块面板，列出各设备并按需展开只读摘要。
- * 数据来源是批 C 的两个只读 API——**只在面板被点开时**发一次网络请求（`LaunchedEffect(Unit)`），
- * 之后点设备才下载摘要。
- *
- * CR-21 给它加了两样：
- * - **机型**（§5.10 批 C 以来列表只显示短 ID，用户认不出哪台是哪台）；
- * - 两枚**真实动作**：「切换到此设备」（数据拉到本地、整个 App 切过去）与
- *   「合并到本机」（累加并入本机数据，二次确认）。
+ * 保留既有只读拉取、切换设备与合并二次确认能力，全面升级为现代分组卡片风格：
+ * - 顶部微标题 + 圆形轻底色操作按钮
+ * - 每台设备独立圆角卡片 + 手机矢量徽标 + 「本机 / 当前」胶囊标签 + 紧凑横向操作胶囊
  */
 @Composable
 fun DevicePanel(
@@ -58,7 +62,7 @@ fun DevicePanel(
     onListDevices: suspend () -> SyncManager.DevicesResult,
     onRefreshDevices: (suspend () -> SyncManager.DevicesResult)? = null,
     onInspectDevice: suspend (String) -> SyncManager.DownloadedBackup,
-    /** CR-21 ③：当前正在查看哪台设备（用于标「· 当前」）。 */
+    /** CR-21 ③：当前正在查看哪台设备（用于标「当前」徽章）。 */
     currentDeviceId: String,
     /** CR-21 ③：切换设备；返回一句给用户看的结果文案。 */
     onSwitchDevice: suspend (String) -> String,
@@ -90,9 +94,9 @@ fun DevicePanel(
 
     Column(
         modifier = modifier
-            .widthIn(min = 280.dp, max = 320.dp)
+            .widthIn(min = 300.dp, max = 340.dp)
             .shadow(
-                elevation = if (palette.darkTheme) 0.dp else 8.dp,
+                elevation = if (palette.darkTheme) 0.dp else 12.dp,
                 shape = RoundedCornerShape(28.dp),
                 ambientColor = palette.shadow,
                 spotColor = palette.shadow
@@ -100,23 +104,36 @@ fun DevicePanel(
             .clip(RoundedCornerShape(28.dp))
             // CR-20 ③：浮层底色用不透明的 panelSurface（否则壁纸透上来会与文字叠字）
             .background(palette.panelSurface)
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+            .border(1.dp, palette.outline.copy(alpha = 0.28f), RoundedCornerShape(28.dp))
+            .padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        // ---- 顶栏 ----
         Row(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text(
-                text = "切换设备",
-                style = FreshType.body,
-                color = palette.onSurface,
-                modifier = Modifier.weight(1f)
-            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(1.dp)
+            ) {
+                Text(
+                    text = "切换设备",
+                    style = FreshType.sectionTitle,
+                    color = palette.onSurface
+                )
+                Text(
+                    text = "云端多设备备份与合并",
+                    style = FreshType.label,
+                    color = palette.onSurfaceVariant
+                )
+            }
             Box(
                 modifier = Modifier
-                    .size(40.dp)
+                    .size(36.dp)
                     .clip(CircleShape)
+                    .background(palette.surfaceVariant)
                     .semantics {
                         contentDescription = "刷新云端设备列表"
                         role = Role.Button
@@ -143,13 +160,14 @@ fun DevicePanel(
                     imageVector = Icons.Default.Refresh,
                     contentDescription = null,
                     tint = palette.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(18.dp)
                 )
             }
             Box(
                 modifier = Modifier
-                    .size(40.dp)
+                    .size(36.dp)
                     .clip(CircleShape)
+                    .background(palette.surfaceVariant)
                     .semantics {
                         contentDescription = "关闭设备面板"
                         role = Role.Button
@@ -161,97 +179,225 @@ fun DevicePanel(
                     imageVector = Icons.Default.Close,
                     contentDescription = null,
                     tint = palette.onSurface,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(18.dp)
                 )
             }
         }
 
-        // CR-21 补记：动作结果提示**置于设备列表之前**。
-        // 原先渲染在列表末尾，列表一长就被顶出屏幕——真机 dump 与截图都看不到
-        // 「已并入 N 天的数据」，用户以为没生效（§5.10 / §7-46）。
-        actionMessage?.let {
-            Text(text = it, style = FreshType.label, color = palette.onSurface)
+        // CR-21 补记：动作结果提示置于设备列表之前，避免列表过长时被顶出视野
+        actionMessage?.let { msg ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(palette.primaryContainer)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Check,
+                    contentDescription = null,
+                    tint = palette.onPrimaryContainer,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = msg,
+                    style = FreshType.label,
+                    color = palette.onPrimaryContainer
+                )
+            }
         }
 
         when {
-            busy -> Text(
-                text = "正在读取设备列表…",
-                style = FreshType.label,
-                color = palette.onSurfaceVariant
-            )
-            error != null -> Text(
-                text = "读取失败：$error",
-                style = FreshType.label,
-                color = palette.error
-            )
-            devices.isNullOrEmpty() -> Text(
-                text = "远端暂无其它设备的备份",
-                style = FreshType.label,
-                color = palette.onSurfaceVariant
-            )
-            else -> devices.orEmpty().forEach { device ->
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .clickable(
-                            enabled = !busy && device.fileCount > 0
+            busy -> Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(palette.surfaceVariant.copy(alpha = 0.55f))
+                    .padding(horizontal = 14.dp, vertical = 16.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "正在读取云端设备列表…",
+                    style = FreshType.label,
+                    color = palette.onSurfaceVariant
+                )
+            }
+            error != null -> Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(palette.overTargetSurface)
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
+            ) {
+                Text(
+                    text = "读取失败：$error",
+                    style = FreshType.label,
+                    color = palette.error
+                )
+            }
+            devices.isNullOrEmpty() -> Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(palette.surfaceVariant.copy(alpha = 0.55f))
+                    .padding(horizontal = 14.dp, vertical = 16.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "远端暂无其它设备的备份",
+                    style = FreshType.label,
+                    color = palette.onSurfaceVariant
+                )
+            }
+            else -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                devices.orEmpty().forEach { device ->
+                    val isCurrent = device.deviceId == currentDeviceId
+                    val cardBg = if (isCurrent) {
+                        palette.primaryContainer.copy(alpha = 0.36f)
+                    } else {
+                        palette.surfaceVariant.copy(alpha = 0.55f)
+                    }
+                    val cardBorder = if (isCurrent) {
+                        palette.primary.copy(alpha = 0.65f)
+                    } else {
+                        palette.outline.copy(alpha = 0.16f)
+                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(cardBg)
+                            .border(1.dp, cardBorder, RoundedCornerShape(20.dp))
+                            .clickable(enabled = !busy && device.fileCount > 0) {
+                                scope.launch {
+                                    busy = true
+                                    summary = deviceBackupSummary(onInspectDevice(device.deviceId))
+                                    busy = false
+                                }
+                            }
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            scope.launch {
-                                busy = true
-                                summary = deviceBackupSummary(onInspectDevice(device.deviceId))
-                                busy = false
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (isCurrent) palette.primary else palette.surface),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                DevicePhoneGlyph(
+                                    tint = if (isCurrent) palette.onPrimary else palette.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = device.label,
+                                        style = FreshType.body,
+                                        color = palette.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    if (device.isLocal) {
+                                        DeviceBadgePill(
+                                            text = "本机",
+                                            containerColor = palette.chipSurface,
+                                            contentColor = palette.chipOn
+                                        )
+                                    }
+                                    if (isCurrent) {
+                                        DeviceBadgePill(
+                                            text = "当前",
+                                            containerColor = palette.primary,
+                                            contentColor = palette.onPrimary
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = buildString {
+                                        if (!device.isLegacy && device.model == null) append("机型未知 · ")
+                                        append("${device.fileCount} 份备份 · ${device.latestName ?: "尚未上传"}")
+                                    },
+                                    style = FreshType.label,
+                                    color = palette.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    Text(
-                        // CR-21 ①：label 已经是「机型优先」的显示名（拿不到机型才回落短 ID）。
-                        // LEGACY_LABEL 已含「旧备份」，不再叠后缀。
-                        text = buildString {
-                            append(device.label)
-                            if (device.isLocal) append(" · 本机")
-                            if (device.deviceId == currentDeviceId) append(" · 当前")
-                        },
-                        style = FreshType.body,
-                        color = palette.onSurface
-                    )
-                    Text(
-                        text = buildString {
-                            if (!device.isLegacy && device.model == null) append("机型未知 · ")
-                            append("${device.fileCount} 份备份 · ${device.latestName ?: "尚未上传"}")
-                        },
-                        style = FreshType.label,
-                        color = palette.onSurfaceVariant
-                    )
-                    // CR-21 ②③：两枚真实动作按钮（合并需二次确认，弹层在下面）
-                    // 面板窄（280~320dp），纵向排一行一个，避免文案折行（真机实测）
-                    DeviceActionRow(
-                        switchText = if (device.isLocal) "切回本机" else "切换到此设备",
-                        switchEnabled = !busy && (device.isLocal || device.fileCount > 0),
-                        mergeEnabled = !busy && !device.isLocal && device.fileCount > 0,
-                        onSwitch = {
-                            scope.launch {
-                                busy = true
-                                actionMessage = onSwitchDevice(device.deviceId)
-                                busy = false
+
+                        // 紧凑横向动作胶囊
+                        val switchEnabled = !busy && !isCurrent && (device.isLocal || device.fileCount > 0)
+                        val mergeEnabled = !busy && !device.isLocal && device.fileCount > 0
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            DeviceCompactPillButton(
+                                text = when {
+                                    isCurrent -> "正在查看"
+                                    device.isLocal -> "切回本机"
+                                    else -> "切换查看"
+                                },
+                                emphasized = !isCurrent,
+                                enabled = switchEnabled,
+                                onClick = {
+                                    scope.launch {
+                                        busy = true
+                                        actionMessage = onSwitchDevice(device.deviceId)
+                                        busy = false
+                                    }
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (!device.isLocal) {
+                                DeviceCompactPillButton(
+                                    text = "合并到本机",
+                                    emphasized = false,
+                                    enabled = mergeEnabled,
+                                    onClick = { mergeTarget = device },
+                                    modifier = Modifier.weight(1f)
+                                )
                             }
-                        },
-                        onMerge = { mergeTarget = device },
-                        stacked = true
-                    )
+                        }
+                    }
                 }
             }
         }
 
-        summary?.let {
-            Text(text = it, style = FreshType.label, color = palette.onSurfaceVariant)
+        summary?.let { text ->
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(palette.surfaceVariant.copy(alpha = 0.65f))
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(text = "备份摘要", style = FreshType.label, color = palette.primary)
+                Text(text = text, style = FreshType.label, color = palette.onSurfaceVariant)
+            }
         }
+
         Text(
-            text = "点一行看摘要；「切换到此设备」把它的数据拉到本地并整页切换；「合并到本机」按累加口径并入本机数据。",
+            text = "轻点设备卡可预览云端备份摘要；合并将按累加口径并入本机。",
             style = FreshType.label,
-            color = palette.onSurfaceVariant
+            color = palette.onSurfaceMuted
         )
     }
 
@@ -268,6 +414,88 @@ fun DevicePanel(
                     busy = false
                 }
             }
+        )
+    }
+}
+
+@Composable
+private fun DeviceBadgePill(
+    text: String,
+    containerColor: Color,
+    contentColor: Color
+) {
+    Box(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(containerColor)
+            .padding(horizontal = 7.dp, vertical = 2.dp)
+    ) {
+        Text(text = text, style = FreshType.label, color = contentColor, maxLines = 1)
+    }
+}
+
+@Composable
+private fun DeviceCompactPillButton(
+    text: String,
+    emphasized: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalFreshPalette.current
+    val bg = when {
+        !enabled -> palette.track.copy(alpha = 0.65f)
+        emphasized -> palette.primary
+        else -> palette.surface
+    }
+    val fg = when {
+        !enabled -> palette.onSurfaceMuted
+        emphasized -> palette.onPrimary
+        else -> palette.onSurface
+    }
+    Box(
+        modifier = modifier
+            .clip(CircleShape)
+            .background(bg)
+            .then(
+                if (!emphasized && enabled) {
+                    Modifier.border(1.dp, palette.outline.copy(alpha = 0.25f), CircleShape)
+                } else Modifier
+            )
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = text,
+            style = FreshType.label,
+            color = fg,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun DevicePhoneGlyph(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val stroke = size.minDimension * 0.11f
+        val left = size.width * 0.22f
+        val top = size.height * 0.10f
+        val w = size.width * 0.56f
+        val h = size.height * 0.80f
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset(left, top),
+            size = Size(w, h),
+            cornerRadius = CornerRadius(size.minDimension * 0.16f),
+            style = Stroke(width = stroke)
+        )
+        drawLine(
+            color = tint,
+            start = Offset(size.width * 0.40f, size.height * 0.78f),
+            end = Offset(size.width * 0.60f, size.height * 0.78f),
+            strokeWidth = stroke
         )
     }
 }

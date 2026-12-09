@@ -104,4 +104,36 @@ class AppBreakdownMathTest {
         assertEquals(AppBreakdownMath.DayNightSplit(0, 100), AppBreakdownMath.dayNightSplit(0))
         assertEquals(AppBreakdownMath.DayNightSplit(100, 0), AppBreakdownMath.dayNightSplit(100))
     }
+
+    @Test
+    fun `reconcileToScreenCap 在应用合计高于亮屏时长时按比例收敛到亮屏上限`() {
+        // 真机回归样本：使用时间 2h29min (149m)，原始应用合计 2h37min (157m)
+        val raw = listOf(
+            app("A", 62),
+            app("B", 41),
+            app("C", 27),
+            app("D", 16),
+            app("E", 11)
+        )
+        assertEquals(157, raw.sumOf { it.minutes })
+        val reconciled = AppBreakdownMath.reconcileToScreenCap(raw, capMinutes = 149)
+        assertEquals(149, reconciled.sumOf { it.minutes })
+        // 保持原有降序排列
+        assertEquals(listOf("A", "B", "C", "D", "E"), reconciled.map { it.name })
+        assertTrue(reconciled.zipWithNext().all { (a, b) -> a.minutes >= b.minutes })
+    }
+
+    @Test
+    fun `reconcileToScreenCap 在应用合计未超亮屏时长时原样返回`() {
+        val raw = listOf(app("A", 60), app("B", 40))
+        val reconciled = AppBreakdownMath.reconcileToScreenCap(raw, capMinutes = 120)
+        assertEquals(raw, reconciled)
+    }
+
+    @Test
+    fun `reconcileToScreenCap 上限非正或空列表时安全返回`() {
+        val raw = listOf(app("A", 30))
+        assertEquals(raw, AppBreakdownMath.reconcileToScreenCap(raw, capMinutes = 0))
+        assertTrue(AppBreakdownMath.reconcileToScreenCap(emptyList(), capMinutes = 100).isEmpty())
+    }
 }

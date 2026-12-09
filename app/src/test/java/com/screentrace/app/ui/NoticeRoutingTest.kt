@@ -20,7 +20,17 @@ class NoticeRoutingTest {
             "连接成功",
             "已上传 screen-time-backup.json",
             "刚刚已更新",
-            "已复制"
+            "已复制",
+            "已发送测试通知，请查看状态栏",
+            "已新增分类「学习」",
+            "已将「学习」重命名为「阅读」",
+            "已删除分类「阅读」，相关应用已恢复默认分类",
+            "提醒时间已更新为 20:00",
+            "云端配置与新加密口令已保存",
+            "已清除云端加密口令",
+            "已切回本机",
+            "已切换到该设备",
+            "已并入 3 天的数据，已自动上传一次"
         ).forEach { message ->
             assertTrue("$message 应走 2.5s 短时条", isTransientNotice(message))
         }
@@ -40,7 +50,8 @@ class NoticeRoutingTest {
             "报告生成失败，请稍后再试",
             "该时段尚无数据，请先拉取",
             "Shizuku 服务未运行，请先安装并启动 Shizuku",
-            "没有找到系统授权页，请手动到系统设置里开启"
+            "没有找到系统授权页，请手动到系统设置里开启",
+            "已并入 3 天的数据，自动上传失败（本机合并已保留）"
         ).forEach { message ->
             assertFalse("$message 必须常驻，不能被几秒抹掉", isTransientNotice(message))
         }

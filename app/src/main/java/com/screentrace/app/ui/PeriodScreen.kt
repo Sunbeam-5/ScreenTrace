@@ -197,7 +197,7 @@ private fun PeriodContent(
         if (period.type == PeriodType.YEAR) {
             MonthlyBarChart(months = period.monthTrend, resetKey = resetKey)
         } else {
-            CapsuleBarChart(points = period.trend, resetKey = resetKey)
+            CapsuleBarChart(points = period.trend, resetKey = resetKey, showDayApps = false)
         }
     }
 

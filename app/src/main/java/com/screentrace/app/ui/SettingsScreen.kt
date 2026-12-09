@@ -6,7 +6,20 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.size
@@ -57,6 +70,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.defaultMinSize
@@ -244,15 +258,13 @@ fun SettingsScreen(
             GoalGroup(
                 dailyGoalMin = dailyGoalMin,
                 onDailyGoalChange = onDailyGoalChange,
+                lowThresholdMin = lowThresholdMin,
+                onLowThresholdChange = onLowThresholdChange,
                 pullFrequency = pullFrequency,
                 onPullFrequencyChange = onPullFrequencyChange,
                 lastPulledAt = lastPulledAt,
                 pulling = pulling,
                 onPullNow = onPullNow
-            )
-            ThresholdGroup(
-                lowThresholdMin = lowThresholdMin,
-                onLowThresholdChange = onLowThresholdChange
             )
             PermissionGroup(
                 channelStatuses = channelStatuses,
@@ -266,11 +278,6 @@ fun SettingsScreen(
         }
 
         SettingsCategory.BACKUP -> {
-            HtmlReportGroup(
-                appVersion = appVersion,
-                buildReport = buildReport,
-                onNotice = onNotice
-            )
             BackupGroup(
                 appVersion = appVersion,
                 onBuildJson = onBuildBackupJson,
@@ -464,7 +471,7 @@ private fun SettingsCategoryHome(
             ) {
                 Text(text = "分享长图", style = FreshType.body, color = palette.onSurface)
                 Text(
-                    text = "挑选模块生成使用海报，保存相册或直接分享",
+                    text = "挑选模块生成手机长图或离线 HTML 报告",
                     style = FreshType.label,
                     color = palette.onSurfaceVariant,
                     maxLines = 1,
@@ -571,6 +578,8 @@ private fun SettingsNavCard(
 private fun GoalGroup(
     dailyGoalMin: Int,
     onDailyGoalChange: (Int) -> Unit,
+    lowThresholdMin: Int,
+    onLowThresholdChange: (Int) -> Unit,
     pullFrequency: PullFrequency,
     onPullFrequencyChange: (PullFrequency) -> Unit,
     lastPulledAt: Long?,
@@ -578,25 +587,55 @@ private fun GoalGroup(
     onPullNow: () -> Unit
 ) {
     val palette = LocalFreshPalette.current
-    SettingsGroup("目标与同步") {
-        // CR-05 连带项（负责人确认统一）：每日目标与统计口径阈值共用同一套
-        // 「一行状态 + 滚轮弹层」交互——此前「滑杆 + 数字输入框」与滚轮在同一屏
-        // 并存，两套交互观感不统一。
-        var showGoalWheel by remember { mutableStateOf(false) }
-        val goalHours = (dailyGoalMin / 60).coerceIn(
-            GOAL_HOURS.start.roundToInt(),
-            GOAL_HOURS.endInclusive.roundToInt()
-        )
-        ActionRow(
-            label = "每日目标",
-            value = "$goalHours 小时",
-            onClick = { showGoalWheel = true }
-        )
-        Text(
-            text = "今日页圆环按这个目标算进度；到达目标只做提示，不会锁机。",
-            style = FreshType.label,
-            color = palette.onSurfaceVariant
-        )
+    var showGoalWheel by remember { mutableStateOf(false) }
+    var showLowWheel by remember { mutableStateOf(false) }
+    val goalHours = (dailyGoalMin / 60).coerceIn(
+        GOAL_HOURS.start.roundToInt(),
+        GOAL_HOURS.endInclusive.roundToInt()
+    )
+    val lowHours = LowUsageThreshold.hoursOf(lowThresholdMin)
+
+    // ① 目标与口径双列瓷砖卡（对齐「关于与诊断」双列视觉风格）
+    SettingsGroup("目标与口径") {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(palette.surfaceVariant)
+                    .semantics {
+                        role = Role.Button
+                        contentDescription = "每日目标，当前 $goalHours 小时，点击修改"
+                    }
+                    .clickable { showGoalWheel = true }
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(text = "每日目标", style = FreshType.label, color = palette.onSurfaceVariant)
+                Text(text = "$goalHours 小时", style = FreshType.sectionTitle, color = palette.primary)
+                Text(text = "仅提醒不锁机 ›", style = FreshType.label, color = palette.onSurfaceVariant)
+            }
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(palette.surfaceVariant)
+                    .semantics {
+                        role = Role.Button
+                        contentDescription = "低使用阈值，当前 $lowHours 小时，点击修改"
+                    }
+                    .clickable { showLowWheel = true }
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(text = "低使用阈值", style = FreshType.label, color = palette.onSurfaceVariant)
+                Text(text = "$lowHours 小时", style = FreshType.sectionTitle, color = palette.primary)
+                Text(text = "日历低使用线 ›", style = FreshType.label, color = palette.onSurfaceVariant)
+            }
+        }
         if (showGoalWheel) {
             com.screentrace.app.uikit.RulerGoalSheet(
                 title = "每日目标",
@@ -609,17 +648,25 @@ private fun GoalGroup(
                 onDismiss = { showGoalWheel = false }
             )
         }
+        if (showLowWheel) {
+            com.screentrace.app.uikit.RulerGoalSheet(
+                title = "低于多少小时算少",
+                range = LowUsageThreshold.MIN_HOURS..LowUsageThreshold.MAX_HOURS,
+                value = lowHours,
+                unit = "小时",
+                quickPresets = listOf(2, 4, 6, 8),
+                hint = "低于这个时长的天数会在日历页单独计数",
+                onConfirm = { onLowThresholdChange(LowUsageThreshold.minutesOf(it)) },
+                onDismiss = { showLowWheel = false }
+            )
+        }
+    }
 
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(1.dp)
-                .background(palette.track)
-        )
-
-        Text(text = "后台拉取频率", style = FreshType.body, color = palette.onSurface)
+    // ② 后台采集与立即拉取
+    SettingsGroup("后台拉取") {
+        Text(text = "拉取频率", style = FreshType.body, color = palette.onSurface)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PullFrequency.entries.forEach { frequency ->
+            listOf(PullFrequency.SIX_HOURS, PullFrequency.TWELVE_HOURS, PullFrequency.DAILY).forEach { frequency ->
                 ChoiceChip(
                     label = frequency.label,
                     selected = frequency == pullFrequency,
@@ -629,24 +676,19 @@ private fun GoalGroup(
             }
         }
         Text(
-            text = "系统只保留约 9–10 天的使用记录，拉取越勤越不容易丢历史；默认每天一次。",
+            text = "系统只保留约 9–10 天使用记录，拉取越勤历史越完整。",
             style = FreshType.label,
             color = palette.onSurfaceVariant
         )
 
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(1.dp)
-                .background(palette.track)
-        )
+        Box(Modifier.fillMaxWidth().height(1.dp).background(palette.track))
 
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Column {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(text = "最近成功拉取", style = FreshType.body, color = palette.onSurface)
                 Text(
                     text = pullTimeText(lastPulledAt),
@@ -655,7 +697,7 @@ private fun GoalGroup(
                 )
             }
             SecondaryButton(
-                text = if (pulling) "正在拉取…" else "立即拉取",
+                text = if (pulling) "拉取中…" else "立即拉取",
                 onClick = onPullNow,
                 enabled = !pulling
             )
@@ -696,55 +738,47 @@ private fun PermissionGroup(
     val shizuku = channelStatuses.firstOrNull { it.first == PullChannel.SHIZUKU }?.second
     val usageStats = channelStatuses.firstOrNull { it.first == PullChannel.USAGE_STATS }?.second
 
-    SettingsGroup("权限与数据") {
-        Text(text = "Shizuku（主通道）", style = FreshType.body, color = palette.onSurface)
-        StatusLine(
-            text = when (shizuku) {
-                ProviderStatus.AVAILABLE -> "已授权 · 可读取解锁与通知事件"
-                ProviderStatus.NOT_INSTALLED -> "未检测到 Shizuku 服务"
-                ProviderStatus.PERMISSION_DENIED -> "已安装 · 尚未授权"
-                ProviderStatus.TEMPORARILY_UNAVAILABLE, null -> "暂时不可用，可稍后重试"
+    SettingsGroup("采集权限与数据") {
+        val shizukuOk = shizuku == ProviderStatus.AVAILABLE
+        DiagnosticChannelTile(
+            title = "Shizuku 主通道",
+            subtitle = when (shizuku) {
+                ProviderStatus.AVAILABLE -> "亮屏会话、解锁与通知完整可用"
+                ProviderStatus.NOT_INSTALLED -> "未检测到运行中的 Shizuku 服务"
+                ProviderStatus.PERMISSION_DENIED -> "服务已运行，尚未授予屏迹权限"
+                ProviderStatus.TEMPORARILY_UNAVAILABLE, null -> "服务暂时不可用，可重新检测"
                 ProviderStatus.USAGE_ACCESS_DENIED -> "未授权"
             },
-            ok = shizuku == ProviderStatus.AVAILABLE
-        )
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            SecondaryButton(text = "重新检测", onClick = onRefreshStatuses)
-            if (shizuku != ProviderStatus.AVAILABLE) {
-                SecondaryButton(
-                    text = if (shizuku == ProviderStatus.NOT_INSTALLED) "打开 Shizuku" else "请求授权",
-                    onClick = {
-                        val requested = ShizukuAuth.request()
-                        if (!requested && !ShizukuAuth.launchShizukuApp(context)) {
-                            onNotice("Shizuku 服务未运行，请先安装并启动 Shizuku")
-                        }
+            badgeText = if (shizukuOk) "已连接" else "待处理",
+            ok = shizukuOk,
+            actionText = if (shizukuOk) null else if (shizuku == ProviderStatus.NOT_INSTALLED) "打开 Shizuku" else "请求授权",
+            onAction = if (shizukuOk) null else {
+                {
+                    val requested = ShizukuAuth.request()
+                    if (!requested && !ShizukuAuth.launchShizukuApp(context)) {
+                        onNotice("Shizuku 服务未运行，请先安装并启动 Shizuku")
                     }
-                )
+                }
             }
-        }
+        )
 
         Box(Modifier.fillMaxWidth().height(1.dp).background(palette.track))
 
-        Text(text = "使用情况访问（降级通道）", style = FreshType.body, color = palette.onSurface)
-        StatusLine(
-            text = when (usageStats) {
-                ProviderStatus.AVAILABLE -> "已授权 · 仅提供应用与时段数据"
+        val usageOk = usageStats == ProviderStatus.AVAILABLE
+        DiagnosticChannelTile(
+            title = "使用情况访问",
+            subtitle = when (usageStats) {
+                ProviderStatus.AVAILABLE -> "主通道断开时自动兜底应用与时段"
                 ProviderStatus.USAGE_ACCESS_DENIED, ProviderStatus.PERMISSION_DENIED ->
-                    "未授权 · 无法读取任何数据"
-                ProviderStatus.NOT_INSTALLED -> "当前设备不提供该入口"
+                    "未授权 · 无法作为降级兜底通道"
+                ProviderStatus.NOT_INSTALLED -> "当前系统未提供该入口"
                 ProviderStatus.TEMPORARILY_UNAVAILABLE, null -> "暂时不可用"
             },
-            ok = usageStats == ProviderStatus.AVAILABLE
-        )
-        if (usageStats != ProviderStatus.AVAILABLE) {
-            SecondaryButton(
-                text = "去系统授权",
-                onClick = {
-                    // 直接落到本 App 的「使用情况访问」页；部分 ROM 没有该子页，
-                    // 退回应用详情页，不让按钮变成死链。
+            badgeText = if (usageOk) "已授权" else "未开启",
+            ok = usageOk,
+            actionText = if (usageOk) null else "去开启",
+            onAction = if (usageOk) null else {
+                {
                     val intents = listOf(
                         Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS),
                         Intent(
@@ -759,8 +793,14 @@ private fun PermissionGroup(
                     }
                     if (!launched) onNotice("没有找到系统授权页，请手动到系统设置里开启")
                 }
-            )
-        }
+            }
+        )
+
+        SecondaryButton(
+            text = "重新检测通道",
+            onClick = onRefreshStatuses,
+            modifier = Modifier.fillMaxWidth()
+        )
 
         Box(Modifier.fillMaxWidth().height(1.dp).background(palette.track))
 
@@ -770,13 +810,16 @@ private fun PermissionGroup(
             onClick = onOpenAppCategories
         )
 
+        Box(Modifier.fillMaxWidth().height(1.dp).background(palette.track))
+
         ActionRow(
             label = "统计排除列表",
             value = if (excludedAppsCount > 0) "已排除 ${excludedAppsCount} 个应用" else "按包名排除展示",
             onClick = onOpenExcludedApps
         )
 
-        Text(text = "数据覆盖", style = FreshType.body, color = palette.onSurface)
+        Box(Modifier.fillMaxWidth().height(1.dp).background(palette.track))
+
         Text(
             text = coverageText(coverage),
             style = FreshType.label,
@@ -811,12 +854,42 @@ private fun HtmlReportGroup(
     }
 
     SettingsGroup("离线使用报告") {
-        Text(
-            text = "生成清新卡片风单文件 HTML 报告，支持深浅色与打印，断网即可在浏览器打开。",
-            style = FreshType.label,
-            color = palette.onSurfaceVariant
-        )
-        SecondaryButton(
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(palette.surfaceVariant)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(palette.primaryContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Share,
+                    contentDescription = null,
+                    tint = palette.onPrimaryContainer,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(text = "单文件 HTML 报告", style = FreshType.body, color = palette.onSurface)
+                Text(
+                    text = "卡片风排版，支持深浅色与打印，断网可用浏览器打开",
+                    style = FreshType.label,
+                    color = palette.onSurfaceVariant
+                )
+            }
+        }
+        PrimaryButton(
             text = "导出 HTML 报告",
             onClick = { showExportSheet = true },
             modifier = Modifier.fillMaxWidth()
@@ -1074,42 +1147,35 @@ private fun AppearanceGroup(
         var blurSlider by remember(wallpaperConfig.blurDp) {
             mutableFloatStateOf(wallpaperConfig.blurDp.toFloat())
         }
-        Text(
-            text = "暗化 ${dimSlider.toInt()}%",
-            style = FreshType.label,
-            color = palette.onSurfaceVariant
-        )
-        Slider(
+        ExpressivePillSlider(
+            label = "壁纸暗化（最高 ${WallpaperTuning.DIM_MAX}%）",
+            valueLabel = "${dimSlider.toInt()}%",
             value = dimSlider,
+            valueRange = WallpaperTuning.DIM_MIN.toFloat()..WallpaperTuning.DIM_MAX.toFloat(),
+            enabled = wallpaperConfig.enabled,
+            presets = listOf(0 to "0%", 20 to "20%", 40 to "40%", 60 to "60%"),
             onValueChange = { value ->
                 dimSlider = value
                 onWallpaperDimPreview(value.toInt())
             },
             onValueChangeFinished = {
                 scope.launch { onWallpaperDimChange(dimSlider.toInt()) }
-            },
-            valueRange = WallpaperTuning.DIM_MIN.toFloat()..WallpaperTuning.DIM_MAX.toFloat(),
-            enabled = wallpaperConfig.enabled,
-            modifier = Modifier.fillMaxWidth()
+            }
         )
-        Text(
-            text = if (blurSupported) "模糊 ${blurSlider.toInt()}dp"
-            else "当前系统版本不支持模糊（需 Android 12 及以上）",
-            style = FreshType.label,
-            color = palette.onSurfaceVariant
-        )
-        Slider(
+        ExpressivePillSlider(
+            label = "高斯模糊（最高 ${WallpaperTuning.BLUR_MAX}dp）",
+            valueLabel = if (blurSupported) "${blurSlider.toInt()}dp" else "需 Android 12+",
             value = blurSlider,
+            valueRange = WallpaperTuning.BLUR_MIN.toFloat()..WallpaperTuning.BLUR_MAX.toFloat(),
+            enabled = wallpaperConfig.enabled && blurSupported,
+            presets = if (blurSupported) listOf(0 to "关闭", 4 to "轻柔", 10 to "适中", 16 to "浓郁") else emptyList(),
             onValueChange = { value ->
                 blurSlider = value
                 onWallpaperBlurPreview(value.toInt())
             },
             onValueChangeFinished = {
                 scope.launch { onWallpaperBlurChange(blurSlider.toInt()) }
-            },
-            valueRange = WallpaperTuning.BLUR_MIN.toFloat()..WallpaperTuning.BLUR_MAX.toFloat(),
-            enabled = wallpaperConfig.enabled && blurSupported,
-            modifier = Modifier.fillMaxWidth()
+            }
         )
         Text(
             text = "图片只存在本机私有目录，不进备份、不上传云端；浅色/深色主题会自动调整遮罩。",
@@ -1252,10 +1318,45 @@ private fun ReminderGroup(
     }
 
     SettingsGroup("通知权限与测试") {
-        StatusLine(
-            text = if (hasPermission) "通知权限已开启" else "通知权限未开启（开启开关时申请）",
-            ok = hasPermission
-        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(if (hasPermission) palette.downSurface else palette.overTargetSurface)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(if (hasPermission) palette.primary else palette.overTarget),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = if (hasPermission) Icons.Default.Check else Icons.Default.Notifications,
+                    contentDescription = null,
+                    tint = palette.onPrimary,
+                    modifier = Modifier.size(17.dp)
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = if (hasPermission) "通知权限已开启" else "通知权限未开启",
+                    style = FreshType.body,
+                    color = if (hasPermission) palette.downOn else palette.overTarget
+                )
+                Text(
+                    text = if (hasPermission) "可正常接收周期总结与掉线提醒" else "开启任意提醒开关或点右侧按钮前往授权",
+                    style = FreshType.label,
+                    color = (if (hasPermission) palette.downOn else palette.overTarget).copy(alpha = 0.85f)
+                )
+            }
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -1310,7 +1411,7 @@ private fun ReminderGroup(
     }
 }
 
-// ---------------------------------------------------------------- 数据采集诊断（CR-30 阶段 E）
+// ---------------------------------------------------------------- 数据采集诊断（Fushi 现代卡片风）
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -1333,73 +1434,123 @@ private fun CollectionDiagnosticsGroup(
     val activeCoverage = snapshot?.coverage ?: coverage
     val effectiveLastOk = snapshot?.lastOkAtMs ?: lastPulledAt
     val latestLog = snapshot?.latestLog
+    val gapDates = snapshot?.recentGapDates.orEmpty()
+    var showTechDetails by remember { mutableStateOf(false) }
 
-    SettingsGroup("数据采集诊断") {
-        val stateTitle = verdict?.title ?: if (pulling) "采集中" else "检测中"
-        val stateOk = verdict?.state == com.screentrace.app.data.pull.DataCollectionState.NORMAL
-        StatusLine(
-            text = "当前状态：$stateTitle",
-            ok = stateOk
-        )
-        verdict?.detailReason?.let { reason ->
-            Text(
-                text = reason,
-                style = FreshType.label,
-                color = palette.onSurfaceVariant
-            )
-        }
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+    val stateTitle = verdict?.title ?: if (pulling) "正在采集数据…" else "通道检测中"
+    val stateOk = verdict?.state == com.screentrace.app.data.pull.DataCollectionState.NORMAL
+
+    // ① 顶部状态 Hero 卡片（柔和色块 + 双操作胶囊）
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .background(palette.surface)
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(if (stateOk) palette.downSurface else palette.overTargetSurface)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            SecondaryButton(
-                text = if (pulling) "正在拉取…" else "立即拉取",
-                enabled = !pulling,
-                onClick = onPullNow
-            )
-            SecondaryButton(text = "重新检测通道", onClick = onRefreshStatuses)
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(if (stateOk) palette.primary else palette.overTarget),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = if (stateOk) Icons.Default.Check else Icons.Default.Info,
+                    contentDescription = null,
+                    tint = palette.onPrimary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = stateTitle,
+                    style = FreshType.body,
+                    color = if (stateOk) palette.downOn else palette.overTarget
+                )
+                verdict?.detailReason?.let { reason ->
+                    Text(
+                        text = reason,
+                        style = FreshType.label,
+                        color = (if (stateOk) palette.downOn else palette.overTarget).copy(alpha = 0.85f)
+                    )
+                }
+            }
         }
 
-        Box(Modifier.fillMaxWidth().height(1.dp).background(palette.track))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            PrimaryButton(
+                text = if (pulling) "拉取中…" else "立即拉取",
+                enabled = !pulling,
+                onClick = onPullNow,
+                modifier = Modifier.weight(1f)
+            )
+            SecondaryButton(
+                text = "重新检测",
+                onClick = onRefreshStatuses,
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
 
-        Text(text = "Shizuku（主通道 · 完整事件流）", style = FreshType.body, color = palette.onSurface)
-        StatusLine(
-            text = when (shizuku) {
-                ProviderStatus.AVAILABLE -> "已连接并授权 · 亮屏会话、解锁与通知完整可用"
+    // ② 采集通道分组卡片（徽标 + 状态胶囊）
+    SettingsGroup("采集通道") {
+        val shizukuOk = shizuku == ProviderStatus.AVAILABLE
+        DiagnosticChannelTile(
+            title = "Shizuku 主通道",
+            subtitle = when (shizuku) {
+                ProviderStatus.AVAILABLE -> "亮屏会话、解锁与通知完整可用"
                 ProviderStatus.NOT_INSTALLED -> "未检测到运行中的 Shizuku 服务"
-                ProviderStatus.PERMISSION_DENIED -> "服务已运行，但尚未授予屏迹权限"
-                ProviderStatus.TEMPORARILY_UNAVAILABLE, null -> "服务暂时不可用（可重新检测或重启服务）"
+                ProviderStatus.PERMISSION_DENIED -> "服务已运行，尚未授予屏迹权限"
+                ProviderStatus.TEMPORARILY_UNAVAILABLE, null -> "服务暂时不可用，可重新检测"
                 ProviderStatus.USAGE_ACCESS_DENIED -> "未授权"
             },
-            ok = shizuku == ProviderStatus.AVAILABLE
-        )
-        if (shizuku != ProviderStatus.AVAILABLE) {
-            SecondaryButton(
-                text = if (shizuku == ProviderStatus.NOT_INSTALLED) "打开 Shizuku" else "请求 Shizuku 授权",
-                onClick = {
+            badgeText = if (shizukuOk) "已连接" else "待处理",
+            ok = shizukuOk,
+            actionText = if (shizukuOk) null else if (shizuku == ProviderStatus.NOT_INSTALLED) "打开 Shizuku" else "申请授权",
+            onAction = if (shizukuOk) null else {
+                {
                     val requested = ShizukuAuth.request()
                     if (!requested && !ShizukuAuth.launchShizukuApp(context)) {
                         onNotice("Shizuku 服务未运行，请先安装并启动 Shizuku")
                     }
                 }
-            )
-        }
+            }
+        )
 
-        Text(text = "使用情况访问（降级通道 · 仅应用与时段）", style = FreshType.body, color = palette.onSurface)
-        StatusLine(
-            text = when (usageStats) {
-                ProviderStatus.AVAILABLE -> "已授权 · 主通道断开时自动兜底应用与时段"
+        Box(Modifier.fillMaxWidth().height(1.dp).background(palette.track))
+
+        val usageOk = usageStats == ProviderStatus.AVAILABLE
+        DiagnosticChannelTile(
+            title = "使用情况访问",
+            subtitle = when (usageStats) {
+                ProviderStatus.AVAILABLE -> "主通道断开时自动兜底应用与时段"
                 ProviderStatus.USAGE_ACCESS_DENIED, ProviderStatus.PERMISSION_DENIED ->
                     "未授权 · 无法作为降级兜底通道"
                 ProviderStatus.NOT_INSTALLED -> "当前系统未提供该入口"
                 ProviderStatus.TEMPORARILY_UNAVAILABLE, null -> "暂时不可用"
             },
-            ok = usageStats == ProviderStatus.AVAILABLE
-        )
-        if (usageStats != ProviderStatus.AVAILABLE) {
-            SecondaryButton(
-                text = "去系统开启使用情况访问",
-                onClick = {
+            badgeText = if (usageOk) "已授权" else "未开启",
+            ok = usageOk,
+            actionText = if (usageOk) null else "去开启",
+            onAction = if (usageOk) null else {
+                {
                     val intents = listOf(
                         Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS),
                         Intent(
@@ -1414,99 +1565,428 @@ private fun CollectionDiagnosticsGroup(
                     }
                     if (!launched) onNotice("没有找到系统授权页，请手动到系统设置里开启")
                 }
+            }
+        )
+    }
+
+    // ③ 采集概览双列瓷砖 + 可折叠技术明细
+    SettingsGroup("数据完整度") {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            DiagnosticMetricTile(
+                label = "最近拉取",
+                value = pullTimeText(effectiveLastOk),
+                modifier = Modifier.weight(1f)
+            )
+            DiagnosticMetricTile(
+                label = "近 7 天缺口",
+                value = if (gapDates.isEmpty()) "无缺口" else "${gapDates.size} 天",
+                accent = gapDates.isNotEmpty(),
+                modifier = Modifier.weight(1f)
             )
         }
-
-        Box(Modifier.fillMaxWidth().height(1.dp).background(palette.track))
-
-        Text(text = "最近拉取与缺口", style = FreshType.body, color = palette.onSurface)
-        Text(
-            text = "最近成功拉取：${pullTimeText(effectiveLastOk)}",
-            style = FreshType.label,
-            color = palette.onSurfaceVariant
-        )
-        if (latestLog != null) {
-            val statusTag = latestLog.collectionStatus ?: if (latestLog.ok) "OK" else "FAILED"
-            val noteSuffix = latestLog.note?.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .clickable { showTechDetails = !showTechDetails }
+                .padding(vertical = 8.dp, horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
             Text(
-                text = "最近记录：来源 ${latestLog.source} · 状态 $statusTag$noteSuffix",
+                text = "已入库覆盖 · ${coverageText(activeCoverage)}",
                 style = FreshType.label,
-                color = palette.onSurfaceVariant
+                color = palette.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Icon(
+                imageVector = if (showTechDetails) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                contentDescription = if (showTechDetails) "收起技术明细" else "展开技术明细",
+                tint = palette.onSurfaceVariant,
+                modifier = Modifier.size(18.dp)
             )
         }
-        Text(
-            text = "已入库覆盖：${coverageText(activeCoverage)}",
-            style = FreshType.label,
-            color = palette.onSurfaceVariant
-        )
-        val gapDates = snapshot?.recentGapDates.orEmpty()
-        val gapText = if (gapDates.isEmpty()) {
-            "近 7 天无拉取缺口（失败记录 ${snapshot?.recentFailedCount7d ?: 0} 次）"
-        } else {
-            val formatted = gapDates.joinToString("、") { "${it.monthValue}/${it.dayOfMonth}" }
-            "近 7 天存在 ${gapDates.size} 天缺口（$formatted）"
+        AnimatedVisibility(
+            visible = showTechDetails,
+            enter = expandVertically() + fadeIn(),
+            exit = shrinkVertically() + fadeOut()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(palette.surfaceVariant.copy(alpha = 0.55f))
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (latestLog != null) {
+                    val statusTag = latestLog.collectionStatus ?: if (latestLog.ok) "OK" else "FAILED"
+                    val noteSuffix = latestLog.note?.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
+                    Text(
+                        text = "最近日志：${latestLog.source} · $statusTag$noteSuffix",
+                        style = FreshType.label,
+                        color = palette.onSurfaceVariant
+                    )
+                }
+                val gapText = if (gapDates.isEmpty()) {
+                    "近 7 天失败记录：${snapshot?.recentFailedCount7d ?: 0} 次"
+                } else {
+                    val formatted = gapDates.joinToString("、") { "${it.monthValue}/${it.dayOfMonth}" }
+                    "缺口日期：$formatted（失败 ${snapshot?.recentFailedCount7d ?: 0} 次）"
+                }
+                Text(
+                    text = gapText,
+                    style = FreshType.label,
+                    color = if (gapDates.isEmpty()) palette.onSurfaceVariant else palette.overTarget
+                )
+            }
         }
+    }
+}
+
+@Composable
+private fun DiagnosticChannelTile(
+    title: String,
+    subtitle: String,
+    badgeText: String,
+    ok: Boolean,
+    actionText: String?,
+    onAction: (() -> Unit)?
+) {
+    val palette = LocalFreshPalette.current
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(text = title, style = FreshType.body, color = palette.onSurface)
+                Text(text = subtitle, style = FreshType.label, color = palette.onSurfaceVariant)
+            }
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(if (ok) palette.downSurface else palette.overTargetSurface)
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = badgeText,
+                    style = FreshType.label,
+                    color = if (ok) palette.downOn else palette.overTarget
+                )
+            }
+        }
+        if (actionText != null && onAction != null) {
+            SecondaryButton(
+                text = actionText,
+                onClick = onAction,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+}
+
+@Composable
+private fun DiagnosticMetricTile(
+    label: String,
+    value: String,
+    accent: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalFreshPalette.current
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(palette.surfaceVariant.copy(alpha = 0.55f))
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(text = label, style = FreshType.label, color = palette.onSurfaceVariant)
         Text(
-            text = gapText,
-            style = FreshType.label,
-            color = if (gapDates.isEmpty()) palette.onSurfaceVariant else palette.overTarget
+            text = value,
+            style = FreshType.body,
+            color = if (accent) palette.overTarget else palette.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
 
-// ---------------------------------------------------------------- 关于
+// ---------------------------------------------------------------- 关于（品牌卡片 + 折叠 FAQ）
 
 @Composable
 private fun AboutGroup(coverage: HistoryCoverage?, appVersion: String) {
     val palette = LocalFreshPalette.current
     var showPrivacyPolicy by remember { mutableStateOf(false) }
-    SettingsGroup("关于") {
-        Text(text = "屏迹 v$appVersion", style = FreshType.body, color = palette.onSurface)
-        AboutNote(
-            title = "为什么和系统自带的数字有差别",
-            body = "屏迹以系统使用记录的屏幕会话为基础，按「亮屏且未锁屏」的并集计算；" +
-                "系统自带统计的切分口径不同，通常相差几分钟到十几分钟。"
-        )
-        AboutNote(
-            title = "应用时长相加会大于总时长",
-            body = "同一时段里分屏、画中画、后台播放会让多个应用各自计时，所以应用合计可能超过屏幕时长。"
-        )
-        AboutNote(
-            title = "解锁与通知的口径",
-            body = "「通知打扰」只统计会产生视觉或声音打扰的通知，静音与静默渠道不计入；" +
-                "「已查看」是点开通知的次数。"
-        )
-        AboutNote(
-            title = "事件明细从首次拉取开始累积",
-            body = "系统事件缓冲区是滚动的，越早的解锁与通知事件越容易被系统清掉；" +
-                "事件明细只从第一次成功拉取那一刻开始累积，不能追溯到更早。"
-        )
-        AboutNote(
-            title = "数据存在本机",
-            body = "统计与明细全部保存在本机数据库，不上传；只有你主动导出报告时才会写文件。"
-        )
-        Text(
-            text = "已入库覆盖：" + coverageText(coverage),
-            style = FreshType.label,
-            color = palette.onSurfaceVariant
-        )
-        SecondaryButton(
-            text = "查看隐私政策",
-            onClick = { showPrivacyPolicy = true },
-            modifier = Modifier.fillMaxWidth()
+
+    // 品牌标识卡片
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .background(palette.surface)
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(palette.primaryContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Info,
+                    contentDescription = null,
+                    tint = palette.onPrimaryContainer,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(text = "屏迹 ScreenTrace", style = FreshType.sectionTitle, color = palette.onSurface)
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(palette.chipSurface)
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                    ) {
+                        Text(text = "v$appVersion", style = FreshType.label, color = palette.chipOn)
+                    }
+                }
+                Text(
+                    text = "本地优先 · 开源透明的屏幕时间记录",
+                    style = FreshType.label,
+                    color = palette.onSurfaceVariant
+                )
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(palette.track))
+        ActionRow(
+            label = "隐私政策与开源说明",
+            value = "查看",
+            onClick = { showPrivacyPolicy = true }
         )
     }
+
+    // 口径与常见问题（折叠手风琴，告别大段灰字）
+    SettingsGroup("口径与常见问题") {
+        val faqs = listOf(
+            "为什么和系统自带的数字有差别" to
+                "屏迹以系统使用记录的屏幕会话为基础，按「亮屏且未锁屏」的并集计算；系统自带统计的切分口径不同，通常相差几分钟到十几分钟。",
+            "解锁与通知的统计口径" to
+                "「通知打扰」只统计会产生视觉或声音打扰的通知，静音与静默渠道不计入；「已查看」是点开通知的次数。",
+            "事件明细从何时开始累积" to
+                "系统事件缓冲区是滚动的，越早的解锁与通知事件越容易被系统清掉；事件明细从首次成功拉取起累积保存。",
+            "数据隐私与存储位置" to
+                "统计与明细全部保存在本机数据库，不自动上传；仅在你主动导出或开启 WebDAV 同步时才写出文件。"
+        )
+        faqs.forEachIndexed { index, (q, a) ->
+            if (index > 0) {
+                Box(Modifier.fillMaxWidth().height(1.dp).background(palette.track))
+            }
+            ExpandableFaqRow(title = q, body = a)
+        }
+    }
+
     if (showPrivacyPolicy) {
         PrivacyPolicySheet(onDismiss = { showPrivacyPolicy = false })
     }
 }
 
 @Composable
-private fun AboutNote(title: String, body: String) {
+private fun ExpandableFaqRow(title: String, body: String) {
     val palette = LocalFreshPalette.current
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(text = title, style = FreshType.label, color = palette.onSurface)
-        Text(text = body, style = FreshType.label, color = palette.onSurfaceVariant)
+    var expanded by remember { mutableStateOf(false) }
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .clickable { expanded = !expanded }
+                .padding(vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = title,
+                style = FreshType.body,
+                color = palette.onSurface,
+                modifier = Modifier.weight(1f).padding(end = 8.dp)
+            )
+            Icon(
+                imageVector = if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                contentDescription = if (expanded) "收起" else "展开",
+                tint = palette.onSurfaceVariant,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+        AnimatedVisibility(
+            visible = expanded,
+            enter = expandVertically() + fadeIn(),
+            exit = shrinkVertically() + fadeOut()
+        ) {
+            Text(
+                text = body,
+                style = FreshType.label,
+                color = palette.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = 10.dp)
+            )
+        }
+    }
+}
+
+/**
+ * 现代胶囊滑块（Fushi / Material 3 Expressive 风格）：
+ * 粗胶囊轨 + 右上角数值徽章 + 快捷预设胶囊，替代传统细线 Android Slider。
+ */
+@Composable
+internal fun ExpressivePillSlider(
+    label: String,
+    valueLabel: String,
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    enabled: Boolean,
+    presets: List<Pair<Int, String>>,
+    onValueChange: (Float) -> Unit,
+    onValueChangeFinished: () -> Unit
+) {
+    val palette = LocalFreshPalette.current
+    val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(1f)
+    val fraction = ((value - valueRange.start) / span).coerceIn(0f, 1f)
+    var trackWidthPx by remember { mutableStateOf(1f) }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = label,
+                style = FreshType.body,
+                color = if (enabled) palette.onSurface else palette.onSurfaceMuted
+            )
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(if (enabled) palette.primaryContainer else palette.track)
+                    .padding(horizontal = 10.dp, vertical = 3.dp)
+            ) {
+                Text(
+                    text = valueLabel,
+                    style = FreshType.label,
+                    color = if (enabled) palette.onPrimaryContainer else palette.onSurfaceMuted
+                )
+            }
+        }
+
+        // 粗胶囊交互轨（点击定位 + 水平拖拽）
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(30.dp)
+                .clip(CircleShape)
+                .background(palette.track.copy(alpha = if (enabled) 1f else 0.5f))
+                .onSizeChanged { size ->
+                    if (size.width > 0) trackWidthPx = size.width.toFloat()
+                }
+                .then(
+                    if (enabled) {
+                        Modifier
+                            .pointerInput(valueRange) {
+                                detectTapGestures { offset ->
+                                    val ratio = (offset.x / trackWidthPx).coerceIn(0f, 1f)
+                                    onValueChange(valueRange.start + ratio * span)
+                                    onValueChangeFinished()
+                                }
+                            }
+                            .pointerInput(valueRange) {
+                                detectHorizontalDragGestures(
+                                    onDragEnd = { onValueChangeFinished() },
+                                    onDragCancel = { onValueChangeFinished() }
+                                ) { change, _ ->
+                                    change.consume()
+                                    val ratio = (change.position.x / trackWidthPx).coerceIn(0f, 1f)
+                                    onValueChange(valueRange.start + ratio * span)
+                                }
+                            }
+                    } else Modifier
+                )
+        ) {
+            val fillFraction = fraction.coerceAtLeast(0.08f)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(fillFraction)
+                    .fillMaxHeight()
+                    .clip(CircleShape)
+                    .background(if (enabled) palette.primary else palette.onSurfaceMuted.copy(alpha = 0.3f)),
+                contentAlignment = Alignment.CenterEnd
+            ) {
+                // 右端微缩白条指示器
+                Box(
+                    modifier = Modifier
+                        .padding(end = 6.dp)
+                        .width(3.dp)
+                        .height(14.dp)
+                        .clip(CircleShape)
+                        .background(palette.onPrimary.copy(alpha = if (enabled) 0.9f else 0.4f))
+                )
+            }
+        }
+
+        if (presets.isNotEmpty() && enabled) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                presets.forEach { (presetVal, presetText) ->
+                    val selected = kotlin.math.abs(value.toInt() - presetVal) <= 1
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(CircleShape)
+                            .background(if (selected) palette.primaryContainer else palette.surfaceVariant.copy(alpha = 0.65f))
+                            .clickable {
+                                onValueChange(presetVal.toFloat())
+                                onValueChangeFinished()
+                            }
+                            .padding(vertical = 6.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = presetText,
+                            style = FreshType.label,
+                            color = if (selected) palette.onPrimaryContainer else palette.onSurfaceVariant,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -1541,6 +2021,9 @@ private fun SettingSwitchRow(
             .fillMaxWidth()
             .defaultMinSize(minHeight = 48.dp)
             .clip(RoundedCornerShape(12.dp))
+            .semantics(mergeDescendants = true) {
+                stateDescription = if (checked) "已开启" else "已关闭"
+            }
             .toggleable(
                 value = checked,
                 role = Role.Switch,

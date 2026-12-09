@@ -174,7 +174,7 @@ fun BackupGroup(
                 modifier = Modifier.weight(1f)
             )
             SecondaryButton(
-                text = "导出 CSV (ZIP)",
+                text = "导出 CSV",
                 enabled = !busy,
                 onClick = { exportSheetFormat = ExportFormat.CSV_ZIP },
                 modifier = Modifier.weight(1f)

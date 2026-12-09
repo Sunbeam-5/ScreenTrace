@@ -67,6 +67,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -583,7 +584,13 @@ fun AppNav(
         BackHandler(enabled = !isRootPage(page)) { viewModel.goBack() }
         // CR-20 ①：设备面板打开时系统返回先收面板，不直接退到桌面。
         BackHandler(enabled = showDevicePanel) { showDevicePanel = false }
-        BackHandler(enabled = showWallpaperEditor) { showWallpaperEditor = false }
+        BackHandler(enabled = showWallpaperEditor || viewModel.pendingWallpaperPick.value != null) {
+            if (viewModel.pendingWallpaperPick.value != null) {
+                viewModel.cancelPendingWallpaper()
+            } else {
+                showWallpaperEditor = false
+            }
+        }
         BackHandler(enabled = showSharePoster) { showSharePoster = false }
 
         Box(
@@ -598,8 +605,15 @@ fun AppNav(
             // 只有这一层登记转场起点：覆盖层在 provider 之外，读到 null，里面的日期/返回
             // 按钮不会把自己记成新起点（否则从设置页返回会缩到返回按钮上）。
             CompositionLocalProvider(LocalContainerTransformState provides transformState) {
+                val mainLayerCovered = detailPage != null || showSharePoster ||
+                    showWallpaperEditor || viewModel.pendingWallpaperPick.value != null
                 PageScaffold(
-                header = {
+                    modifier = if (mainLayerCovered) {
+                        Modifier.clearAndSetSemantics {}
+                    } else {
+                        Modifier
+                    },
+                    header = {
                     AppHeader(
                         title = titleOf(mainPage),
                         // 批 D：拿到 header 底边（窗口坐标），面板据此贴在设置按钮下方；
@@ -1244,6 +1258,11 @@ fun AppNav(
                     ),
                     selectedIndex = MAIN_PAGES.indexOf(mainPage).coerceAtLeast(0),
                     onSelect = { index ->
+                        // 二级页内点击当前高亮的 Tab：直接退出二级页回到该根 Tab
+                        if (detailPage != null && index == pagerState.currentPage) {
+                            MAIN_PAGES.getOrNull(index)?.let { viewModel.selectMain(it) }
+                            return@FreshNavBar
+                        }
                         // CR-17 ② + CR-22 ① + OBS-2：点 tab 只滚 Pager，不直接写路由；
                         // 统一由 TabRouteCoordinator 管理守卫、代际、取消补偿与路由唯一写入口。
                         val seq = com.screentrace.app.uikit.PerfProbe.nextSeq()
@@ -1304,8 +1323,14 @@ fun AppNav(
                 onMergeDevice = { id -> viewModel.mergeDeviceIntoLocal(id) }
             )
 
-            // ---- 14a 余项（v4）：分享长图实时预览页（全屏，盖住底栏）----
-            if (showSharePoster) {
+            // ---- 14a 余项（v4）：分享长图实时预览页（全屏，盖住底栏，带柔和滑入/淡出过渡消除硬切闪烁）----
+            AnimatedVisibility(
+                visible = showSharePoster,
+                enter = if (reduceMotion) androidx.compose.animation.EnterTransition.None
+                else androidx.compose.animation.slideInVertically(tween(240)) { it / 8 } + fadeIn(tween(180)),
+                exit = if (reduceMotion) androidx.compose.animation.ExitTransition.None
+                else androidx.compose.animation.slideOutVertically(tween(180)) { it / 10 } + fadeOut(tween(140))
+            ) {
                 SharePosterScreen(
                     loadPosterData = { range ->
                         viewModel.buildPngPosterData(range, appVersion)
@@ -1315,8 +1340,23 @@ fun AppNav(
                 )
             }
 
-            // ---- §5.4 CR-19 ②：壁纸裁切编辑（全屏，盖住一切含下拉面板）----
-            if (showWallpaperEditor && wallpaperState != null) {
+            // ---- §5.4 CR-19 ②：壁纸裁切编辑（支持选新图先裁切再应用，或调整现有壁纸裁切）----
+            val pendingPick = viewModel.pendingWallpaperPick.value
+            if (pendingPick != null) {
+                WallpaperEditorScreen(
+                    bitmap = pendingPick.preview,
+                    initialScale = 1f,
+                    initialOffsetX = 0f,
+                    initialOffsetY = 0f,
+                    onApply = { zoom, tx, ty ->
+                        tabScope.launch { viewModel.confirmPendingWallpaper(zoom, tx, ty) }
+                    },
+                    onReset = {
+                        tabScope.launch { viewModel.confirmPendingWallpaper(1f, 0f, 0f) }
+                    },
+                    onDismiss = { viewModel.cancelPendingWallpaper() }
+                )
+            } else if (showWallpaperEditor && wallpaperState != null) {
                 WallpaperEditorScreen(
                     bitmap = wallpaperState.bitmap,
                     initialScale = wallpaperConfig.cropScale,
@@ -1362,24 +1402,10 @@ fun AppNav(
                 wallpaperDrivenTheme = wallpaperDriven,
                 dynamicColorActive = dynamicColor && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S,
                 onSelect = { selected ->
-                    // 批 14c：点哪套立刻生效——若当前壁纸驱动整套主题，自动切回「仅卡片」并应用该预设
-                    if (wallpaperDriven) {
-                        tabScope.launch {
-                            viewModel.setWallpaperColorScope(
-                                com.screentrace.app.data.wallpaper.WallpaperColorScope.CARDS_ONLY
-                            )
-                        }
-                    }
-                    viewModel.setThemeVariant(selected)
-                    viewModel.setCustomThemeSeed(null)
-                    if (dynamicColor) viewModel.setDynamicColor(false)
+                    viewModel.selectThemePreset(selected)
                 },
                 onSelectWallpaperTheme = {
-                    tabScope.launch {
-                        viewModel.setWallpaperColorScope(
-                            com.screentrace.app.data.wallpaper.WallpaperColorScope.FULL_THEME
-                        )
-                    }
+                    viewModel.selectWallpaperFullTheme()
                 },
                 onDismiss = { showStyleSheet = false }
             )
@@ -1388,7 +1414,7 @@ fun AppNav(
             ThemeSeedSheet(
                 currentSeed = customThemeSeed,
                 onApply = { argb ->
-                    viewModel.setCustomThemeSeed(argb)
+                    viewModel.applyCustomThemeSeed(argb)
                     showCustomThemeSheet = false
                 },
                 onReset = {

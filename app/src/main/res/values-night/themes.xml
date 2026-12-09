@@ -2,9 +2,10 @@
 <resources>
     <style name="Theme.ScreenTrace" parent="android:Theme.Material.NoActionBar" />
 
+    <!-- 深色系统下的冷启动过渡主题，避免夜间白屏刺眼 -->
     <style name="Theme.ScreenTrace.Starting" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">#121715</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+        <item name="windowSplashScreenBackground">#0F1613</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_logo</item>
         <item name="postSplashScreenTheme">@style/Theme.ScreenTrace</item>
     </style>
 </resources>

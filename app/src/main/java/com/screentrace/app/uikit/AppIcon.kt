@@ -10,8 +10,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,9 +68,11 @@ fun AppIcon(
     val context = LocalContext.current
     val px = (size.value * 2).toInt().coerceIn(48, 192)
     val cacheKey = "$pkg:$px"
-    val cached = AppIconCache.get(cacheKey)
-    val bitmap by produceState(initialValue = cached, key1 = cacheKey) {
-        if (value != null || AppIconCache.isMissing(cacheKey)) return@produceState
+    // 必须用 remember(cacheKey) 绑定状态：produceState 在 key 变化时不会重置旧 value，
+    // 应用顺序变化时会保留上一个包名的图标导致图标与名称错位。
+    var bitmap by remember(cacheKey) { mutableStateOf(AppIconCache.get(cacheKey)) }
+    LaunchedEffect(cacheKey) {
+        if (bitmap != null || AppIconCache.isMissing(cacheKey)) return@LaunchedEffect
         val loaded = withContext(Dispatchers.IO) {
             runCatching {
                 val drawable = context.packageManager.getApplicationIcon(pkg)
@@ -79,7 +84,7 @@ fun AppIcon(
         }
         if (loaded != null) {
             AppIconCache.put(cacheKey, loaded)
-            value = loaded
+            bitmap = loaded
         } else {
             AppIconCache.markMissing(cacheKey)
         }

@@ -27,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -101,22 +102,41 @@ fun ThemeSeedSheet(
                 lightness = hsl.third.coerceIn(0.25f, 0.72f)
             })
 
-            SliderRow(label = "色相", value = hue, range = 0f..360f) { hue = it }
-            SliderRow(
+            ExpressivePillSlider(
+                label = "色相",
+                valueLabel = "${hue.toInt()}°",
+                value = hue,
+                valueRange = 0f..360f,
+                enabled = true,
+                presets = emptyList(),
+                onValueChange = { hue = it },
+                onValueChangeFinished = {}
+            )
+            ExpressivePillSlider(
                 label = "饱和度",
+                valueLabel = "${(saturation * 100f).toInt()}%",
                 value = saturation,
-                range = 0.18f..0.92f
-            ) { saturation = it }
-            SliderRow(
+                valueRange = 0.18f..0.92f,
+                enabled = true,
+                presets = emptyList(),
+                onValueChange = { saturation = it },
+                onValueChangeFinished = {}
+            )
+            ExpressivePillSlider(
                 label = "明度",
+                valueLabel = "${(lightness * 100f).toInt()}%",
                 value = lightness,
                 // 安全窗口：更低会变黑、更高会变白，两头都会让派生结果偏离用户所选
-                range = 0.25f..0.72f
-            ) { lightness = it }
+                valueRange = 0.25f..0.72f,
+                enabled = true,
+                presets = emptyList(),
+                onValueChange = { lightness = it },
+                onValueChangeFinished = {}
+            )
 
             PrimaryButton(
                 text = "使用这个颜色",
-                onClick = { onApply(seed.value.toLong() and 0xFFFFFFFFL) },
+                onClick = { onApply(seed.toArgb().toLong() and 0xFFFFFFFFL) },
                 modifier = Modifier.fillMaxWidth()
             )
             SecondaryButton(

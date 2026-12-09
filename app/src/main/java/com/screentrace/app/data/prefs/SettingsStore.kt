@@ -90,6 +90,26 @@ class SettingsStore(
         if (argb == null) prefs.remove(CUSTOM_THEME_SEED) else prefs[CUSTOM_THEME_SEED] = argb
     }
 
+    /** 原子切换预设风格：同一次 DataStore edit 同步更新预设、清空自定义种子、关闭动态取色并按需退出壁纸全套主题。 */
+    suspend fun applyThemePreset(variant: ThemeVariant, exitWallpaperFullTheme: Boolean) =
+        dataStore.edit { prefs ->
+            prefs[THEME_VARIANT] = variant.name
+            prefs.remove(CUSTOM_THEME_SEED)
+            prefs[DYNAMIC_COLOR] = false
+            if (exitWallpaperFullTheme) {
+                prefs[WALLPAPER_COLOR_SCOPE] = WallpaperColorScope.CARDS_ONLY.name
+            }
+        }
+
+    /** 原子应用自定义种子色：同一次 DataStore edit 写入种子色并按需退出壁纸全套主题，杜绝中间态回流闪回。 */
+    suspend fun applyCustomThemeSeed(argb: Long, exitWallpaperFullTheme: Boolean) =
+        dataStore.edit { prefs ->
+            prefs[CUSTOM_THEME_SEED] = argb
+            if (exitWallpaperFullTheme) {
+                prefs[WALLPAPER_COLOR_SCOPE] = WallpaperColorScope.CARDS_ONLY.name
+            }
+        }
+
     /**
      * 「低于 x 小时算少」的阈值（分钟）。日历页那张卡片的标题与计数都取自这里，
      * 不再写死 2 小时——作息不同的人对这个线的感受完全不同。

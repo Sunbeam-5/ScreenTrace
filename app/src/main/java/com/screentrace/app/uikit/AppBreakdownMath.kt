@@ -69,4 +69,36 @@ object AppBreakdownMath {
         val left = dayPercent.coerceIn(0, 100)
         return DayNightSplit(dayPercent = left, nightPercent = 100 - left)
     }
+
+    /**
+     * 将应用时长列表按比例对齐到当日亮屏解锁时长上限（最大余数法整数分配）：
+     * 当分屏、画中画或单包四舍五入累加导致 `sum(apps.minutes) > capMinutes` 时，
+     * 按原始占比等比缩放使总和严格等于 `capMinutes`，保证「使用时间」与「应用构成合计」
+     * 口径一致，同时保持应用排序与相对占比不变。
+     */
+    fun reconcileToScreenCap(apps: List<AppUsage>, capMinutes: Int): List<AppUsage> {
+        if (capMinutes <= 0 || apps.isEmpty()) return apps
+        val positive = apps.filter { it.minutes > 0 }
+        if (positive.isEmpty()) return apps
+        val rawTotal = positive.sumOf { it.minutes }
+        if (rawTotal <= capMinutes) return apps
+
+        val exact = positive.map { it.minutes.toDouble() * capMinutes.toDouble() / rawTotal.toDouble() }
+        val floors = exact.map { it.toInt() }.toMutableList()
+        var remainder = capMinutes - floors.sum()
+        if (remainder > 0) {
+            val order = exact.indices.sortedWith(
+                compareByDescending<Int> { exact[it] - floors[it] }.thenBy { it }
+            )
+            for (idx in order) {
+                if (remainder <= 0) break
+                floors[idx] += 1
+                remainder -= 1
+            }
+        }
+        return positive.mapIndexedNotNull { idx, app ->
+            val m = floors[idx]
+            if (m > 0) app.copy(minutes = m) else null
+        }
+    }
 }

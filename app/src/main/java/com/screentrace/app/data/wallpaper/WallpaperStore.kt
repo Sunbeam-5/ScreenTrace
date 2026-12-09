@@ -77,18 +77,42 @@ class WallpaperStore(
         val scaled = scaleToMaxEdge(decoded)
         val rotated = rotateByExif(uri, scaled)
         val analysis = analyze(rotated)
-        val ok = runCatching {
-            dir.mkdirs()
-            FileOutputStream(file).use { out ->
-                if (!rotated.compress(Bitmap.CompressFormat.JPEG, 88, out)) {
-                    error("bitmap compress failed")
-                }
-            }
-            true
-        }.getOrDefault(false)
+        val ok = writeBitmap(rotated)
         rotated.recycle()
         return if (ok) analysis else null
     }
+
+    /** 选图先解码与分析（不覆盖当前已保存壁纸），供裁切页确认后再落盘。 */
+    fun decodeForPreview(uri: Uri): Pair<Bitmap, WallpaperAnalysis>? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        runCatching { open(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) } }
+        val w = bounds.outWidth
+        val h = bounds.outHeight
+        if (w <= 0 || h <= 0) return null
+
+        val options = BitmapFactory.Options().apply {
+            inSampleSize = WallpaperTuning.sampleSize(w, h)
+        }
+        val decoded = runCatching {
+            open(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+        }.getOrNull() ?: return null
+
+        val scaled = scaleToMaxEdge(decoded)
+        val rotated = rotateByExif(uri, scaled)
+        val analysis = analyze(rotated)
+        return rotated to analysis
+    }
+
+    /** 将已解码好的壁纸位图写入私有目录。 */
+    fun writeBitmap(bitmap: Bitmap): Boolean = runCatching {
+        dir.mkdirs()
+        FileOutputStream(file).use { out ->
+            if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 88, out)) {
+                error("bitmap compress failed")
+            }
+        }
+        true
+    }.getOrDefault(false)
 
     /**
      * 采样分析：平均亮度（状态栏图标明暗用）+ **壁纸主色**（CR-20 ② 卡片配色派生用）。

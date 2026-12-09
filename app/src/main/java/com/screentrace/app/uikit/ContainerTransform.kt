@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import com.screentrace.app.theme.LocalFreshPalette
+import com.screentrace.app.theme.LocalWallpaper
 
 /**
  * §5.5 / §7-22：二级页的**容器变换转场**（container transform）。
@@ -342,8 +343,18 @@ fun ContainerTransformOverlay(
         val cornerPx = if (reduceMotion) 0f
         else ContainerTransformMath.cornerRadius(state.originCornerPx, p)
 
+        val wallpaper = LocalWallpaper.current
+        // 统一恢复容器变换中段交叉淡入（安卓 App 冷启动观感：入口卡片/图标先放大 → 中段变为二级页内容 → 铺满；退出对称缩回）。
         val contentAlpha = if (reduceMotion) p else ContainerTransformMath.contentAlpha(p)
-        val plateAlpha = if (reduceMotion) 1f else ContainerTransformMath.plateAlpha(p)
+        val basePlateAlpha = if (reduceMotion) 1f else ContainerTransformMath.plateAlpha(p)
+        // 自定义壁纸模式下：前半段由入口柔和底色承接放大变形，中段内容淡入完成（p = 0.55..0.95）后再平滑收掉底板，
+        // 既完整保留安卓冷启动般的容器变换观感，又彻底避免 p = 1.0 时纯色底板突然撤掉造成的「闪白一帧」。
+        val plateAlpha = if (wallpaper != null && !reduceMotion) {
+            val tailFade = 1f - ((p - 0.55f) / 0.40f).coerceIn(0f, 1f)
+            (basePlateAlpha * tailFade).coerceIn(0f, 1f)
+        } else {
+            basePlateAlpha
+        }
         val iconAlpha = if (reduceMotion) 0f else ContainerTransformMath.iconAlpha(p)
 
         // 页面等比缩放比：起点取「刚好盖住入口矩形」的比例，终点 1；中心对齐裁剪框中心
@@ -352,12 +363,12 @@ fun ContainerTransformOverlay(
         val contentTx = clipL + rectW / 2f - s * width / 2f
         val contentTy = clipT + rectH / 2f - s * height / 2f
 
-        // 底板底色：入口控件的底色 → 页面背景色（随内容淡入完成渐变）。
+        // 底板底色：入口控件的底色 → 页面背景色（壁纸模式下保持入口卡片底色，不混入不透明纯白 background）。
         val sourceColor = state.originColor.takeIf { it != Color.Unspecified } ?: palette.surface
-        val plateColor = if (reduceMotion) {
-            palette.background
-        } else {
-            lerpColor(sourceColor, palette.background, contentAlpha)
+        val plateColor = when {
+            reduceMotion -> palette.background
+            wallpaper != null -> sourceColor
+            else -> lerpColor(sourceColor, palette.background, contentAlpha)
         }
         val fullyOpen = clipL <= 0.5f && clipT <= 0.5f &&
             rectW >= width - 0.5f && rectH >= height - 0.5f && cornerPx <= 0.5f
@@ -373,11 +384,13 @@ fun ContainerTransformOverlay(
                 }
         ) {
             // 底板：不透明度从 0 渐入——起点处下面就是入口控件本身，不能把它盖住
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(plateColor.copy(alpha = plateAlpha))
-            )
+            if (plateAlpha > 0.005f) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(plateColor.copy(alpha = plateAlpha))
+                )
+            }
             Box(
                 Modifier
                     .fillMaxSize()
