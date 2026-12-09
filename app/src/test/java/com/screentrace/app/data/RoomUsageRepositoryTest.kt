@@ -271,4 +271,38 @@ class RoomUsageRepositoryTest {
         val detail = repo.metricDetail(MetricKind.UNLOCK, DateSelection.Day(d1))
         assertFalse("多次亮灭屏但无解锁事件 → 数据源可疑", detail.hasEventSource)
     }
+
+    @Test
+    fun `recordedDatesInMonth 合并三表并排除零分钟占位行与跨月日期`() = runBlocking {
+        val nov = java.time.YearMonth.of(2026, 11)
+        val oct31 = LocalDate.of(2026, 10, 31)
+        // d1: day_summary 有记录
+        db.daySummaryDao().insert(
+            com.screentrace.app.data.db.DaySummaryEntity(
+                date = d1.toString(),
+                screenMin = 60, screenUnlockMin = 50,
+                unlocks = 3, launches = 5, longestSessionMin = 20,
+                pulledAt = msOf(d1, 20)
+            )
+        )
+        // d2: 仅降级通道 app_usage 有正分钟记录（无 day_summary）
+        db.appUsageDao().insert(AppUsageEntity(d2.toString(), "com.tencent.mm", "微信", 15, 2, "SOCIAL"))
+        // d3: hour_usage 仅有 0 分钟占位行 → 不算有记录（评审 P2-2 口径）
+        db.hourUsageDao().insert(com.screentrace.app.data.db.HourUsageEntity(d3.toString(), 9, 0))
+        // 11月5日: hour_usage 有正分钟记录
+        val d5 = LocalDate.of(2026, 11, 5)
+        db.hourUsageDao().insert(com.screentrace.app.data.db.HourUsageEntity(d5.toString(), 10, 12))
+        // 10月31日: 上月数据不应混入 11 月结果
+        db.daySummaryDao().insert(
+            com.screentrace.app.data.db.DaySummaryEntity(
+                date = oct31.toString(),
+                screenMin = 30, screenUnlockMin = 25,
+                unlocks = 1, launches = 1, longestSessionMin = 10,
+                pulledAt = msOf(oct31, 20)
+            )
+        )
+
+        val recorded = repo.recordedDatesInMonth(nov)
+        assertEquals(setOf(d1, d2, d5), recorded)
+    }
 }

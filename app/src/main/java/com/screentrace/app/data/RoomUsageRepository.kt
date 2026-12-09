@@ -122,6 +122,18 @@ class RoomUsageRepository(
         return listOfNotNull(dayMax, appMax).maxOrNull()
     }
 
+    override suspend fun recordedDatesInMonth(yearMonth: java.time.YearMonth): Set<LocalDate> {
+        val start = yearMonth.atDay(1).toString()
+        val end = yearMonth.atEndOfMonth().toString()
+        val database = db
+        val raw = buildSet {
+            addAll(database.daySummaryDao().datesBetween(start, end))
+            addAll(database.appUsageDao().datesBetween(start, end))
+            addAll(database.hourUsageDao().datesBetween(start, end))
+        }
+        return raw.mapNotNull { runCatching { LocalDate.parse(it) }.getOrNull() }.toSet()
+    }
+
     override suspend fun summary(selection: DateSelection): Summary =
         com.screentrace.app.uikit.PerfProbe.measure("Room/summary") {
             val latestPulledAt = latestOkPulledAt()

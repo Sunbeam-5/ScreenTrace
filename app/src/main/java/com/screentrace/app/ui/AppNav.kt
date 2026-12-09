@@ -1329,6 +1329,7 @@ fun AppNav(
                 // 弹层可以给出的选项与写回目标永远同量纲。
                 current = activeSelection,
                 mode = DateSheetMode.valueOf(dateSheetMode),
+                loadRecordedDates = { viewModel.loadRecordedDates(it) },
                 onApply = {
                     viewModel.applySelection(it)
                     showDateSheet = false
