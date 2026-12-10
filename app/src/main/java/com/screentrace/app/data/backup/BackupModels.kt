@@ -417,6 +417,22 @@ object BackupCodec {
             warnings += "存在非法屏幕证据区间或负值测量时长"
             hasIntegrityError = true
         }
+        val hasInvalidPullLogWindow = file.pullLog.any { log ->
+            val wStart = log.eventWindowStartMs
+            val wEnd = log.eventWindowEndMs
+            when {
+                wStart == null && wEnd == null -> false
+                wStart == null || wEnd == null -> true
+                wStart < 0L || wEnd <= wStart -> true
+                (wEnd - wStart) > com.screentrace.app.data.parse.ScreenStreamAudit.MAX_SINGLE_PULL_WINDOW_MS -> true
+                log.source != "shizuku" || !log.ok -> true
+                else -> false
+            }
+        }
+        if (hasInvalidPullLogWindow) {
+            warnings += "存在非法拉取观测窗口记录（起止缺失、倒挂、超过 28 小时或非主通道来源）"
+            hasIntegrityError = true
+        }
         if (file.schemaVersion < SCHEMA_VERSION) {
             warnings += "旧版协议（v${file.schemaVersion}），部分新增表为空，可正常向下兼容恢复"
         }

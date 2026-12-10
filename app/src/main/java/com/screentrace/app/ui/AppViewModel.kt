@@ -498,7 +498,7 @@ class AppViewModel(
             return emptySet()
         }
         if (gen != recordedDatesGeneration || _currentDeviceId.value != deviceId) {
-            return dates
+            return recordedDatesCache[yearMonth] ?: emptySet()
         }
         recordedDatesCache[yearMonth] = dates
         _recordedDatesByMonth.value = _recordedDatesByMonth.value + (yearMonth to dates)
@@ -508,13 +508,19 @@ class AppViewModel(
     fun ensureMonthRecordedDates(yearMonth: YearMonth) {
         if (_recordedDatesByMonth.value.containsKey(yearMonth)) return
         if (recordedDatesJobs[yearMonth]?.isActive == true) return
-        recordedDatesJobs[yearMonth] = viewModelScope.launch {
+        var selfJob: Job? = null
+        val job = viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             try {
                 loadRecordedDates(yearMonth)
             } finally {
-                recordedDatesJobs.remove(yearMonth)
+                if (recordedDatesJobs[yearMonth] === selfJob) {
+                    recordedDatesJobs.remove(yearMonth)
+                }
             }
         }
+        selfJob = job
+        recordedDatesJobs[yearMonth] = job
+        job.start()
     }
 
     private var loadJob: Job? = null
@@ -2097,10 +2103,15 @@ class AppViewModel(
     }
 
     /** 统一解锁/通知详情窗口口径：供 `loadAll` 与 `loadMetricDetailOnly` 共用。 */
-    private fun resolveDetailWindow(today: LocalDate): DateSelection {
-        val todaySel = _todaySelection.value
-        val todayEffective = if (todaySel is DateSelection.Day) todaySel else DateSelection.today(today)
-        return if (dateScopeFor(_page.value) == DateScope.STATS) _statsSelection.value else todayEffective
+    private fun resolveDetailWindow(
+        today: LocalDate,
+        page: AppPage = _page.value,
+        todaySelection: DateSelection = _todaySelection.value,
+        statsSelection: DateSelection = _statsSelection.value
+    ): DateSelection {
+        val todayEffective =
+            if (todaySelection is DateSelection.Day) todaySelection else DateSelection.today(today)
+        return if (dateScopeFor(page) == DateScope.STATS) statsSelection else todayEffective
     }
 
     /** 质量加固 #4：仅按当前排行窗口刷新排行页状态，不动今日/统计/日历主页。 */
@@ -2214,6 +2225,7 @@ class AppViewModel(
             syncDateRolloverIfNeeded()
             // CR-15 B：三份互不干扰的窗口。今日/统计各自记忆，日历固定今天 + 全量历史。
             val today = todayProvider()
+            val pageSnapshot = _page.value
             val todaySel = _todaySelection.value
             val statsSel = _statsSelection.value
             val scope = rankingScope
@@ -2332,8 +2344,13 @@ class AppViewModel(
                 // ---- 两个下钻详情（CR-18：取数跟随归属状态）----
                 // 归属今日 → todayEffective（与今日页双卡同源 §7-16）；归属统计 →
                 // statsSel 原窗口（单日逐小时 / 区间逐日，口径随量纲）。
-                val detailFromStats = dateScopeFor(_page.value) == DateScope.STATS
-                val detailSel = resolveDetailWindow(today)
+                val detailFromStats = dateScopeFor(pageSnapshot) == DateScope.STATS
+                val detailSel = resolveDetailWindow(
+                    today = today,
+                    page = pageSnapshot,
+                    todaySelection = todayEffective,
+                    statsSelection = statsSel
+                )
                 val detailSummary = if (detailFromStats) statsSummary else todaySummary
                 var detailNotification: MetricDetail? = null
                 var detailUnlock: MetricDetail? = null

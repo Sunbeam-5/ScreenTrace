@@ -58,7 +58,13 @@ class ScreenTraceApp : Application() {
                 hour = hour,
                 minute = minute
             )
-            runCatching { PeriodReminderScheduler.sync(this@ScreenTraceApp, reminderConfig) }
+            runCatching {
+                PeriodReminderScheduler.syncFromStore(
+                    this@ScreenTraceApp,
+                    reminderConfig,
+                    container.settings
+                )
+            }
                 .onFailure { Log.w(TAG, "周期总结提醒排程失败", it) }
         }
     }

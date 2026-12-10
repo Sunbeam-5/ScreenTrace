@@ -97,6 +97,9 @@ object PeriodReminderPolicy {
         return out
     }
 
+    /** 已有到期未发提醒时的最短补发延迟（毫秒）。 */
+    const val CATCH_UP_DELAY_MS: Long = 5_000L
+
     /**
      * 计算下一次非精确调度延迟（毫秒）；两项均关时返回 `null`。
      */
@@ -127,5 +130,25 @@ object PeriodReminderPolicy {
 
         val earliest = candidates.minOrNull() ?: return null
         return Duration.between(now, earliest).toMillis().coerceAtLeast(60_000L)
+    }
+
+    /**
+     * 计算调度器入队延迟（供 App 启动 / 配置变更重排使用）：
+     * 若当前已存在到期且尚未发送的周期总结（例如周一 20:00 被系统延迟，用户 21:00 或周二打开 App），
+     * 返回短延迟 [CATCH_UP_DELAY_MS] 以保留补发机会，避免 `REPLACE` 把未发周期静默推迟到下周一 / 次月 1 日；
+     * 若已发送或未到点，则回落 [nextTriggerDelayMillis]。
+     */
+    fun scheduleDelayMillis(
+        now: LocalDateTime,
+        config: ReminderConfig,
+        lastWeeklyKey: String? = null,
+        lastMonthlyKey: String? = null,
+        allowCatchUp: Boolean = true
+    ): Long? {
+        if (!config.anyEnabled) return null
+        if (allowCatchUp && evaluateDueReminders(now, config, lastWeeklyKey, lastMonthlyKey).isNotEmpty()) {
+            return CATCH_UP_DELAY_MS
+        }
+        return nextTriggerDelayMillis(now, config)
     }
 }
