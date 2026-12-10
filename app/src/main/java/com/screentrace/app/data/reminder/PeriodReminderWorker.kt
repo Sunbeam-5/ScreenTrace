@@ -151,7 +151,8 @@ object PeriodReminderScheduler {
 
     /**
      * 从持久化设置读取已发送周期 key 后重排提醒（App 启动与配置变更入口使用）：
-     * 若当前周期已到点且未发送，以短延迟触发补发，避免 `REPLACE` 覆盖掉延迟中的提醒。
+     * - App 启动（`allowCatchUp = true`）若当前周期已到点且未发送，以短延迟触发补发，避免 `REPLACE` 覆盖掉延迟中的提醒；
+     * - 设置页手动开关/改时间（`allowCatchUp = false`）按下一个自然周周一 / 次月 1 日生效，避免刚开开关 5 秒后突兀补发旧周期。
      * 通过同步版本号 + 互斥提交确保旧配置不会晚到覆盖新配置。
      */
     suspend fun syncFromStore(
@@ -159,7 +160,8 @@ object PeriodReminderScheduler {
         config: ReminderConfig,
         settings: com.screentrace.app.data.prefs.SettingsStore,
         now: LocalDateTime = LocalDateTime.now(),
-        token: Long = coordinator.nextToken()
+        token: Long = coordinator.nextToken(),
+        allowCatchUp: Boolean = true
     ) {
         coordinator.submit(
             token = token,
@@ -175,7 +177,7 @@ object PeriodReminderScheduler {
                     now = now,
                     lastWeeklyKey = lastWeekly,
                     lastMonthlyKey = lastMonthly,
-                    allowCatchUp = true
+                    allowCatchUp = allowCatchUp
                 )
             }
         )
@@ -183,7 +185,7 @@ object PeriodReminderScheduler {
 
     /**
      * 供 UI 配置变更回调使用：在调用线程同步签发最新版本号并在共享后台作用域中串行落定，
-     * 避免每次回调创建独立 CoroutineScope 导致乱序覆盖。
+     * 避免每次回调创建独立 CoroutineScope 导致乱序覆盖；设置变更按未来周期排程（`allowCatchUp = false`）。
      */
     fun enqueueSyncFromStore(
         context: Context,
@@ -200,7 +202,8 @@ object PeriodReminderScheduler {
                     config = config,
                     settings = settings,
                     now = now,
-                    token = token
+                    token = token,
+                    allowCatchUp = false
                 )
             }
         }
@@ -296,12 +299,13 @@ class PeriodReminderWorker(
                 val summary = runCatching { container.repository.summary(selection) }.getOrNull()
                 val avgMin = summary?.averageScreenUnlockMin
                 if (summary != null && summary.hasAnyRecord && summary.completeDays > 0 && avgMin != null) {
-                    postReminderNotification(applicationContext, due, avgMin)
+                    // 先持久化已发送 key 再发系统通知，防止冷启动短延迟补发在两者之间取消 Worker 导致重复推送
                     when (due.periodType) {
                         PeriodType.WEEK -> settings.setLastWeeklyReminderKey(due.periodKey)
                         PeriodType.MONTH -> settings.setLastMonthlyReminderKey(due.periodKey)
                         PeriodType.YEAR -> Unit
                     }
+                    postReminderNotification(applicationContext, due, avgMin)
                 }
             }
         }
