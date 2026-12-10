@@ -1073,9 +1073,6 @@ fun AppNav(
                                     lowThresholdMin = lowThresholdMin,
                                     onLowThresholdChange = viewModel::setLowThresholdMin,
                                     appVersion = appVersion,
-                                    buildReport = { hideNames ->
-                                        viewModel.buildHtmlReport(hideNames, appVersion)
-                                    },
                                     onOpenSharePoster = { showSharePoster = true },
                                     onBuildBackupJson = { range -> viewModel.buildBackupJson(appVersion, range) },
                                     onBackupCompatWarning = { viewModel.backupCompatWarning(appVersion) },

@@ -1485,34 +1485,6 @@ class AppViewModel(
     }
 
     /**
-     * §7-12：生成自包含 HTML 报告（纯文本返回值，写盘交给 UI 层的 SAF）。
-     *
-     * 数据全部**现查一次仓库**（与页面同一套查询），而不是从 `statsState` 里捡——
-     * 页面状态可能还挂着上一次筛选的旧数据，导出时切过日期就会导错区间。
-     */
-    suspend fun buildHtmlReport(hideAppNames: Boolean, appVersion: String): Pair<String, String>? {
-        val selection = currentSelection()
-        return runCatching {
-            val summary = repository.summary(selection)
-            val input = com.screentrace.app.data.export.HtmlReportInput(
-                rangeLabel = reportRangeLabel(selection),
-                exportedAt = java.time.LocalDateTime.now()
-                    .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")),
-                summary = summary,
-                daily = repository.dailyTrend(selection),
-                apps = repository.appRanking(selection, limit = REPORT_APP_LIMIT),
-                hours = repository.hourlyDistribution(selection),
-                appVersion = appVersion,
-                hideAppNames = hideAppNames,
-                dailyGoalMin = _dailyGoalMin.value,
-                deviceLabel = _deviceNickname.value.takeIf { it.isNotBlank() }
-            )
-            com.screentrace.app.data.export.HtmlReportExporter.fileName(java.time.LocalDateTime.now()) to
-                com.screentrace.app.data.export.HtmlReportExporter.build(input)
-        }.getOrNull()
-    }
-
-    /**
      * 14a 余项（v4）：按预览页选中的周期（今日 / 近7天 / 近30天）一次性查齐同源数据快照。
      *
      * - 选「今日」时：时段分布展示今日累计（副标题「今日」），避免单日无完整日导致空态；
