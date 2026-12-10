@@ -208,7 +208,7 @@ private fun CalendarContent(
             .background(palette.surface)
             .semantics(mergeDescendants = true) {
                 role = Role.Button
-                contentDescription = "本周总结，查看周、月、年周期总结"
+                contentDescription = "周期总结，查看周、月、年周期总结"
             }
             .clickable { onOpenPeriod(PeriodType.WEEK) }
             .padding(horizontal = 20.dp, vertical = 14.dp),
@@ -216,7 +216,7 @@ private fun CalendarContent(
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(
-            text = "本周总结",
+            text = "周期总结",
             style = FreshType.body,
             color = palette.onSurface,
             modifier = Modifier.weight(1f)

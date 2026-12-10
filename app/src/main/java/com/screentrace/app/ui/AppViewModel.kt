@@ -277,6 +277,8 @@ class AppViewModel(
     /** 在途写盘计数 + 串行锁：防 DataStore 旧值回放覆盖乐观态，并保证连续切换最终落盘与 UI 一致。 */
     private var shizukuAlertInFlightWrites: Int = 0
     private val shizukuAlertWriteMutex = Mutex()
+    private var reminderInFlightWrites: Int = 0
+    private val reminderWriteMutex = Mutex()
 
     private val _reminderHour = mutableStateOf(com.screentrace.app.data.reminder.ReminderConfig.DEFAULT_HOUR)
     val reminderHour: State<Int> = _reminderHour
@@ -846,12 +848,20 @@ class AppViewModel(
         viewModelScope.launch {
             runCatching { store.wallpaper.collect { _wallpaperConfig.value = it } }
         }
-        // CR-30 §7-30：周期总结提醒（默认关闭）
+        // CR-30 §7-30：周期总结提醒（默认关闭；在途写盘屏蔽旧回放，避免快速切换回弹）
         viewModelScope.launch {
-            runCatching { store.weeklyReminderEnabled.collect { _weeklyReminderEnabled.value = it } }
+            runCatching {
+                store.weeklyReminderEnabled.collect { value ->
+                    if (reminderInFlightWrites == 0) _weeklyReminderEnabled.value = value
+                }
+            }
         }
         viewModelScope.launch {
-            runCatching { store.monthlyReminderEnabled.collect { _monthlyReminderEnabled.value = it } }
+            runCatching {
+                store.monthlyReminderEnabled.collect { value ->
+                    if (reminderInFlightWrites == 0) _monthlyReminderEnabled.value = value
+                }
+            }
         }
         viewModelScope.launch {
             runCatching {
@@ -863,31 +873,59 @@ class AppViewModel(
             }
         }
         viewModelScope.launch {
-            runCatching { store.reminderHour.collect { _reminderHour.value = it } }
+            runCatching {
+                store.reminderHour.collect { value ->
+                    if (reminderInFlightWrites == 0) _reminderHour.value = value
+                }
+            }
         }
         viewModelScope.launch {
-            runCatching { store.reminderMinute.collect { _reminderMinute.value = it } }
+            runCatching {
+                store.reminderMinute.collect { value ->
+                    if (reminderInFlightWrites == 0) _reminderMinute.value = value
+                }
+            }
+        }
+    }
+
+    /**
+     * 先串行持久化周期提醒配置到 DataStore，落盘完成后再通知调度器签发新版本号并更新 WorkManager。
+     * 保证 Worker 不会在 DataStore 仍为旧值时先拿到新版本并复活已关闭的提醒。
+     */
+    private fun persistReminderConfigAndSchedule() {
+        val store = settings
+        if (store == null) {
+            onReminderConfigChanged?.invoke(currentReminderConfig())
+            return
+        }
+        reminderInFlightWrites++
+        viewModelScope.launch {
+            try {
+                reminderWriteMutex.withLock {
+                    val latest = currentReminderConfig()
+                    runCatching {
+                        store.setWeeklyReminderEnabled(latest.weeklyEnabled)
+                        store.setMonthlyReminderEnabled(latest.monthlyEnabled)
+                        store.setReminderTime(latest.hour, latest.minute)
+                    }
+                    onReminderConfigChanged?.invoke(latest)
+                }
+            } finally {
+                reminderInFlightWrites = (reminderInFlightWrites - 1).coerceAtLeast(0)
+            }
         }
     }
 
     fun setWeeklyReminderEnabled(enabled: Boolean) {
         if (enabled == _weeklyReminderEnabled.value) return
         _weeklyReminderEnabled.value = enabled
-        val config = currentReminderConfig()
-        onReminderConfigChanged?.invoke(config)
-        settings?.let { store ->
-            viewModelScope.launch { runCatching { store.setWeeklyReminderEnabled(enabled) } }
-        }
+        persistReminderConfigAndSchedule()
     }
 
     fun setMonthlyReminderEnabled(enabled: Boolean) {
         if (enabled == _monthlyReminderEnabled.value) return
         _monthlyReminderEnabled.value = enabled
-        val config = currentReminderConfig()
-        onReminderConfigChanged?.invoke(config)
-        settings?.let { store ->
-            viewModelScope.launch { runCatching { store.setMonthlyReminderEnabled(enabled) } }
-        }
+        persistReminderConfigAndSchedule()
     }
 
     /** 批 14e：切换 Shizuku 掉线主动提醒开关（在途写盘屏蔽旧回放 + 互斥串行落盘最新值）。 */
@@ -911,17 +949,13 @@ class AppViewModel(
         openDiagnostics()
     }
 
-    /** v1.1.0：修改周期总结推送时间并立即重排 WorkManager 任务。 */
+    /** v1.1.0：修改周期总结推送时间并先落盘再重排 WorkManager 任务。 */
     fun setReminderTime(hour: Int, minute: Int) {
         val h = hour.coerceIn(0, 23)
         val m = minute.coerceIn(0, 59)
         _reminderHour.value = h
         _reminderMinute.value = m
-        val config = currentReminderConfig()
-        onReminderConfigChanged?.invoke(config)
-        settings?.let { store ->
-            viewModelScope.launch { runCatching { store.setReminderTime(h, m) } }
-        }
+        persistReminderConfigAndSchedule()
         showNotice("提醒时间已更新为 %02d:%02d".format(h, m))
     }
 
