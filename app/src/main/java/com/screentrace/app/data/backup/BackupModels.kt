@@ -374,14 +374,48 @@ object BackupCodec {
             .take(5)
 
         val warnings = mutableListOf<String>()
-        if (allDays.isEmpty() && allApps.isEmpty()) {
+        var hasIntegrityError = false
+        val isEmptyBackup = allDays.isEmpty() && allApps.isEmpty() && allHours.isEmpty() &&
+            allSessions.isEmpty() && allUnlocks.isEmpty() && allNotifs.isEmpty() &&
+            allEvidences.isEmpty() && allWindows.isEmpty()
+        if (isEmptyBackup) {
             warnings += "备份中不含任何统计记录"
+            hasIntegrityError = true
         }
-        if (allDays.any { it.screenMin < 0 || it.screenUnlockMin < 0 || it.unlocks < 0 }) {
+        if (allDays.any {
+                it.screenMin < 0 || it.screenUnlockMin < 0 || it.unlocks < 0 ||
+                    it.launches < 0 || it.longestSessionMin < 0
+            }
+        ) {
             warnings += "存在负值汇总记录，恢复前请核对来源文件"
+            hasIntegrityError = true
         }
-        if (allApps.any { it.minutes < 0 }) {
-            warnings += "存在负值应用时长记录"
+        if (allApps.any { it.minutes < 0 || it.launches < 0 }) {
+            warnings += "存在负值应用时长或启动次数记录"
+            hasIntegrityError = true
+        }
+        if (allHours.any { it.hour !in 0..23 || it.minutes < 0 }) {
+            warnings += "存在非法小时或负值小时时长记录"
+            hasIntegrityError = true
+        }
+        if (allSessions.any { it.startMs < 0 || it.endMs <= it.startMs }) {
+            warnings += "存在非法屏幕会话区间（结束时间不大于开始时间）"
+            hasIntegrityError = true
+        }
+        if (allWindows.any {
+                it.startMs < 0 || it.endMs <= it.startMs || it.minutes < 0 || it.launches < 0
+            }
+        ) {
+            warnings += "存在非法应用窗口区间或负值统计记录"
+            hasIntegrityError = true
+        }
+        if (allEvidences.any {
+                it.startMs < 0 || (it.endMs != null && it.endMs <= it.startMs) ||
+                    (it.measuredMs != null && it.measuredMs < 0)
+            }
+        ) {
+            warnings += "存在非法屏幕证据区间或负值测量时长"
+            hasIntegrityError = true
         }
         if (file.schemaVersion < SCHEMA_VERSION) {
             warnings += "旧版协议（v${file.schemaVersion}），部分新增表为空，可正常向下兼容恢复"
@@ -405,7 +439,8 @@ object BackupCodec {
             pullLogRows = file.pullLog.size,
             hasSettings = file.settings != null,
             topApps = topApps,
-            warnings = warnings
+            warnings = warnings,
+            passed = !hasIntegrityError
         )
     }
 }
@@ -436,9 +471,9 @@ data class BackupVerificationReport(
     val pullLogRows: Int,
     val hasSettings: Boolean,
     val topApps: List<BackupAppStat>,
-    val warnings: List<String>
+    val warnings: List<String>,
+    val passed: Boolean = true
 ) {
-    val passed: Boolean get() = warnings.none { it.contains("负值") || it.contains("不含任何") }
     val rangeText: String
         get() = when {
             firstDate == null -> "无记录"

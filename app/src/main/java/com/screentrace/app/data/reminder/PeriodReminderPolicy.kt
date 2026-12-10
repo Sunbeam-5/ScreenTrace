@@ -43,6 +43,11 @@ object PeriodReminderPolicy {
 
     /**
      * 判定当前时刻应触发哪些周期总结提醒（最多周/月各一条，且不重复）。
+     *
+     * 支持 WorkManager 跨日延迟补发：
+     * - 周总结在本周一 `hour:minute` 之后（含周二..周日延迟唤醒）若上一完整周尚未发送则补发一次；
+     * - 月总结在本月 1 日 `hour:minute` 之后（含 2 日及之后延迟唤醒）若上一完整月尚未发送则补发一次；
+     * - 始终只补发最近一个完整周期，绝不堆积连发多周/多月，且同 `periodKey` 严格幂等。
      */
     fun evaluateDueReminders(
         now: LocalDateTime,
@@ -53,32 +58,39 @@ object PeriodReminderPolicy {
         val out = mutableListOf<ReminderDue>()
         val triggerTime = LocalTime.of(config.hour.coerceIn(0, 23), config.minute.coerceIn(0, 59))
         val today = now.toLocalDate()
-        val timeReached = !now.toLocalTime().isBefore(triggerTime)
 
-        if (config.weeklyEnabled && today.dayOfWeek == DayOfWeek.MONDAY && timeReached) {
-            val prevWeekEnd = today.minusDays(1)
-            val prevWeekStart = prevWeekEnd.minusDays(6)
-            val key = "W:$prevWeekStart"
-            if (lastWeeklyKey != key) {
-                out += ReminderDue(
-                    periodType = PeriodType.WEEK,
-                    periodKey = key,
-                    startDate = prevWeekStart,
-                    endDate = prevWeekEnd
-                )
+        if (config.weeklyEnabled) {
+            val thisMonday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+            val scheduledAt = thisMonday.atTime(triggerTime)
+            if (!now.isBefore(scheduledAt)) {
+                val prevWeekEnd = thisMonday.minusDays(1)
+                val prevWeekStart = prevWeekEnd.minusDays(6)
+                val key = "W:$prevWeekStart"
+                if (lastWeeklyKey != key) {
+                    out += ReminderDue(
+                        periodType = PeriodType.WEEK,
+                        periodKey = key,
+                        startDate = prevWeekStart,
+                        endDate = prevWeekEnd
+                    )
+                }
             }
         }
 
-        if (config.monthlyEnabled && today.dayOfMonth == 1 && timeReached) {
-            val prevYm = YearMonth.from(today).minusMonths(1)
-            val key = "M:$prevYm"
-            if (lastMonthlyKey != key) {
-                out += ReminderDue(
-                    periodType = PeriodType.MONTH,
-                    periodKey = key,
-                    startDate = prevYm.atDay(1),
-                    endDate = prevYm.atEndOfMonth()
-                )
+        if (config.monthlyEnabled) {
+            val firstOfMonth = today.withDayOfMonth(1)
+            val scheduledAt = firstOfMonth.atTime(triggerTime)
+            if (!now.isBefore(scheduledAt)) {
+                val prevYm = YearMonth.from(today).minusMonths(1)
+                val key = "M:$prevYm"
+                if (lastMonthlyKey != key) {
+                    out += ReminderDue(
+                        periodType = PeriodType.MONTH,
+                        periodKey = key,
+                        startDate = prevYm.atDay(1),
+                        endDate = prevYm.atEndOfMonth()
+                    )
+                }
             }
         }
 

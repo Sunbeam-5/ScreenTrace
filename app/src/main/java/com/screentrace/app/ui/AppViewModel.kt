@@ -469,13 +469,37 @@ class AppViewModel(
     private val recordedDatesCache = mutableMapOf<YearMonth, Set<LocalDate>>()
     private val _recordedDatesByMonth = mutableStateOf<Map<YearMonth, Set<LocalDate>>>(emptyMap())
     val recordedDatesByMonth: State<Map<YearMonth, Set<LocalDate>>> = _recordedDatesByMonth
+    private var recordedDatesGeneration: Long = 0L
+    private val recordedDatesJobs = mutableMapOf<YearMonth, Job>()
     private val periodCache = mutableMapOf<PeriodType, PeriodSummary>()
     private val appDetailCache = mutableMapOf<Pair<String, Int>, AppDetailData>()
 
-    /** 日期选择器月度有记录日查询（按月缓存，拉取/恢复/切设备重载时清空）。 */
+    private fun invalidateRecordedDatesCache() {
+        recordedDatesGeneration++
+        recordedDatesJobs.values.forEach { it.cancel() }
+        recordedDatesJobs.clear()
+        recordedDatesCache.clear()
+        _recordedDatesByMonth.value = emptyMap()
+    }
+
+    /**
+     * 日期选择器月度有记录日查询（按月缓存，拉取/恢复/切设备重载时清空）。
+     * P2-3：记录代际号与设备 ID 防止切设备后旧查询回写；显式透传 `CancellationException` 且出错不写缓存。
+     */
     suspend fun loadRecordedDates(yearMonth: YearMonth): Set<LocalDate> {
         recordedDatesCache[yearMonth]?.let { return it }
-        val dates = runCatching { repository.recordedDatesInMonth(yearMonth) }.getOrDefault(emptySet())
+        val gen = recordedDatesGeneration
+        val deviceId = _currentDeviceId.value
+        val dates = try {
+            repository.recordedDatesInMonth(yearMonth)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            return emptySet()
+        }
+        if (gen != recordedDatesGeneration || _currentDeviceId.value != deviceId) {
+            return dates
+        }
         recordedDatesCache[yearMonth] = dates
         _recordedDatesByMonth.value = _recordedDatesByMonth.value + (yearMonth to dates)
         return dates
@@ -483,7 +507,14 @@ class AppViewModel(
 
     fun ensureMonthRecordedDates(yearMonth: YearMonth) {
         if (_recordedDatesByMonth.value.containsKey(yearMonth)) return
-        viewModelScope.launch { loadRecordedDates(yearMonth) }
+        if (recordedDatesJobs[yearMonth]?.isActive == true) return
+        recordedDatesJobs[yearMonth] = viewModelScope.launch {
+            try {
+                loadRecordedDates(yearMonth)
+            } finally {
+                recordedDatesJobs.remove(yearMonth)
+            }
+        }
     }
 
     private var loadJob: Job? = null
@@ -2059,6 +2090,19 @@ class AppViewModel(
 
     // ---- 数据加载 ----
 
+    /** 统一排行窗口口径：供 `loadAll` 与 `loadRankingOnly` 共用，避免双份漂移。 */
+    private fun resolveRankingWindow(today: LocalDate): DateSelection {
+        val anchor = minOf(currentSelection().endDate, today)
+        return rankingScope ?: DateSelection.Day(anchor)
+    }
+
+    /** 统一解锁/通知详情窗口口径：供 `loadAll` 与 `loadMetricDetailOnly` 共用。 */
+    private fun resolveDetailWindow(today: LocalDate): DateSelection {
+        val todaySel = _todaySelection.value
+        val todayEffective = if (todaySel is DateSelection.Day) todaySel else DateSelection.today(today)
+        return if (dateScopeFor(_page.value) == DateScope.STATS) _statsSelection.value else todayEffective
+    }
+
     /** 质量加固 #4：仅按当前排行窗口刷新排行页状态，不动今日/统计/日历主页。 */
     private fun loadRankingOnly() {
         rankingJob?.cancel()
@@ -2076,9 +2120,7 @@ class AppViewModel(
                     }
                     return@launch
                 }
-                val scope = rankingScope
-                val anchor = minOf(currentSelection().endDate, today)
-                val rankingWindow: DateSelection = scope ?: DateSelection.Day(anchor)
+                val rankingWindow = resolveRankingWindow(today)
                 val (rankingSummary, rankingApps) = coroutineScope {
                     val s = async { repository.summary(rankingWindow) }
                     val a = async { repository.appRanking(rankingWindow, limit = Int.MAX_VALUE) }
@@ -2126,9 +2168,7 @@ class AppViewModel(
                     }
                     return@launch
                 }
-                val todaySel = _todaySelection.value
-                val todayEffective = if (todaySel is DateSelection.Day) todaySel else DateSelection.today(today)
-                val detailSel = if (dateScopeFor(_page.value) == DateScope.STATS) _statsSelection.value else todayEffective
+                val detailSel = resolveDetailWindow(today)
                 val summary = repository.summary(detailSel)
                 if (!isCurrent()) return@launch
                 if (!summary.hasAnyRecord) {
@@ -2150,18 +2190,17 @@ class AppViewModel(
         if (kind == MetricKind.UNLOCK) unlockDetailJob = job else notificationDetailJob = job
     }
 
-    /**
-     * [cancelPrevious] = false 供 [applySelection] 使用：它自己就是这个 job，
-     * 若在这里再 cancel 一次就是「自己取消自己」（CR-15 评审 P2-5）。
-     */
     private fun invalidatePeriodCache() {
         periodCache.clear()
         appDetailCache.clear()
     }
 
+    /**
+     * [cancelPrevious] = false 供 [applySelection] 使用：它自己就是这个 job，
+     * 若在这里再 cancel 一次就是「自己取消自己」（CR-15 评审 P2-5）。
+     */
     private fun loadAll(cancelPrevious: Boolean = true) {
-        recordedDatesCache.clear()
-        _recordedDatesByMonth.value = emptyMap()
+        invalidateRecordedDatesCache()
         invalidatePeriodCache()
         if (cancelPrevious) loadJob?.cancel()
         rankingJob?.cancel()
@@ -2241,8 +2280,7 @@ class AppViewModel(
                 // §7-26：从周期总结进来时按该周期统计；否则按「进入页归属状态的结束日」
                 // 单日（§5.7 排行-2 不跟区间累计）。未来日（如「本月」的月末）回落今天，
                 // 避免锚到还没发生的日期导致排行空白。
-                val anchor = minOf(currentSelection().endDate, today)
-                val rankingWindow: DateSelection = scope ?: DateSelection.Day(anchor)
+                val rankingWindow = resolveRankingWindow(today)
                 val rankingSummary = when {
                     scope == null && rankingWindow == todayEffective -> todaySummary
                     scope == null && rankingWindow == statsSel -> statsSummary
@@ -2295,7 +2333,7 @@ class AppViewModel(
                 // 归属今日 → todayEffective（与今日页双卡同源 §7-16）；归属统计 →
                 // statsSel 原窗口（单日逐小时 / 区间逐日，口径随量纲）。
                 val detailFromStats = dateScopeFor(_page.value) == DateScope.STATS
-                val detailSel = if (detailFromStats) statsSel else todayEffective
+                val detailSel = resolveDetailWindow(today)
                 val detailSummary = if (detailFromStats) statsSummary else todaySummary
                 var detailNotification: MetricDetail? = null
                 var detailUnlock: MetricDetail? = null
