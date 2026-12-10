@@ -2,20 +2,29 @@
 
 All notable changes to **ScreenTrace（屏迹）** are documented in this file.
 
-## [1.1.0] - Unreleased
+## [1.1.0] - 2026-12-10
 
 Product & UX polish release (`versionCode = 110`, Room schema stays `v12`, Backup protocol stays `schemaVersion = 7`).
 
 ### Added
 - **Date Picker Recorded Indicators**: Replaced Material 3 date pickers in `DateSheet` with custom `SelectableMonthGrid`, displaying subtle recorded-day dots on dates with local usage history across single-day and range selection modes.
-- **Custom App Categories**: Create, rename, and delete up to 20 custom app categories stored in a DataStore overlay (zero Room schema migration), reflected across App Categories, App Detail, Ranking breakdown, Excluded Apps, HTML Report, and backward-compatible v7 backups.
+- **Custom App Categories**: Create, rename, and delete up to 20 custom app categories stored in a DataStore overlay (zero Room schema migration), reflected across App Categories, App Detail, Ranking breakdown, Excluded Apps, CSV export, and backward-compatible v7 backups.
 - **Custom Reminder Schedule & Test Notification**: Added `HH:mm` dual-wheel time picker (`TimeWheelSheet`) with quick presets for weekly/monthly summary reminders, cold-start minute restoration, backup persistence, and an in-app "Send Test Notification" button.
-- **Offline HTML Report Redesign**: Redesigned single-file HTML report in the Fresh card aesthetic with automatic dark mode (`prefers-color-scheme: dark`), print CSS, Hero device badge, 2×2 KPI Bento with goal progress bar, daily capsule bars, 4-period + 24h distribution, and custom category pills (zero external resources or JS).
-- **Scoped Data Export, Single-File CSV ZIP & In-App JSON Inspect**: Added date-range selection (All / 7d / 30d / Custom) for JSON and single-file CSV ZIP export (`overview.csv` + 6 UTF-8 BOM detail CSVs), plus an in-app JSON backup preview & structural verification sheet supporting both plaintext and E2EE backups.
+- **Scoped Data Export, Single-File CSV ZIP & In-App JSON Inspect**: Added date-range selection (All / 7d / 30d / Custom) for JSON and single-file CSV ZIP export (`overview.csv` + 6 bare-named UTF-8 BOM detail CSVs with cross-midnight session boundary clipping), plus an in-app JSON backup preview & structural verification sheet supporting both plaintext and E2EE backups.
+- **Crop-First Custom Wallpaper Flow**: Picking a new wallpaper now opens `WallpaperEditorScreen` first so users can crop and position before applying, with accurate dim (0–60%) and blur (0–16dp) slider presets.
 
 ### Changed
-- **Settings Redesign & Information Architecture**: Reorganized Settings into 5 clean grouped cards (`目标与采集`, `导出与备份`, `通知与提醒`, `外观与壁纸`, `关于与诊断`) with monochrome line icons, inline channel warning banner, 3-card Compose theme-mode previews, and removal of obsolete placeholder cards.
+- **Settings Redesign & Information Architecture**: Reorganized Settings into 5 clean grouped cards (`目标与采集`, `导出与备份`, `通知与提醒`, `外观与壁纸`, `关于与诊断`) with unified card styling, monochrome line icons, inline channel warning banner, 3-card Compose theme-mode previews, and removal of obsolete placeholder cards.
+- **Adaptive Splash & Motion Polish**: Refined adaptive light/dark splash logo, smooth Share Poster enter/exit transitions with parallel range preloading, and wallpaper-safe container transform crossfade.
 - **CI Maintenance**: Upgraded `actions/setup-java` to `v5` across CI and Release workflows.
+
+### Removed
+- **Offline HTML Report Export**: Removed redundant HTML report export to keep export paths focused on Share Poster (PNG), CSV ZIP, and JSON Backup.
+
+### Fixed
+- **App Breakdown & Stats Consistency**: Reconciled daily Top 3 app durations in Stats 7/30-day trend chart and Share Poster with Today's `reconcileToScreenCap` calculation so both screens match to the exact minute.
+- **App Icon & Custom Theme Fixes**: Fixed `AppIcon` stale icon mismatch across row reorders; fixed custom theme seed color (`Color.toArgb()`) not taking effect and eliminated 1-frame flash-back when switching from wallpaper theme to preset/custom seed.
+- **Navigation, Notices & Accessibility**: Fixed tapping the active bottom tab from a secondary page to return to the root tab (`returnToMain`); fixed 9 confirmation notices (category add/rename/delete, reminder time update, cloud sync/device switch) staying permanently instead of auto-dismissing in 2.5s; removed contradictory "该日无应用明细" copy on App Detail / Period charts; isolated underlying main-page accessibility nodes when secondary pages are open and added `stateDescription` to `SettingSwitchRow`.
 
 ## [1.0.0] - 2026-12-07
 
