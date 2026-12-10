@@ -168,8 +168,6 @@ fun SettingsScreen(
     lowThresholdMin: Int = DEFAULT_LOW_THRESHOLD_MIN,
     onLowThresholdChange: (Int) -> Unit = {},
     appVersion: String,
-    /** 生成报告：入参 = 是否隐藏应用名称，返回（建议文件名, HTML 全文）。 */
-    buildReport: suspend (Boolean) -> Pair<String, String>?,
     /** 14a 余项（v4）：打开独立的「分享长图」实时预览页。 */
     onOpenSharePoster: () -> Unit = {},
     /** 批 8 / v1.1.0：备份导出/恢复（支持自定义日期范围与单文件 CSV ZIP）。 */
@@ -471,7 +469,7 @@ private fun SettingsCategoryHome(
             ) {
                 Text(text = "分享长图", style = FreshType.body, color = palette.onSurface)
                 Text(
-                    text = "挑选模块生成手机长图或离线 HTML 报告",
+                    text = "挑选模块生成使用海报，保存相册或直接分享",
                     style = FreshType.label,
                     color = palette.onSurfaceVariant,
                     maxLines = 1,
@@ -825,145 +823,6 @@ private fun PermissionGroup(
             style = FreshType.label,
             color = palette.onSurfaceVariant
         )
-    }
-}
-
-@Composable
-private fun HtmlReportGroup(
-    appVersion: String,
-    buildReport: suspend (Boolean) -> Pair<String, String>?,
-    onNotice: (String) -> Unit
-) {
-    val palette = LocalFreshPalette.current
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var showExportSheet by remember { mutableStateOf(false) }
-    var pending by remember { mutableStateOf<Pair<String, String>?>(null) }
-    val launcher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("text/html")
-    ) { uri ->
-        val payload = pending
-        pending = null
-        if (uri == null || payload == null) return@rememberLauncherForActivityResult
-        val ok = runCatching {
-            context.contentResolver.openOutputStream(uri)?.use { out ->
-                out.write(payload.second.toByteArray(Charsets.UTF_8))
-            } ?: error("无法写入所选位置")
-        }.isSuccess
-        onNotice(if (ok) "已导出 ${payload.first}" else "导出失败，请换个位置再试")
-    }
-
-    SettingsGroup("离线使用报告") {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
-                .background(palette.surfaceVariant)
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(palette.primaryContainer),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Share,
-                    contentDescription = null,
-                    tint = palette.onPrimaryContainer,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Text(text = "单文件 HTML 报告", style = FreshType.body, color = palette.onSurface)
-                Text(
-                    text = "卡片风排版，支持深浅色与打印，断网可用浏览器打开",
-                    style = FreshType.label,
-                    color = palette.onSurfaceVariant
-                )
-            }
-        }
-        PrimaryButton(
-            text = "导出 HTML 报告",
-            onClick = { showExportSheet = true },
-            modifier = Modifier.fillMaxWidth()
-        )
-    }
-
-    if (showExportSheet) {
-        ReportExportSheet(
-            appVersion = appVersion,
-            onDismiss = { showExportSheet = false },
-            onExport = { hideNames ->
-                scope.launch {
-                    val payload = buildReport(hideNames)
-                    showExportSheet = false
-                    if (payload == null) {
-                        onNotice("报告生成失败，请稍后再试")
-                        return@launch
-                    }
-                    pending = payload
-                    launcher.launch(payload.first)
-                }
-            }
-        )
-    }
-}
-
-/** 导出前的选项：隐藏应用名称（§5.11「导出前可选」）。 */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun ReportExportSheet(
-    appVersion: String,
-    onDismiss: () -> Unit,
-    onExport: (hideAppNames: Boolean) -> Unit
-) {
-    val palette = LocalFreshPalette.current
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var hideNames by remember { mutableStateOf(false) }
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        // CR-20 ③：弹层底色必须不透明（壁纸模式下 palette.surface 半透明会与底层文字重叠）
-        containerColor = palette.panelSurface
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Text(text = "导出 HTML 报告", style = FreshType.sectionTitle, color = palette.onSurface)
-            Text(
-                text = "报告使用当前日期筛选的区间，数字与页面同源；v$appVersion。",
-                style = FreshType.label,
-                color = palette.onSurfaceVariant
-            )
-            SettingSwitchRow(
-                label = "隐藏应用名称",
-                checked = hideNames,
-                onCheckedChange = { hideNames = it }
-            )
-            Text(
-                text = "开启后应用只显示为「应用 1」「应用 2」，保留占比与颜色。",
-                style = FreshType.label,
-                color = palette.onSurfaceVariant
-            )
-            PrimaryButton(
-                text = "导出",
-                onClick = { onExport(hideNames) },
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
     }
 }
 

@@ -106,7 +106,7 @@ fun SharePosterScreen(
         }
     }
 
-    // Android 8–9（API 26–28）回退 SAF 保存 PNG
+    // Android 8–9（API 26–28）回退 SAF 保存
     var pendingSafBytes by remember { mutableStateOf<Pair<String, ByteArray>?>(null) }
     val safLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("image/png")
@@ -120,24 +120,6 @@ fun SharePosterScreen(
             } ?: error("无法写入所选位置")
         }.isSuccess
         val msg = if (ok) "已保存 ${payload.first}" else "保存失败，请换个位置再试"
-        inlineMessage = msg
-        onNotice(msg)
-    }
-
-    // 分享长图的离线 HTML 版本（SAF 导出）
-    var pendingHtml by remember { mutableStateOf<Pair<String, String>?>(null) }
-    val htmlSafLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("text/html")
-    ) { uri ->
-        val payload = pendingHtml
-        pendingHtml = null
-        if (uri == null || payload == null) return@rememberLauncherForActivityResult
-        val ok = runCatching {
-            context.contentResolver.openOutputStream(uri)?.use { out ->
-                out.write(payload.second.toByteArray(Charsets.UTF_8))
-            } ?: error("无法写入所选位置")
-        }.isSuccess
-        val msg = if (ok) "已导出 ${payload.first}" else "导出失败，请换个位置再试"
         inlineMessage = msg
         onNotice(msg)
     }
@@ -237,7 +219,7 @@ fun SharePosterScreen(
             Column(modifier = Modifier.weight(1f)) {
                 Text(text = "分享长图", style = FreshType.sectionTitle, color = palette.onSurface)
                 Text(
-                    text = "勾选模块即时预览 · 支持长图与离线 HTML",
+                    text = "勾选模块即时预览 · 390dp 主流手机分享比例",
                     style = FreshType.label,
                     color = palette.onSurfaceVariant
                 )
@@ -430,7 +412,7 @@ fun SharePosterScreen(
                     }
                 }
 
-                // 4. 保存到相册 + 导出 HTML + 系统分享三按钮（加载中或周期不匹配时严格禁用）
+                // 4. 保存到相册 + 系统分享双按钮（加载中或周期不匹配时严格禁用）
                 val canExport = com.screentrace.app.data.export.SharePosterGuard.canExport(
                     loading = loading,
                     exporting = exporting,
@@ -440,10 +422,10 @@ fun SharePosterScreen(
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     PrimaryButton(
-                        text = if (exporting) "生成中…" else "存相册",
+                        text = if (exporting) "生成中…" else "保存到相册",
                         enabled = canExport,
                         onClick = {
                             val pair = loadedPair ?: return@PrimaryButton
@@ -471,21 +453,7 @@ fun SharePosterScreen(
                                 }
                             }
                         },
-                        modifier = Modifier.weight(1.15f)
-                    )
-                    SecondaryButton(
-                        text = "导出 HTML",
-                        enabled = canExport,
-                        onClick = {
-                            val data = livePosterData ?: return@SecondaryButton
-                            val fileName = com.screentrace.app.data.export.HtmlReportExporter
-                                .fileName(java.time.LocalDateTime.now())
-                            val html = com.screentrace.app.data.export.HtmlReportExporter
-                                .buildFromPoster(data)
-                            pendingHtml = fileName to html
-                            htmlSafLauncher.launch(fileName)
-                        },
-                        modifier = Modifier.weight(1.1f)
+                        modifier = Modifier.weight(1.4f)
                     )
                     SecondaryButton(
                         text = "分享",
@@ -507,7 +475,7 @@ fun SharePosterScreen(
                                 if (!shared) inlineMessage = "无法调起系统分享，请先保存到相册"
                             }
                         },
-                        modifier = Modifier.weight(0.85f)
+                        modifier = Modifier.weight(1f)
                     )
                 }
             }
