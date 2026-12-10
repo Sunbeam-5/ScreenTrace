@@ -33,33 +33,64 @@ import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * 提醒排程并发协调器：以同步递增版本号 + 互斥锁保证只有最新配置能提交 WorkManager 操作，
- * 防止旧配置异步任务（如关闭提醒）晚于新配置（如开启提醒）完成而误取消排程。
+ * 提醒排程并发协调器：统一收口所有 WorkManager 写入（UI 配置变更、App 启动同步、Worker 执行后重排）。
+ *
+ * - 权威变更（UI / 启动）调用 [nextToken] 在调用线程同步签发递增版本号并登记在途计数，
+ *   通过 [submit] 在互斥锁内仅允许最新版本号落定；
+ * - Worker 启动读配置前调用 [currentToken] 抓取基线版本，执行结束通过 [submitFromWorker] 提交重排：
+ *   只要期间发生过任意权威变更（或存在在途权威变更），旧 Worker 的重排一律丢弃，绝不复活已关闭提醒或回滚新时间。
  */
 internal class ReminderSyncCoordinator {
     private val generation = AtomicLong(0L)
+    private val inFlightAuthoritative = AtomicLong(0L)
     private val applyMutex = Mutex()
 
-    /** 在调用线程同步签发版本号，确保先发起的变更版本号严格小于后发起的变更。 */
-    fun nextToken(): Long = generation.incrementAndGet()
+    /** 读取当前权威版本号（供 Worker 启动时记录基线，不推进版本号）。 */
+    fun currentToken(): Long = generation.get()
+
+    /** 在调用线程同步签发权威版本号并标记在途，确保先发起的变更版本号严格小于后发起的变更。 */
+    fun nextToken(): Long {
+        inFlightAuthoritative.incrementAndGet()
+        return generation.incrementAndGet()
+    }
 
     suspend fun submit(
         token: Long,
         readKeys: suspend () -> Pair<String?, String?>,
         applySchedule: (lastWeeklyKey: String?, lastMonthlyKey: String?) -> Unit
     ): Boolean {
-        val (lastWeekly, lastMonthly) = readKeys()
-        return applyMutex.withLock {
-            if (token != generation.get()) return@withLock false
-            applySchedule(lastWeekly, lastMonthly)
-            true
+        return try {
+            val (lastWeekly, lastMonthly) = readKeys()
+            applyMutex.withLock {
+                if (token != generation.get()) return@withLock false
+                applySchedule(lastWeekly, lastMonthly)
+                true
+            }
+        } finally {
+            inFlightAuthoritative.decrementAndGet()
         }
+    }
+
+    /**
+     * Worker 完成后的受控重排入口：仅当自 Worker 读配置起未发生任何权威配置变更、
+     * 且当前无在途权威变更时才允许提交下一次排程。
+     */
+    suspend fun submitFromWorker(
+        observedToken: Long,
+        applySchedule: () -> Unit
+    ): Boolean = applyMutex.withLock {
+        if (observedToken != generation.get() || inFlightAuthoritative.get() > 0L) {
+            return@withLock false
+        }
+        applySchedule()
+        true
     }
 }
 
 /**
  * CR-30 §7-30：周期总结提醒 WorkManager 非精确调度器。
  *
+ * - 所有 WorkManager `enqueueUniqueWork` / `cancelUniqueWork` 严格收敛于 [ReminderSyncCoordinator]；
  * - 关闭即取消排期，无常驻服务、无精确闹钟；
  * - 触发前复查开关与有效统计数据，无有效数据不发误导通知；
  * - 通知点击直达「日历 → 周期总结」对应周期。
@@ -73,7 +104,8 @@ object PeriodReminderScheduler {
     private val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val coordinator = ReminderSyncCoordinator()
 
-    fun sync(
+    /** 底层 WorkManager 写入，严禁对外暴露以免绕过 [coordinator]。 */
+    private fun applyWorkManagerSchedule(
         context: Context,
         config: ReminderConfig,
         now: LocalDateTime = LocalDateTime.now(),
@@ -99,6 +131,24 @@ object PeriodReminderScheduler {
         wm.enqueueUniqueWork(WORK_NAME, ExistingWorkPolicy.REPLACE, req)
     }
 
+    /** Worker 读取配置前抓取基线版本号。 */
+    internal fun captureWorkerToken(): Long = coordinator.currentToken()
+
+    /** Worker 执行完后经协调器提交下一次排程（或空配置取消），绝不覆盖较新的 UI 配置。 */
+    internal suspend fun syncFromWorker(
+        context: Context,
+        config: ReminderConfig,
+        now: LocalDateTime = LocalDateTime.now(),
+        observedToken: Long
+    ): Boolean = coordinator.submitFromWorker(observedToken) {
+        applyWorkManagerSchedule(
+            context = context,
+            config = config,
+            now = now,
+            allowCatchUp = false
+        )
+    }
+
     /**
      * 从持久化设置读取已发送周期 key 后重排提醒（App 启动与配置变更入口使用）：
      * 若当前周期已到点且未发送，以短延迟触发补发，避免 `REPLACE` 覆盖掉延迟中的提醒。
@@ -119,7 +169,7 @@ object PeriodReminderScheduler {
                 lastWeekly to lastMonthly
             },
             applySchedule = { lastWeekly, lastMonthly ->
-                sync(
+                applyWorkManagerSchedule(
                     context = context,
                     config = config,
                     now = now,
@@ -215,6 +265,8 @@ class PeriodReminderWorker(
         val container = app.container
         val settings = container.settings
 
+        // 在读取配置之前抓取协调器基线版本，防止执行期间用户修改/关闭提醒后被旧 Worker 覆盖
+        val observedToken = PeriodReminderScheduler.captureWorkerToken()
         val weekly = runCatching { settings.weeklyReminderEnabled.first() }.getOrDefault(false)
         val monthly = runCatching { settings.monthlyReminderEnabled.first() }.getOrDefault(false)
         val hour = runCatching { settings.reminderHour.first() }.getOrDefault(ReminderConfig.DEFAULT_HOUR)
@@ -222,7 +274,13 @@ class PeriodReminderWorker(
         val config = ReminderConfig(weeklyEnabled = weekly, monthlyEnabled = monthly, hour = hour, minute = minute)
 
         if (!config.anyEnabled) {
-            runCatching { PeriodReminderScheduler.sync(applicationContext, config) }
+            runCatching {
+                PeriodReminderScheduler.syncFromWorker(
+                    context = applicationContext,
+                    config = config,
+                    observedToken = observedToken
+                )
+            }
             return Result.success()
         }
 
@@ -248,8 +306,15 @@ class PeriodReminderWorker(
             }
         }
 
-        // 排入下一次未来周期提醒（本轮已评估过当前到期窗口，allowCatchUp = false 防止无权限/无数据时短延迟死循环）
-        runCatching { PeriodReminderScheduler.sync(applicationContext, config, now, allowCatchUp = false) }
+        // 排入下一次未来周期提醒（经协调器提交且 allowCatchUp = false，绝不覆盖更新的 UI 配置也不陷入死循环）
+        runCatching {
+            PeriodReminderScheduler.syncFromWorker(
+                context = applicationContext,
+                config = config,
+                now = now,
+                observedToken = observedToken
+            )
+        }
         return Result.success()
     }
 
