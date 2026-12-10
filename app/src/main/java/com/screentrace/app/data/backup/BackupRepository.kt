@@ -100,19 +100,14 @@ class BackupRepository(
                     // P1-1：未闭合点状锚点只按原始 startMs 归属过滤，绝不篡改发生时间
                     if (ev.startMs in rangeStartMs until rangeEndMs) ev else null
                 } else {
-                    if (ev.startMs >= rangeEndMs || evEnd <= rangeStartMs) return@mapNotNull null
-                    val clippedStart = maxOf(ev.startMs, rangeStartMs)
-                    val clippedEnd = minOf(evEnd, rangeEndMs)
-                    if (clippedEnd <= clippedStart) return@mapNotNull null
-                    // P2-1：区间被裁剪时同步按比例收敛 measuredMs，保持区间与测量值一致
-                    val adjustedMeasured = if (clippedStart == ev.startMs && clippedEnd == evEnd) {
-                        ev.measuredMs
+                    // R11 W1 窗口级累计增量（evidenceType == "WINDOW"）及闭合证据：
+                    // measuredMs 为完整窗口累计计数器读数，不可按时间比例拆分；
+                    // 仅当整个窗口完整落入导出区间 [rangeStartMs, rangeEndMs] 时原样保留，跨边界整体排除。
+                    if (evEnd > ev.startMs && ev.startMs >= rangeStartMs && evEnd <= rangeEndMs) {
+                        ev
                     } else {
-                        val origSpan = (evEnd - ev.startMs).coerceAtLeast(1L)
-                        val clippedSpan = clippedEnd - clippedStart
-                        ev.measuredMs?.let { m -> (m * clippedSpan / origSpan).coerceIn(0L, clippedSpan) }
+                        null
                     }
-                    ev.copy(startMs = clippedStart, endMs = clippedEnd, measuredMs = adjustedMeasured)
                 }
             },
             // P2-1：usageWindow 携带绑定完整区间的 minutes/launches，不做半截裁剪，只导出完整落入范围的窗口

@@ -38,8 +38,21 @@ object PeriodReminderScheduler {
     const val CHANNEL_ID = "period_summary_reminders"
     const val EXTRA_PERIOD_TYPE = "open_period_type"
 
-    fun sync(context: Context, config: ReminderConfig, now: LocalDateTime = LocalDateTime.now()) {
-        val delayMs = PeriodReminderPolicy.nextTriggerDelayMillis(now, config)
+    fun sync(
+        context: Context,
+        config: ReminderConfig,
+        now: LocalDateTime = LocalDateTime.now(),
+        lastWeeklyKey: String? = null,
+        lastMonthlyKey: String? = null,
+        allowCatchUp: Boolean = false
+    ) {
+        val delayMs = PeriodReminderPolicy.scheduleDelayMillis(
+            now = now,
+            config = config,
+            lastWeeklyKey = lastWeeklyKey,
+            lastMonthlyKey = lastMonthlyKey,
+            allowCatchUp = allowCatchUp
+        )
         val wm = WorkManager.getInstance(context.applicationContext)
         if (delayMs == null) {
             wm.cancelUniqueWork(WORK_NAME)
@@ -49,6 +62,28 @@ object PeriodReminderScheduler {
             .setInitialDelay(delayMs, TimeUnit.MILLISECONDS)
             .build()
         wm.enqueueUniqueWork(WORK_NAME, ExistingWorkPolicy.REPLACE, req)
+    }
+
+    /**
+     * 从持久化设置读取已发送周期 key 后重排提醒（App 启动与配置变更入口使用）：
+     * 若当前周期已到点且未发送，以短延迟触发补发，避免 `REPLACE` 覆盖掉延迟中的提醒。
+     */
+    suspend fun syncFromStore(
+        context: Context,
+        config: ReminderConfig,
+        settings: com.screentrace.app.data.prefs.SettingsStore,
+        now: LocalDateTime = LocalDateTime.now()
+    ) {
+        val lastWeekly = runCatching { settings.lastWeeklyReminderKey.first() }.getOrNull()
+        val lastMonthly = runCatching { settings.lastMonthlyReminderKey.first() }.getOrNull()
+        sync(
+            context = context,
+            config = config,
+            now = now,
+            lastWeeklyKey = lastWeekly,
+            lastMonthlyKey = lastMonthly,
+            allowCatchUp = true
+        )
     }
 
     fun hasNotificationPermission(context: Context): Boolean {
@@ -143,8 +178,8 @@ class PeriodReminderWorker(
             }
         }
 
-        // 排入下一次提醒
-        runCatching { PeriodReminderScheduler.sync(applicationContext, config, now) }
+        // 排入下一次未来周期提醒（本轮已评估过当前到期窗口，allowCatchUp = false 防止无权限/无数据时短延迟死循环）
+        runCatching { PeriodReminderScheduler.sync(applicationContext, config, now, allowCatchUp = false) }
         return Result.success()
     }
 

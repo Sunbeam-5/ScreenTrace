@@ -171,10 +171,15 @@ fun AppNav(
                         PullScheduler.ensureScheduled(context.applicationContext, frequency)
                     },
                     onReminderConfigChanged = { cfg ->
-                        com.screentrace.app.data.reminder.PeriodReminderScheduler.sync(
-                            context.applicationContext,
-                            cfg
-                        )
+                        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                            runCatching {
+                                com.screentrace.app.data.reminder.PeriodReminderScheduler.syncFromStore(
+                                    context.applicationContext,
+                                    cfg,
+                                    container.settings
+                                )
+                            }
+                        }
                     },
                     onWidgetRefresh = {
                         com.screentrace.app.widget.ScreenTraceWidgetUpdater.refreshAllAsync(

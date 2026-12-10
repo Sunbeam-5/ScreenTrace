@@ -104,4 +104,49 @@ class PeriodReminderPolicyTest {
         val delay = PeriodReminderPolicy.nextTriggerDelayMillis(monMorning, config)
         assertEquals(90L * 60 * 1000, delay)
     }
+
+    @Test
+    fun `scheduleDelayMillis 在 App 启动重排时保留已到期未发提醒的补发机会`() {
+        val weeklyCfg = ReminderConfig(weeklyEnabled = true, monthlyEnabled = false, hour = 20, minute = 0)
+
+        // 场景：周一 20:00 的 Worker 被系统推迟，用户 21:00 打开 App 触发 sync
+        val mon21 = LocalDateTime.of(2026, 12, 7, 21, 0)
+        assertEquals(
+            PeriodReminderPolicy.CATCH_UP_DELAY_MS,
+            PeriodReminderPolicy.scheduleDelayMillis(mon21, weeklyCfg, lastWeeklyKey = null, allowCatchUp = true)
+        )
+
+        // 周二打开 App 且上周未发送，仍以短延迟补发
+        val tue09 = LocalDateTime.of(2026, 12, 8, 9, 0)
+        assertEquals(
+            PeriodReminderPolicy.CATCH_UP_DELAY_MS,
+            PeriodReminderPolicy.scheduleDelayMillis(tue09, weeklyCfg, lastWeeklyKey = null, allowCatchUp = true)
+        )
+
+        // 上周已发送（key 匹配）后，正常排到下周一 20:00
+        val nextWeekDelay = PeriodReminderPolicy.nextTriggerDelayMillis(mon21, weeklyCfg)
+        assertEquals(
+            nextWeekDelay,
+            PeriodReminderPolicy.scheduleDelayMillis(
+                mon21,
+                weeklyCfg,
+                lastWeeklyKey = "W:2026-11-30",
+                allowCatchUp = true
+            )
+        )
+
+        // Worker 执行完后的重排（allowCatchUp = false）绝不陷入 5 秒死循环
+        assertEquals(
+            nextWeekDelay,
+            PeriodReminderPolicy.scheduleDelayMillis(mon21, weeklyCfg, lastWeeklyKey = null, allowCatchUp = false)
+        )
+
+        // 每月提醒在 2 日打开 App 且上月未发送时同样触发短延迟补发
+        val monthlyCfg = ReminderConfig(weeklyEnabled = false, monthlyEnabled = true, hour = 20, minute = 0)
+        val day2 = LocalDateTime.of(2026, 12, 2, 10, 0)
+        assertEquals(
+            PeriodReminderPolicy.CATCH_UP_DELAY_MS,
+            PeriodReminderPolicy.scheduleDelayMillis(day2, monthlyCfg, lastMonthlyKey = null, allowCatchUp = true)
+        )
+    }
 }
