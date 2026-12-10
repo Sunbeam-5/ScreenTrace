@@ -74,8 +74,10 @@ class BackupRepository(
     )
 
     /**
-     * 按日期闭区间 [range] 严格裁剪行：跨午夜的 `screen_session` / `screen_evidence` / `usage_window`
-     * 会截断到 `[rangeStartMs, rangeEndMs)` 边界内，避免区间导出混入范围外的 `startMs`。
+     * 按日期闭区间 [range] 严格过滤/裁剪行：
+     * - `screen_session` 截断到 `[rangeStartMs, rangeEndMs)` 边界内；
+     * - `screen_evidence` 未闭合点状锚点（`endMs == null`）按原始 `startMs` 过滤且不改时间；
+     * - 闭合 `screen_evidence`（W1 `WINDOW`）与 `usage_window` 仅保留完整落入 `[rangeStartMs, rangeEndMs]` 的窗口，跨边界整体排除。
      */
     private fun SourceRows.clipToRange(
         range: com.screentrace.app.contract.DateSelection.Range,
