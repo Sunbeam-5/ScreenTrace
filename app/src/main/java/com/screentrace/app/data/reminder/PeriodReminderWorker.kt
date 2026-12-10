@@ -23,7 +23,39 @@ import com.screentrace.app.contract.PeriodType
 import com.screentrace.app.contract.UsageCalculator
 import java.time.LocalDateTime
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.atomic.AtomicLong
+
+/**
+ * 提醒排程并发协调器：以同步递增版本号 + 互斥锁保证只有最新配置能提交 WorkManager 操作，
+ * 防止旧配置异步任务（如关闭提醒）晚于新配置（如开启提醒）完成而误取消排程。
+ */
+internal class ReminderSyncCoordinator {
+    private val generation = AtomicLong(0L)
+    private val applyMutex = Mutex()
+
+    /** 在调用线程同步签发版本号，确保先发起的变更版本号严格小于后发起的变更。 */
+    fun nextToken(): Long = generation.incrementAndGet()
+
+    suspend fun submit(
+        token: Long,
+        readKeys: suspend () -> Pair<String?, String?>,
+        applySchedule: (lastWeeklyKey: String?, lastMonthlyKey: String?) -> Unit
+    ): Boolean {
+        val (lastWeekly, lastMonthly) = readKeys()
+        return applyMutex.withLock {
+            if (token != generation.get()) return@withLock false
+            applySchedule(lastWeekly, lastMonthly)
+            true
+        }
+    }
+}
 
 /**
  * CR-30 §7-30：周期总结提醒 WorkManager 非精确调度器。
@@ -37,6 +69,9 @@ object PeriodReminderScheduler {
     const val WORK_NAME = "screentrace_period_summary_reminder"
     const val CHANNEL_ID = "period_summary_reminders"
     const val EXTRA_PERIOD_TYPE = "open_period_type"
+
+    private val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val coordinator = ReminderSyncCoordinator()
 
     fun sync(
         context: Context,
@@ -67,23 +102,58 @@ object PeriodReminderScheduler {
     /**
      * 从持久化设置读取已发送周期 key 后重排提醒（App 启动与配置变更入口使用）：
      * 若当前周期已到点且未发送，以短延迟触发补发，避免 `REPLACE` 覆盖掉延迟中的提醒。
+     * 通过同步版本号 + 互斥提交确保旧配置不会晚到覆盖新配置。
      */
     suspend fun syncFromStore(
         context: Context,
         config: ReminderConfig,
         settings: com.screentrace.app.data.prefs.SettingsStore,
+        now: LocalDateTime = LocalDateTime.now(),
+        token: Long = coordinator.nextToken()
+    ) {
+        coordinator.submit(
+            token = token,
+            readKeys = {
+                val lastWeekly = runCatching { settings.lastWeeklyReminderKey.first() }.getOrNull()
+                val lastMonthly = runCatching { settings.lastMonthlyReminderKey.first() }.getOrNull()
+                lastWeekly to lastMonthly
+            },
+            applySchedule = { lastWeekly, lastMonthly ->
+                sync(
+                    context = context,
+                    config = config,
+                    now = now,
+                    lastWeeklyKey = lastWeekly,
+                    lastMonthlyKey = lastMonthly,
+                    allowCatchUp = true
+                )
+            }
+        )
+    }
+
+    /**
+     * 供 UI 配置变更回调使用：在调用线程同步签发最新版本号并在共享后台作用域中串行落定，
+     * 避免每次回调创建独立 CoroutineScope 导致乱序覆盖。
+     */
+    fun enqueueSyncFromStore(
+        context: Context,
+        config: ReminderConfig,
+        settings: com.screentrace.app.data.prefs.SettingsStore,
         now: LocalDateTime = LocalDateTime.now()
     ) {
-        val lastWeekly = runCatching { settings.lastWeeklyReminderKey.first() }.getOrNull()
-        val lastMonthly = runCatching { settings.lastMonthlyReminderKey.first() }.getOrNull()
-        sync(
-            context = context,
-            config = config,
-            now = now,
-            lastWeeklyKey = lastWeekly,
-            lastMonthlyKey = lastMonthly,
-            allowCatchUp = true
-        )
+        val appContext = context.applicationContext
+        val token = coordinator.nextToken()
+        syncScope.launch {
+            runCatching {
+                syncFromStore(
+                    context = appContext,
+                    config = config,
+                    settings = settings,
+                    now = now,
+                    token = token
+                )
+            }
+        }
     }
 
     fun hasNotificationPermission(context: Context): Boolean {

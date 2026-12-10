@@ -3,7 +3,12 @@ package com.screentrace.app.data.reminder
 import com.screentrace.app.contract.PeriodType
 import java.time.LocalDate
 import java.time.LocalDateTime
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -148,5 +153,42 @@ class PeriodReminderPolicyTest {
             PeriodReminderPolicy.CATCH_UP_DELAY_MS,
             PeriodReminderPolicy.scheduleDelayMillis(day2, monthlyCfg, lastMonthlyKey = null, allowCatchUp = true)
         )
+    }
+
+    @Test
+    fun `ReminderSyncCoordinator 旧关闭任务晚于新开启任务完成时不得取消新排程`() = runTest {
+        val coordinator = ReminderSyncCoordinator()
+        val appliedActions = mutableListOf<String>()
+        val gateOldCancel = CompletableDeferred<Unit>()
+
+        // 1. 用户先关闭全部提醒（任务 A 拿到旧 token=1，但在读 DataStore 阶段被挂起延迟）
+        val tokenCancel = coordinator.nextToken()
+        val jobCancel = async {
+            coordinator.submit(
+                token = tokenCancel,
+                readKeys = {
+                    gateOldCancel.await()
+                    null to null
+                },
+                applySchedule = { _, _ -> appliedActions += "CANCEL" }
+            )
+        }
+        advanceUntilIdle()
+
+        // 2. 用户紧接着开启每月提醒（任务 B 拿到新 token=2，立即完成并排入新提醒）
+        val tokenEnable = coordinator.nextToken()
+        val enabledApplied = coordinator.submit(
+            token = tokenEnable,
+            readKeys = { null to null },
+            applySchedule = { _, _ -> appliedActions += "SCHEDULE_MONTHLY" }
+        )
+        assertTrue("最新开启配置必须成功提交", enabledApplied)
+        assertEquals(listOf("SCHEDULE_MONTHLY"), appliedActions)
+
+        // 3. 放行延迟中的旧关闭任务 A：必须被版本号拦截丢弃，绝不能把新排程取消
+        gateOldCancel.complete(Unit)
+        val cancelApplied = jobCancel.await()
+        assertFalse("过期的旧关闭任务不得提交取消操作", cancelApplied)
+        assertEquals(listOf("SCHEDULE_MONTHLY"), appliedActions)
     }
 }
