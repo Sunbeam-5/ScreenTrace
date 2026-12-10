@@ -19,16 +19,12 @@ class PeriodReminderPolicyTest {
     }
 
     @Test
-    fun `每周提醒只在周一 20 点及之后触发上一完整自然周且同周不重复`() {
+    fun `每周提醒在周一到点触发且延迟至周二周三可幂等补发`() {
         val config = ReminderConfig(weeklyEnabled = true, monthlyEnabled = false, hour = 20, minute = 0)
 
         // 周一 19:59 尚未到点
         val before = LocalDateTime.of(2026, 12, 7, 19, 59)
         assertTrue(PeriodReminderPolicy.evaluateDueReminders(before, config).isEmpty())
-
-        // 周二不触发
-        val tuesday = LocalDateTime.of(2026, 12, 8, 20, 0)
-        assertTrue(PeriodReminderPolicy.evaluateDueReminders(tuesday, config).isEmpty())
 
         // 周一 20:00 命中上一完整自然周（2026-11-30 ~ 2026-12-06）
         val exact = LocalDateTime.of(2026, 12, 7, 20, 0)
@@ -38,18 +34,33 @@ class PeriodReminderPolicyTest {
         assertEquals(LocalDate.of(2026, 11, 30), due.single().startDate)
         assertEquals(LocalDate.of(2026, 12, 6), due.single().endDate)
 
-        // 同周 key 去重
+        // 若 WorkManager 延迟到周二 09:00 或周三 10:00 才执行，且本周尚未发过，允许补发同一周
+        val tuesday = LocalDateTime.of(2026, 12, 8, 9, 0)
+        val catchUpTue = PeriodReminderPolicy.evaluateDueReminders(tuesday, config, lastWeeklyKey = null)
+        assertEquals(1, catchUpTue.size)
+        assertEquals(due.single().periodKey, catchUpTue.single().periodKey)
+
+        val wednesday = LocalDateTime.of(2026, 12, 9, 10, 0)
+        val catchUpWed = PeriodReminderPolicy.evaluateDueReminders(wednesday, config, lastWeeklyKey = "W:2026-11-16")
+        assertEquals(1, catchUpWed.size)
+        assertEquals(due.single().periodKey, catchUpWed.single().periodKey)
+
+        // 同周 key 幂等去重（周二/周三都不重发）
         assertTrue(
-            PeriodReminderPolicy.evaluateDueReminders(exact, config, lastWeeklyKey = due.single().periodKey).isEmpty()
+            PeriodReminderPolicy.evaluateDueReminders(tuesday, config, lastWeeklyKey = due.single().periodKey).isEmpty()
+        )
+        assertTrue(
+            PeriodReminderPolicy.evaluateDueReminders(wednesday, config, lastWeeklyKey = due.single().periodKey).isEmpty()
         )
     }
 
     @Test
-    fun `每月提醒只在每月 1 日 20 点及之后触发上一完整自然月且同月不重复`() {
+    fun `每月提醒在 1 日到点触发且延迟至 2 日可幂等补发`() {
         val config = ReminderConfig(weeklyEnabled = false, monthlyEnabled = true, hour = 20, minute = 0)
 
-        val day2 = LocalDateTime.of(2026, 12, 2, 20, 0)
-        assertTrue(PeriodReminderPolicy.evaluateDueReminders(day2, config).isEmpty())
+        // 1 日 19:59 尚未到点
+        val before = LocalDateTime.of(2026, 12, 1, 19, 59)
+        assertTrue(PeriodReminderPolicy.evaluateDueReminders(before, config).isEmpty())
 
         val day1 = LocalDateTime.of(2026, 12, 1, 20, 0)
         val due = PeriodReminderPolicy.evaluateDueReminders(day1, config)
@@ -58,8 +69,14 @@ class PeriodReminderPolicyTest {
         assertEquals(LocalDate.of(2026, 11, 1), due.single().startDate)
         assertEquals(LocalDate.of(2026, 11, 30), due.single().endDate)
 
+        // 延迟到 2 日才唤醒：未发过则补发 11 月总结，已发过则跳过
+        val day2 = LocalDateTime.of(2026, 12, 2, 8, 30)
+        val catchUp = PeriodReminderPolicy.evaluateDueReminders(day2, config, lastMonthlyKey = null)
+        assertEquals(1, catchUp.size)
+        assertEquals(due.single().periodKey, catchUp.single().periodKey)
+
         assertTrue(
-            PeriodReminderPolicy.evaluateDueReminders(day1, config, lastMonthlyKey = due.single().periodKey).isEmpty()
+            PeriodReminderPolicy.evaluateDueReminders(day2, config, lastMonthlyKey = due.single().periodKey).isEmpty()
         )
     }
 

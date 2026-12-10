@@ -96,17 +96,28 @@ class BackupRepository(
             notificationEvent = notificationEvent.filter { it.occurredAtMs in rangeStartMs until rangeEndMs },
             screenEvidence = screenEvidence.mapNotNull { ev ->
                 val evEnd = ev.endMs
-                if (ev.startMs >= rangeEndMs) return@mapNotNull null
-                if (evEnd != null && evEnd <= rangeStartMs) return@mapNotNull null
-                val clippedStart = maxOf(ev.startMs, rangeStartMs)
-                val clippedEnd = evEnd?.let { minOf(it, rangeEndMs) }
-                if (clippedEnd != null && clippedEnd <= clippedStart) return@mapNotNull null
-                ev.copy(startMs = clippedStart, endMs = clippedEnd)
+                if (evEnd == null) {
+                    // P1-1：未闭合点状锚点只按原始 startMs 归属过滤，绝不篡改发生时间
+                    if (ev.startMs in rangeStartMs until rangeEndMs) ev else null
+                } else {
+                    if (ev.startMs >= rangeEndMs || evEnd <= rangeStartMs) return@mapNotNull null
+                    val clippedStart = maxOf(ev.startMs, rangeStartMs)
+                    val clippedEnd = minOf(evEnd, rangeEndMs)
+                    if (clippedEnd <= clippedStart) return@mapNotNull null
+                    // P2-1：区间被裁剪时同步按比例收敛 measuredMs，保持区间与测量值一致
+                    val adjustedMeasured = if (clippedStart == ev.startMs && clippedEnd == evEnd) {
+                        ev.measuredMs
+                    } else {
+                        val origSpan = (evEnd - ev.startMs).coerceAtLeast(1L)
+                        val clippedSpan = clippedEnd - clippedStart
+                        ev.measuredMs?.let { m -> (m * clippedSpan / origSpan).coerceIn(0L, clippedSpan) }
+                    }
+                    ev.copy(startMs = clippedStart, endMs = clippedEnd, measuredMs = adjustedMeasured)
+                }
             },
-            usageWindow = usageWindow.mapNotNull { w ->
-                val clippedStart = maxOf(w.startMs, rangeStartMs)
-                val clippedEnd = minOf(w.endMs, rangeEndMs)
-                if (clippedEnd > clippedStart) w.copy(startMs = clippedStart, endMs = clippedEnd) else null
+            // P2-1：usageWindow 携带绑定完整区间的 minutes/launches，不做半截裁剪，只导出完整落入范围的窗口
+            usageWindow = usageWindow.filter { w ->
+                w.endMs > w.startMs && w.startMs >= rangeStartMs && w.endMs <= rangeEndMs
             }
         )
     }
@@ -264,17 +275,37 @@ class BackupRepository(
             daySummary = top.daySummary,
             appUsage = top.appUsage,
             hourUsage = top.hourUsage,
-            pullLog = db.pullLogDao().getAll()
-                .let { list ->
-                    if (allowedDates == null) list
-                    else list.filter { CrossDeviceMerge.dateOf(it.pulledAt, zone) in allowedDates }
-                }
-                .map {
+            pullLog = db.pullLogDao().getAll().mapNotNull { log ->
+                if (range == null || allowedDates == null) {
                     PullLogDto(
-                        it.pulledAt, it.source, it.ok, it.note, it.collectionStatus,
-                        it.eventWindowStartMs, it.eventWindowEndMs, it.sourceDeviceId
+                        log.pulledAt, log.source, log.ok, log.note, log.collectionStatus,
+                        log.eventWindowStartMs, log.eventWindowEndMs, log.sourceDeviceId
                     )
-                },
+                } else {
+                    // P1-2：对观测窗口执行独立区间相交与裁剪，绝不把范围外覆盖声明带入区间备份
+                    val rangeStartMs = range.start.atStartOfDay(zone).toInstant().toEpochMilli()
+                    val rangeEndMs = range.end.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+                    val pulledInRange = log.pulledAt in rangeStartMs until rangeEndMs
+                    val wStart = log.eventWindowStartMs
+                    val wEnd = log.eventWindowEndMs
+                    val clippedWindow: Pair<Long, Long>? =
+                        if (wStart != null && wEnd != null && wEnd > wStart) {
+                            val cs = maxOf(wStart, rangeStartMs)
+                            val ce = minOf(wEnd, rangeEndMs)
+                            if (ce > cs) cs to ce else null
+                        } else {
+                            null
+                        }
+                    if (!pulledInRange && clippedWindow == null) {
+                        null
+                    } else {
+                        PullLogDto(
+                            log.pulledAt, log.source, log.ok, log.note, log.collectionStatus,
+                            clippedWindow?.first, clippedWindow?.second, log.sourceDeviceId
+                        )
+                    }
+                }
+            },
             unlockEvent = top.unlockEvent,
             notificationEvent = top.notificationEvent,
             screenSession = top.screenSession,
@@ -470,12 +501,18 @@ class BackupRepository(
         return BackupCodec.csvZipFileName(now) to BackupZipCodec.pack(entries)
     }
 
-    private fun escapeCsv(value: String): String =
-        if (value.any { it == ',' || it == '"' || it == '\n' }) {
-            "\"" + value.replace("\"", "\"\"") + "\""
+    private fun escapeCsv(value: String): String {
+        val safe = if (value.isNotEmpty() && value[0] in charArrayOf('=', '+', '-', '@', '\t', '\r')) {
+            "'$value"
         } else {
             value
         }
+        return if (safe.any { it == ',' || it == '"' || it == '\n' || it == '\r' }) {
+            "\"" + safe.replace("\"", "\"\"") + "\""
+        } else {
+            safe
+        }
+    }
 
     // ---------------------------------------------------------------- 恢复
 
