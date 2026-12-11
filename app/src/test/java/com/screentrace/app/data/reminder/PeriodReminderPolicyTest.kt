@@ -158,133 +158,37 @@ class PeriodReminderPolicyTest {
     }
 
     @Test
-    fun `ReminderSyncCoordinator 旧关闭任务晚于新开启任务完成时不得取消新排程`() = runTest {
-        val coordinator = ReminderSyncCoordinator()
-        val appliedActions = mutableListOf<String>()
-        val gateOldCancel = CompletableDeferred<Unit>()
+    fun `ReminderReconciler 并发重算始终以持久化最新真源为准且串行提交`() = runTest {
+        val reconciler = ReminderReconciler()
+        var persistedConfig = ReminderConfig(weeklyEnabled = false, monthlyEnabled = false, hour = 20, minute = 0)
+        val applied = mutableListOf<ReminderConfig>()
+        val gateFirst = CompletableDeferred<Unit>()
 
-        // 1. 用户先关闭全部提醒（任务 A 拿到旧 token=1，但在读 DataStore 阶段被挂起延迟）
-        val tokenCancel = coordinator.nextToken()
-        val jobCancel = async {
-            coordinator.submit(
-                token = tokenCancel,
-                readKeys = {
-                    gateOldCancel.await()
-                    null to null
+        // 1. 第一个重算进入互斥区前先挂起模拟慢任务；期间真源已更新为开启每月提醒 21:30
+        val job1 = async {
+            reconciler.reconcile(
+                readState = {
+                    gateFirst.await()
+                    Triple(persistedConfig, null, null)
                 },
-                applySchedule = { _, _ -> appliedActions += "CANCEL" }
+                applySchedule = { cfg, _, _ -> applied += cfg }
             )
         }
         advanceUntilIdle()
 
-        // 2. 用户紧接着开启每月提醒（任务 B 拿到新 token=2，立即完成并排入新提醒）
-        val tokenEnable = coordinator.nextToken()
-        val enabledApplied = coordinator.submit(
-            token = tokenEnable,
-            readKeys = { null to null },
-            applySchedule = { _, _ -> appliedActions += "SCHEDULE_MONTHLY" }
-        )
-        assertTrue("最新开启配置必须成功提交", enabledApplied)
-        assertEquals(listOf("SCHEDULE_MONTHLY"), appliedActions)
-
-        // 3. 放行延迟中的旧关闭任务 A：必须被版本号拦截丢弃，绝不能把新排程取消
-        gateOldCancel.complete(Unit)
-        val cancelApplied = jobCancel.await()
-        assertFalse("过期的旧关闭任务不得提交取消操作", cancelApplied)
-        assertEquals(listOf("SCHEDULE_MONTHLY"), appliedActions)
-    }
-
-    @Test
-    fun `Worker 读取旧开启配置后用户关闭全部提醒时旧 Worker 不得复活排程`() = runTest {
-        val coordinator = ReminderSyncCoordinator()
-        val actions = mutableListOf<String>()
-
-        // 1. Worker 启动读取旧配置（weekly=true）前抓取基线版本号
-        val workerObservedToken = coordinator.currentToken()
-
-        // 2. 执行期间用户在 UI 关闭全部提醒 -> 权威提交 CANCEL
-        val disableToken = coordinator.nextToken()
-        assertTrue(
-            coordinator.submit(
-                token = disableToken,
-                readKeys = { null to null },
-                applySchedule = { _, _ -> actions += "CANCEL" }
-            )
-        )
-
-        // 3. 旧 Worker 延迟到最后尝试按旧配置重排下一周 -> 必须被协调器拦截
-        val workerRescheduled = coordinator.submitFromWorker(workerObservedToken) {
-            actions += "RESCHEDULE_OLD_WEEKLY"
-        }
-        assertFalse("用户关闭提醒后旧 Worker 不得重新创建排程", workerRescheduled)
-        assertEquals(listOf("CANCEL"), actions)
-    }
-
-    @Test
-    fun `Worker 读取旧时间后用户修改提醒时间时旧 Worker 不得回滚时间`() = runTest {
-        val coordinator = ReminderSyncCoordinator()
-        val scheduledTimes = mutableListOf<String>()
-
-        // 1. Worker 启动时读到旧时间 20:00
-        val workerObservedToken = coordinator.currentToken()
-
-        // 2. 用户在设置中修改提醒时间为 21:30
-        val updateTimeToken = coordinator.nextToken()
-        assertTrue(
-            coordinator.submit(
-                token = updateTimeToken,
-                readKeys = { null to null },
-                applySchedule = { _, _ -> scheduledTimes += "21:30" }
-            )
-        )
-
-        // 3. 旧 Worker 结束尝试按旧时间 20:00 重排 -> 必须被丢弃
-        val workerRescheduled = coordinator.submitFromWorker(workerObservedToken) {
-            scheduledTimes += "20:00"
-        }
-        assertFalse("旧 Worker 不得覆盖用户新设置的提醒时间", workerRescheduled)
-        assertEquals(listOf("21:30"), scheduledTimes)
-    }
-
-    @Test
-    fun `无并发配置变更时 Worker 正常完成下一次排程且在途 UI 变更期间拦截 Worker`() = runTest {
-        val coordinator = ReminderSyncCoordinator()
-        val actions = mutableListOf<String>()
-
-        // 1. 无并发 UI 变更时，Worker 正常提交下一次排程
-        val cleanToken = coordinator.currentToken()
-        assertTrue(
-            coordinator.submitFromWorker(cleanToken) {
-                actions += "WORKER_NEXT_WEEK"
-            }
-        )
-        assertEquals(listOf("WORKER_NEXT_WEEK"), actions)
-
-        // 2. UI 变更已签发 token 但正在挂起读 DataStore，此时启动的 Worker 也不得抢先提交
-        val uiGate = CompletableDeferred<Unit>()
-        val uiToken = coordinator.nextToken()
-        val uiJob = async {
-            coordinator.submit(
-                token = uiToken,
-                readKeys = {
-                    uiGate.await()
-                    null to null
-                },
-                applySchedule = { _, _ -> actions += "UI_LATEST" }
+        // 2. 真源更新为开启每月提醒 21:30，并发发起第二次重算
+        val latest = ReminderConfig(weeklyEnabled = false, monthlyEnabled = true, hour = 21, minute = 30)
+        persistedConfig = latest
+        val job2 = async {
+            reconciler.reconcile(
+                readState = { Triple(persistedConfig, null, null) },
+                applySchedule = { cfg, _, _ -> applied += cfg }
             )
         }
-        advanceUntilIdle()
+        gateFirst.complete(Unit)
+        job1.await()
+        job2.await()
 
-        val workerDuringUiToken = coordinator.currentToken()
-        assertFalse(
-            "存在在途权威 UI 变更时 Worker 不得抢写排程",
-            coordinator.submitFromWorker(workerDuringUiToken) {
-                actions += "WORKER_STALE"
-            }
-        )
-
-        uiGate.complete(Unit)
-        assertTrue(uiJob.await())
-        assertEquals(listOf("WORKER_NEXT_WEEK", "UI_LATEST"), actions)
+        assertEquals("每次串行提交都应看到最新持久化真源", listOf(latest, latest), applied)
     }
 }

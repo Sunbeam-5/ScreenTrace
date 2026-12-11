@@ -889,9 +889,9 @@ class AppViewModel(
     }
 
     /**
-     * 原子持久化周期提醒配置并在写入成功后同步 WorkManager：
-     * - 调用瞬间即通知协调器标记权威变更在途，阻止并发中的旧 Worker 发出过期通知；
-     * - 使用单次 `store.setReminderConfig(...)` 原子落盘；写入失败时回滚 UI 状态并提示失败，绝不提交假排程；
+     * 原子持久化周期提醒配置并在落盘后按持久化真源同步 WorkManager：
+     * - 使用单次 `store.setReminderConfig(...)` 原子落盘；
+     * - 写入成功时触发排程与提示；写入失败时从 DataStore 回滚 UI 状态、提示失败，并按持久化旧配置兜底重算排程；
      * - 开启周/月开关时预置当前已到期周期的去重键，避免下次冷启动突兀补发开启前的旧周期。
      */
     private fun persistReminderConfigAndSchedule(
@@ -905,7 +905,6 @@ class AppViewModel(
             successNotice?.let { showNotice(it) }
             return
         }
-        com.screentrace.app.data.reminder.PeriodReminderScheduler.markAuthoritativeWriteStarted()
         reminderInFlightWrites++
         viewModelScope.launch {
             try {
@@ -925,18 +924,19 @@ class AppViewModel(
                         onReminderConfigChanged?.invoke(latest)
                         successNotice?.let { showNotice(it) }
                     } else {
-                        // 落盘失败：从 DataStore 恢复真实持久化状态，不提交 WorkManager 也不宣称成功
-                        runCatching {
-                            _weeklyReminderEnabled.value = store.weeklyReminderEnabled.first()
-                            _monthlyReminderEnabled.value = store.monthlyReminderEnabled.first()
-                            _reminderHour.value = store.reminderHour.first()
-                            _reminderMinute.value = store.reminderMinute.first()
+                        // 落盘失败：从 DataStore 恢复真实持久化状态并按旧真源恢复排程，绝不宣称修改成功
+                        val persisted = runCatching { store.readReminderConfig() }.getOrNull()
+                        if (persisted != null) {
+                            _weeklyReminderEnabled.value = persisted.weeklyEnabled
+                            _monthlyReminderEnabled.value = persisted.monthlyEnabled
+                            _reminderHour.value = persisted.hour
+                            _reminderMinute.value = persisted.minute
+                            onReminderConfigChanged?.invoke(persisted)
                         }
                         showNotice("保存提醒设置失败，请重试")
                     }
                 }
             } finally {
-                com.screentrace.app.data.reminder.PeriodReminderScheduler.markAuthoritativeWriteFinished()
                 reminderInFlightWrites = (reminderInFlightWrites - 1).coerceAtLeast(0)
             }
         }

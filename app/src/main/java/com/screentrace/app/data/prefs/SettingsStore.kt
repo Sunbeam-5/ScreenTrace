@@ -534,6 +534,17 @@ class SettingsStore(
         it[LAST_MONTHLY_REMINDER_KEY] = key
     }
 
+    /** 一次性读取当前持久化的周期总结提醒配置（单一真源）。 */
+    suspend fun readReminderConfig(): com.screentrace.app.data.reminder.ReminderConfig {
+        val prefs = dataStore.data.first()
+        return com.screentrace.app.data.reminder.ReminderConfig(
+            weeklyEnabled = prefs[WEEKLY_REMINDER_ENABLED] ?: false,
+            monthlyEnabled = prefs[MONTHLY_REMINDER_ENABLED] ?: false,
+            hour = (prefs[REMINDER_HOUR] ?: com.screentrace.app.data.reminder.ReminderConfig.DEFAULT_HOUR).coerceIn(0, 23),
+            minute = (prefs[REMINDER_MINUTE] ?: com.screentrace.app.data.reminder.ReminderConfig.DEFAULT_MINUTE).coerceIn(0, 59)
+        )
+    }
+
     /**
      * 原子写入全部周期总结提醒配置（单次 `dataStore.edit`）。
      * 可选同时预置当前已到期周期的去重键，避免用户周四新开开关后次日冷启动突兀补发旧周期。
