@@ -889,28 +889,54 @@ class AppViewModel(
     }
 
     /**
-     * 先串行持久化周期提醒配置到 DataStore，落盘完成后再通知调度器签发新版本号并更新 WorkManager。
-     * 保证 Worker 不会在 DataStore 仍为旧值时先拿到新版本并复活已关闭的提醒。
+     * 原子持久化周期提醒配置并在写入成功后同步 WorkManager：
+     * - 调用瞬间即通知协调器标记权威变更在途，阻止并发中的旧 Worker 发出过期通知；
+     * - 使用单次 `store.setReminderConfig(...)` 原子落盘；写入失败时回滚 UI 状态并提示失败，绝不提交假排程；
+     * - 开启周/月开关时预置当前已到期周期的去重键，避免下次冷启动突兀补发开启前的旧周期。
      */
-    private fun persistReminderConfigAndSchedule() {
+    private fun persistReminderConfigAndSchedule(
+        seedWeeklyKey: String? = null,
+        seedMonthlyKey: String? = null,
+        successNotice: String? = null
+    ) {
         val store = settings
         if (store == null) {
             onReminderConfigChanged?.invoke(currentReminderConfig())
+            successNotice?.let { showNotice(it) }
             return
         }
+        com.screentrace.app.data.reminder.PeriodReminderScheduler.markAuthoritativeWriteStarted()
         reminderInFlightWrites++
         viewModelScope.launch {
             try {
                 reminderWriteMutex.withLock {
                     val latest = currentReminderConfig()
-                    runCatching {
-                        store.setWeeklyReminderEnabled(latest.weeklyEnabled)
-                        store.setMonthlyReminderEnabled(latest.monthlyEnabled)
-                        store.setReminderTime(latest.hour, latest.minute)
+                    val saveResult = runCatching {
+                        store.setReminderConfig(
+                            weeklyEnabled = latest.weeklyEnabled,
+                            monthlyEnabled = latest.monthlyEnabled,
+                            hour = latest.hour,
+                            minute = latest.minute,
+                            seedLastWeeklyKey = seedWeeklyKey,
+                            seedLastMonthlyKey = seedMonthlyKey
+                        )
                     }
-                    onReminderConfigChanged?.invoke(latest)
+                    if (saveResult.isSuccess) {
+                        onReminderConfigChanged?.invoke(latest)
+                        successNotice?.let { showNotice(it) }
+                    } else {
+                        // 落盘失败：从 DataStore 恢复真实持久化状态，不提交 WorkManager 也不宣称成功
+                        runCatching {
+                            _weeklyReminderEnabled.value = store.weeklyReminderEnabled.first()
+                            _monthlyReminderEnabled.value = store.monthlyReminderEnabled.first()
+                            _reminderHour.value = store.reminderHour.first()
+                            _reminderMinute.value = store.reminderMinute.first()
+                        }
+                        showNotice("保存提醒设置失败，请重试")
+                    }
                 }
             } finally {
+                com.screentrace.app.data.reminder.PeriodReminderScheduler.markAuthoritativeWriteFinished()
                 reminderInFlightWrites = (reminderInFlightWrites - 1).coerceAtLeast(0)
             }
         }
@@ -919,13 +945,31 @@ class AppViewModel(
     fun setWeeklyReminderEnabled(enabled: Boolean) {
         if (enabled == _weeklyReminderEnabled.value) return
         _weeklyReminderEnabled.value = enabled
-        persistReminderConfigAndSchedule()
+        val seedKey = if (enabled) {
+            val now = java.time.LocalDateTime.of(todayProvider(), java.time.LocalTime.now())
+            com.screentrace.app.data.reminder.PeriodReminderPolicy.evaluateDueReminders(
+                now = now,
+                config = currentReminderConfig().copy(weeklyEnabled = true, monthlyEnabled = false)
+            ).firstOrNull()?.periodKey
+        } else {
+            null
+        }
+        persistReminderConfigAndSchedule(seedWeeklyKey = seedKey)
     }
 
     fun setMonthlyReminderEnabled(enabled: Boolean) {
         if (enabled == _monthlyReminderEnabled.value) return
         _monthlyReminderEnabled.value = enabled
-        persistReminderConfigAndSchedule()
+        val seedKey = if (enabled) {
+            val now = java.time.LocalDateTime.of(todayProvider(), java.time.LocalTime.now())
+            com.screentrace.app.data.reminder.PeriodReminderPolicy.evaluateDueReminders(
+                now = now,
+                config = currentReminderConfig().copy(weeklyEnabled = false, monthlyEnabled = true)
+            ).firstOrNull()?.periodKey
+        } else {
+            null
+        }
+        persistReminderConfigAndSchedule(seedMonthlyKey = seedKey)
     }
 
     /** 批 14e：切换 Shizuku 掉线主动提醒开关（在途写盘屏蔽旧回放 + 互斥串行落盘最新值）。 */
@@ -949,14 +993,15 @@ class AppViewModel(
         openDiagnostics()
     }
 
-    /** v1.1.0：修改周期总结推送时间并先落盘再重排 WorkManager 任务。 */
+    /** v1.1.0：修改周期总结推送时间并原子落盘后再重排 WorkManager 任务。 */
     fun setReminderTime(hour: Int, minute: Int) {
         val h = hour.coerceIn(0, 23)
         val m = minute.coerceIn(0, 59)
         _reminderHour.value = h
         _reminderMinute.value = m
-        persistReminderConfigAndSchedule()
-        showNotice("提醒时间已更新为 %02d:%02d".format(h, m))
+        persistReminderConfigAndSchedule(
+            successNotice = "提醒时间已更新为 %02d:%02d".format(h, m)
+        )
     }
 
     private fun currentReminderConfig() = com.screentrace.app.data.reminder.ReminderConfig(

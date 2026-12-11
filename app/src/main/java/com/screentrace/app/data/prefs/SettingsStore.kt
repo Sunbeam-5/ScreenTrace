@@ -535,6 +535,26 @@ class SettingsStore(
     }
 
     /**
+     * 原子写入全部周期总结提醒配置（单次 `dataStore.edit`）。
+     * 可选同时预置当前已到期周期的去重键，避免用户周四新开开关后次日冷启动突兀补发旧周期。
+     */
+    suspend fun setReminderConfig(
+        weeklyEnabled: Boolean,
+        monthlyEnabled: Boolean,
+        hour: Int,
+        minute: Int,
+        seedLastWeeklyKey: String? = null,
+        seedLastMonthlyKey: String? = null
+    ) = dataStore.edit {
+        it[WEEKLY_REMINDER_ENABLED] = weeklyEnabled
+        it[MONTHLY_REMINDER_ENABLED] = monthlyEnabled
+        it[REMINDER_HOUR] = hour.coerceIn(0, 23)
+        it[REMINDER_MINUTE] = minute.coerceIn(0, 59)
+        if (seedLastWeeklyKey != null) it[LAST_WEEKLY_REMINDER_KEY] = seedLastWeeklyKey
+        if (seedLastMonthlyKey != null) it[LAST_MONTHLY_REMINDER_KEY] = seedLastMonthlyKey
+    }
+
+    /**
      * 批 14e（3A）：Shizuku 掉线 / 重启主动提醒开关（默认关闭；不进备份，因不同手机是否安装 Shizuku 不同）。
      */
     val shizukuDisconnectAlertEnabled: Flow<Boolean> =

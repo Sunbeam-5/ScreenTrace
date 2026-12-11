@@ -48,6 +48,21 @@ internal class ReminderSyncCoordinator {
     /** 读取当前权威版本号（供 Worker 启动时记录基线，不推进版本号）。 */
     fun currentToken(): Long = generation.get()
 
+    /** 检查 Worker 基线版本号是否依然有效（未发生新权威变更且无在途权威变更）。 */
+    fun isWorkerTokenValid(observedToken: Long): Boolean =
+        observedToken == generation.get() && inFlightAuthoritative.get() == 0L
+
+    /** 权威持久化开始前立即推进版本并标记在途，确保并发中的旧 Worker 立刻失效不得再发通知。 */
+    fun beginAuthoritativeWrite(): Long {
+        inFlightAuthoritative.incrementAndGet()
+        return generation.incrementAndGet()
+    }
+
+    /** 权威持久化结束（或失败）时释放本次在途计数。 */
+    fun endAuthoritativeWrite() {
+        inFlightAuthoritative.updateAndGet { (it - 1L).coerceAtLeast(0L) }
+    }
+
     /** 在调用线程同步签发权威版本号并标记在途，确保先发起的变更版本号严格小于后发起的变更。 */
     fun nextToken(): Long {
         inFlightAuthoritative.incrementAndGet()
@@ -133,6 +148,20 @@ object PeriodReminderScheduler {
 
     /** Worker 读取配置前抓取基线版本号。 */
     internal fun captureWorkerToken(): Long = coordinator.currentToken()
+
+    /** Worker 发送通知前复核基线版本号是否仍有效。 */
+    internal fun isWorkerTokenValid(observedToken: Long): Boolean =
+        coordinator.isWorkerTokenValid(observedToken)
+
+    /** UI 开始持久化提醒配置前立即标记在途权威变更，阻止并发中的旧 Worker 发出过期通知。 */
+    internal fun markAuthoritativeWriteStarted() {
+        coordinator.beginAuthoritativeWrite()
+    }
+
+    /** UI 持久化提醒配置结束（成功触发排程后或写盘失败时）释放外层在途计数。 */
+    internal fun markAuthoritativeWriteFinished() {
+        coordinator.endAuthoritativeWrite()
+    }
 
     /** Worker 执行完后经协调器提交下一次排程（或空配置取消），绝不覆盖较新的 UI 配置。 */
     internal suspend fun syncFromWorker(
@@ -268,61 +297,58 @@ class PeriodReminderWorker(
         val container = app.container
         val settings = container.settings
 
-        // 在读取配置之前抓取协调器基线版本，防止执行期间用户修改/关闭提醒后被旧 Worker 覆盖
-        val observedToken = PeriodReminderScheduler.captureWorkerToken()
-        val weekly = runCatching { settings.weeklyReminderEnabled.first() }.getOrDefault(false)
-        val monthly = runCatching { settings.monthlyReminderEnabled.first() }.getOrDefault(false)
-        val hour = runCatching { settings.reminderHour.first() }.getOrDefault(ReminderConfig.DEFAULT_HOUR)
-        val minute = runCatching { settings.reminderMinute.first() }.getOrDefault(ReminderConfig.DEFAULT_MINUTE)
-        val config = ReminderConfig(weeklyEnabled = weekly, monthlyEnabled = monthly, hour = hour, minute = minute)
-
-        if (!config.anyEnabled) {
-            runCatching {
-                PeriodReminderScheduler.syncFromWorker(
-                    context = applicationContext,
-                    config = config,
-                    observedToken = observedToken
-                )
-            }
-            return Result.success()
-        }
-
-        val lastWeekly = runCatching { settings.lastWeeklyReminderKey.first() }.getOrNull()
-        val lastMonthly = runCatching { settings.lastMonthlyReminderKey.first() }.getOrNull()
-        val now = LocalDateTime.now()
-        val dueList = PeriodReminderPolicy.evaluateDueReminders(now, config, lastWeekly, lastMonthly)
-
-        if (dueList.isNotEmpty() && PeriodReminderScheduler.hasNotificationPermission(applicationContext)) {
-            PeriodReminderScheduler.ensureChannel(applicationContext)
-            for (due in dueList) {
+        runReminderWork(
+            now = LocalDateTime.now(),
+            captureToken = PeriodReminderScheduler::captureWorkerToken,
+            isTokenValid = PeriodReminderScheduler::isWorkerTokenValid,
+            readConfig = {
+                val weekly = runCatching { settings.weeklyReminderEnabled.first() }.getOrDefault(false)
+                val monthly = runCatching { settings.monthlyReminderEnabled.first() }.getOrDefault(false)
+                val hour = runCatching { settings.reminderHour.first() }.getOrDefault(ReminderConfig.DEFAULT_HOUR)
+                val minute = runCatching { settings.reminderMinute.first() }.getOrDefault(ReminderConfig.DEFAULT_MINUTE)
+                ReminderConfig(weeklyEnabled = weekly, monthlyEnabled = monthly, hour = hour, minute = minute)
+            },
+            readSentKeys = {
+                val lastWeekly = runCatching { settings.lastWeeklyReminderKey.first() }.getOrNull()
+                val lastMonthly = runCatching { settings.lastMonthlyReminderKey.first() }.getOrNull()
+                lastWeekly to lastMonthly
+            },
+            hasPermission = { PeriodReminderScheduler.hasNotificationPermission(applicationContext) },
+            ensureChannel = { PeriodReminderScheduler.ensureChannel(applicationContext) },
+            loadAvgMinutes = { due ->
                 val selection = DateSelection.Range(due.startDate, due.endDate)
                 val summary = runCatching { container.repository.summary(selection) }.getOrNull()
-                val avgMin = summary?.averageScreenUnlockMin
-                if (summary != null && summary.hasAnyRecord && summary.completeDays > 0 && avgMin != null) {
-                    // 先持久化已发送 key 再发系统通知，防止冷启动短延迟补发在两者之间取消 Worker 导致重复推送
-                    when (due.periodType) {
-                        PeriodType.WEEK -> settings.setLastWeeklyReminderKey(due.periodKey)
-                        PeriodType.MONTH -> settings.setLastMonthlyReminderKey(due.periodKey)
+                if (summary != null && summary.hasAnyRecord && summary.completeDays > 0) {
+                    summary.averageScreenUnlockMin
+                } else {
+                    null
+                }
+            },
+            postNotification = { due, avgMin -> postReminderNotification(applicationContext, due, avgMin) },
+            markSentKey = { periodType, key ->
+                runCatching {
+                    when (periodType) {
+                        PeriodType.WEEK -> settings.setLastWeeklyReminderKey(key)
+                        PeriodType.MONTH -> settings.setLastMonthlyReminderKey(key)
                         PeriodType.YEAR -> Unit
                     }
-                    postReminderNotification(applicationContext, due, avgMin)
+                }
+            },
+            reschedule = { config, now, observedToken ->
+                runCatching {
+                    PeriodReminderScheduler.syncFromWorker(
+                        context = applicationContext,
+                        config = config,
+                        now = now,
+                        observedToken = observedToken
+                    )
                 }
             }
-        }
-
-        // 排入下一次未来周期提醒（经协调器提交且 allowCatchUp = false，绝不覆盖更新的 UI 配置也不陷入死循环）
-        runCatching {
-            PeriodReminderScheduler.syncFromWorker(
-                context = applicationContext,
-                config = config,
-                now = now,
-                observedToken = observedToken
-            )
-        }
+        )
         return Result.success()
     }
 
-    private fun postReminderNotification(context: Context, due: ReminderDue, avgMinutes: Int) {
+    private fun postReminderNotification(context: Context, due: ReminderDue, avgMinutes: Int): Boolean {
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
             putExtra(PeriodReminderScheduler.EXTRA_PERIOD_TYPE, due.periodType.name)
@@ -350,8 +376,55 @@ class PeriodReminderWorker(
             .setAutoCancel(true)
             .build()
 
-        runCatching {
+        return runCatching {
             NotificationManagerCompat.from(context).notify(2000 + due.periodType.ordinal, notification)
+            true
+        }.getOrDefault(false)
+    }
+
+    companion object {
+        /**
+         * 周期总结 Worker 核心执行流程（可独立单测，与 [doWork] 共用同一份代码）：
+         * 1. 读配置前抓取协调器基线版本；
+         * 2. 统计查询返回后、发送通知前再次核对代际，失效则立即中止（不发过期通知、不写去重键、不重排）；
+         * 3. 仅在通知实际投递成功后才写入去重键（失败保留补发机会；固定通知 ID 覆盖保证无重复堆积）。
+         */
+        internal suspend fun runReminderWork(
+            now: LocalDateTime,
+            captureToken: () -> Long,
+            isTokenValid: (Long) -> Boolean,
+            readConfig: suspend () -> ReminderConfig,
+            readSentKeys: suspend () -> Pair<String?, String?>,
+            hasPermission: () -> Boolean,
+            ensureChannel: () -> Unit,
+            loadAvgMinutes: suspend (ReminderDue) -> Int?,
+            postNotification: (ReminderDue, Int) -> Boolean,
+            markSentKey: suspend (PeriodType, String) -> Unit,
+            reschedule: suspend (ReminderConfig, LocalDateTime, Long) -> Unit
+        ) {
+            val observedToken = captureToken()
+            val config = readConfig()
+            if (!config.anyEnabled) {
+                reschedule(config, now, observedToken)
+                return
+            }
+
+            val (lastWeekly, lastMonthly) = readSentKeys()
+            val dueList = PeriodReminderPolicy.evaluateDueReminders(now, config, lastWeekly, lastMonthly)
+
+            if (dueList.isNotEmpty() && hasPermission()) {
+                ensureChannel()
+                for (due in dueList) {
+                    val avgMin = loadAvgMinutes(due) ?: continue
+                    // 发送通知前复核协调器代际：若统计查询期间用户已关闭或修改配置，立即中止
+                    if (!isTokenValid(observedToken)) return
+                    if (postNotification(due, avgMin)) {
+                        markSentKey(due.periodType, due.periodKey)
+                    }
+                }
+            }
+
+            reschedule(config, now, observedToken)
         }
     }
 }
