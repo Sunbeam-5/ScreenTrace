@@ -5,7 +5,7 @@
 | 编号 | CR-30-TD（Gemini 全项目审计登记） |
 | 版本 | **v2**（2026-11-23 按 GPT 评审 §五 整改，**只改 TD-10**；修订记录见 §0.4） |
 | 阶段 | **阶段 A · 只登记，不修** |
-| 基线 | 分支 `exp/a5-route-probe` @ `2824ff0`；全量单测 **620 / 0 fail / 0 skip** |
+| 基线 | 分支 `exp/a5-route-probe` @ `2824ff0`（历史重写前）；全量单测 **620 / 0 fail / 0 skip** |
 | 范围 | 10 项技术债务，每项记录 **7 个属性**：当前代码事实 / 风险是否已实际复现 / 优先级与理由 / 影响范围 / 建议验证方式 / 是否需立即修 / 与其他任务的依赖关系 |
 | 本文档改动 | **无任何生产代码 / Gradle / Manifest / 备份格式改动** |
 | 重要声明 | 本登记中**多数项未实测**：凡未实测的一律标「**否（未实测）**」，**不得**被当成结论使用 |
@@ -34,13 +34,13 @@
 | 编号 | 债务项 | 风险已复现？ | 优先级 | 需立即修 |
 |---|---|---|---|---|
 | TD-01 | Release 构建 / R8 / 正式签名 | 否（**2026-11-25 补齐基线**：`isMinifyEnabled=true` + 精确 ProGuard 规则 + `keystore.properties`/环境变量签名接线；`assembleRelease` 2.3MB 产物与 `testReleaseUnitTest` 648/648 全绿；正式 keystore 仍由负责人仓库外提供） | **P1** | 否（发布前补签名密钥） |
-| TD-02 | Shizuku 大文本峰值内存 | 否（**2026-11-25 TD-Batch2 已闭环** `67dc71c`：4MB dump `900.9ms/98,294KB → 813.9ms/9,554KB`，堆增量 **-90.3%**） | **P2** | 否 |
-| TD-03 | 备份 JSON 序列化峰值内存 | 否（**2026-11-25 TD-Batch2 已闭环** `67dc71c`：关闭 `prettyPrint`，15k 事件备份 `2.29MB → 1.15MB` **-49.8%**，双向兼容） | **P2** | 否 |
+| TD-02 | Shizuku 大文本峰值内存 | 否（**2026-11-25 TD-Batch2 已闭环** `be5d003`：4MB dump `900.9ms/98,294KB → 813.9ms/9,554KB`，堆增量 **-90.3%**） | **P2** | 否 |
+| TD-03 | 备份 JSON 序列化峰值内存 | 否（**2026-11-25 TD-Batch2 已闭环** `be5d003`：关闭 `prettyPrint`，15k 事件备份 `2.29MB → 1.15MB` **-49.8%**，双向兼容） | **P2** | 否 |
 | TD-04 | Shizuku AIDL 版本兼容 | 否（**2026-11-25 TD-Batch3 已加固** `ShizukuAidlCompat`：隔离 `moe.shizuku.server.*` 并捕获 `LinkageError` 平滑降级至 UsageStats） | **P1** | 否（已隔离） |
-| TD-05 | AppViewModel 职责过多 | 否（可维护性债务） | **P3** | 否 |
-| TD-06 | BackupRepository 职责过多 | 否（**2026-12-15 Phase 1A 已拆解闭环** `a9403dd`：1,113 行门面拆为 `BackupSourceRows.kt` 129 行 / `BackupExporter.kt` 357 行 / `BackupRestorer.kt` 605 行 / `BackupRepository.kt` 137 行薄门面，双变体 **123 suites / 829 tests** 与 Release R8 全过） | **P3** | 否 |
-| TD-07 | WebDAV URL 路径编码 | 否（**2026-11-25 TD-Batch1 已闭环** `5843f05`：`WebDavUrlCodec` 逐段编码 + RFC 3986 path 解码，`MockWebServer` 实测通过） | **P2** | 否 |
-| TD-08 | WebDAV Basic Auth 的 HTTPS 边界 | 否（**2026-11-25 TD-Batch1 已闭环** `5843f05`：`WebDavSecurityPolicy` + `CloudSyncGroup` HTTP 明文提示 + `plaintextTransport` 标记，Redmi 实测通过） | **P2** | 否 |
+| TD-05 | AppViewModel 职责过多 | 否（**2026-12-15 Phase 1B 已拆解闭环** `c645bf6`：`AppViewModel.kt` 2,752→1,551 行，抽离 `AppViewModelTypes.kt` 163 行 / `WallpaperController.kt` 203 行 / `ReminderController.kt` 207 行 / `BackupSyncController.kt` 398 行 / `CategoryExclusionController.kt` 240 行 / `PullDiagnosticsController.kt` 289 行 / `PosterDataBuilder.kt` 178 行，并新增 `SyncBackend.kt` 10 行预留多云后端路由；双变体 **124 suites / 832 tests** 与 Release R8 全过） | **P3** | 否 |
+| TD-06 | BackupRepository 职责过多 | 否（**2026-12-15 Phase 1A 已拆解闭环** `fbca347`：1,113 行门面拆为 `BackupSourceRows.kt` 129 行 / `BackupExporter.kt` 357 行 / `BackupRestorer.kt` 605 行 / `BackupRepository.kt` 137 行薄门面，双变体 **123 suites / 829 tests** 与 Release R8 全过） | **P3** | 否 |
+| TD-07 | WebDAV URL 路径编码 | 否（**2026-11-25 TD-Batch1 已闭环** `9d0fb0f`：`WebDavUrlCodec` 逐段编码 + RFC 3986 path 解码，`MockWebServer` 实测通过） | **P2** | 否 |
+| TD-08 | WebDAV Basic Auth 的 HTTPS 边界 | 否（**2026-11-25 TD-Batch1 已闭环** `9d0fb0f`：`WebDavSecurityPolicy` + `CloudSyncGroup` HTTP 明文提示 + `plaintextTransport` 标记，Redmi 实测通过） | **P2** | 否 |
 | TD-09 | GitHub Actions CI | **否（2026-11-25 已补齐** `.github/workflows/android-ci.yml`：JDK 17 双 Job 跑 Debug 单测/APK 与 Release R8 构建/APK+mapping 归档；branch protection 待 GitHub 仓库侧启用） | **P2** | 否 |
 | TD-10 | QUERY_ALL_PACKAGES 发行政策 | 否（功能需要；Play 发行资格**未确认**·审核风险**较高**；F-Droid **未评估**） | **P1** | 否（上架 Play 前必修） |
 
@@ -240,7 +240,7 @@
 
 - 当前数据量下**完全没有症状**（JSON 只有几十 KB）；
 - 但它与 TD-02 是**同一类风险**，且增长曲线更陡（事件表是时间累积的）；
-- 它还与 **R11 的备份兼容设计**（`docs/CR-30-R11-长亮屏与跨日数据可信度修复设计.md` §7）**共用同一批文件**，必须**同批改**而不是分两轮。
+- 它还与 **R11 的备份兼容设计**（`docs/CR-30-R11-长亮屏与跨日数据可信度修复设计.md`（已归档） §7）**共用同一批文件**，必须**同批改**而不是分两轮。
 
 ### 影响范围
 
@@ -326,7 +326,7 @@
 
 ### 当前代码事实
 
-`AppViewModel.kt` 共 **1517 行**，同时承担 **13 类职责**：
+`AppViewModel.kt` 原审计基线时为 **1517 行**（拆解前实际已增至 **2,752 行**），同时承担 **13 类职责**：
 
 | # | 职责 | 主要成员 |
 |---|---|---|
@@ -390,7 +390,7 @@
 
 ### 是否需立即修
 
-**否**。应排在**所有功能批次之后**。
+**已闭环（2026-12-15 Phase 1B，`c645bf6`）**：已在 100% 保持既有构造契约、公开 `State<T>` 属性与方法签名零变更的前提下，将 `AppViewModel.kt`（2,752 → **1,551 行**）拆解为 `AppViewModelTypes.kt`（163 行）、`WallpaperController.kt`（203 行）、`ReminderController.kt`（207 行）、`BackupSyncController.kt`（398 行，含 P1-1 按 `SyncBackend` 路由与设备/摘要缓存隔离）、`CategoryExclusionController.kt`（240 行）、`PullDiagnosticsController.kt`（289 行）与 `PosterDataBuilder.kt`（178 行），并在 `AppContainer` / `SyncBackend.kt` 预留多云后端装配边界；新增 `AppViewModelSyncBackendTest`（`M_TD5_1~M_TD5_3` 变异先红后绿），双变体全量回归 **124 suites / 832 tests** 与 Release R8 构建全绿。
 
 ### 与其他任务的依赖关系
 
@@ -456,7 +456,7 @@
 
 ### 是否需立即修
 
-**已闭环（2026-12-15 Phase 1A，`a9403dd`）**：已在不改变对外契约与合并语义的前提下，将原 1,113 行 `BackupRepository.kt` 拆解为 `BackupSourceRows.kt`（129 行，来源分组与区间裁剪）、`BackupExporter.kt`（357 行，JSON / CSV / 单文件 CSV ZIP 导出与兼容警告）、`BackupRestorer.kt`（605 行，单事务 `OVERWRITE`/`MERGE`/`mergeAccumulate` 与同机指纹读取）以及 `BackupRepository.kt`（137 行，对外薄门面），双变体全量回归 `123 suites / 829 tests`（含 `BackupRepositoryRollbackTest` 与 `realDumpReconciliationInvariants`）与 Release R8 构建全绿。
+**已闭环（2026-12-15 Phase 1A，`fbca347`）**：已在不改变对外契约与合并语义的前提下，将原 1,113 行 `BackupRepository.kt` 拆解为 `BackupSourceRows.kt`（129 行，来源分组与区间裁剪）、`BackupExporter.kt`（357 行，JSON / CSV / 单文件 CSV ZIP 导出与兼容警告）、`BackupRestorer.kt`（605 行，单事务 `OVERWRITE`/`MERGE`/`mergeAccumulate` 与同机指纹读取）以及 `BackupRepository.kt`（137 行，对外薄门面），双变体全量回归 `123 suites / 829 tests`（含 `BackupRepositoryRollbackTest` 与 `realDumpReconciliationInvariants`）与 Release R8 构建全绿。与 `SourceRebuild` 的公共来源策略暂未合并，留待后续统一。
 
 ### 与其他任务的依赖关系
 

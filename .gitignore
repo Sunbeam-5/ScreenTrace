@@ -11,9 +11,9 @@ captures/
 # 真机冒烟产物（截图 / dump 样本），不入库
 .smoke*/
 ui_dump*.xml
-d[0-9].xml
-dt*.xml
-shot*.png
+/d[0-9].xml
+/dt*.xml
+/shot*.png
 
 # 验证脚本的 Python 字节码缓存，不入库
 __pycache__/
