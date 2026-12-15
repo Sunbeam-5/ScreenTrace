@@ -99,7 +99,7 @@ internal class BackupRestorer(
     }
 
     /**
-     * CR-28：把**一个来源**的六表分量并入本库——`merge` / `mergeAccumulate` / `sources[]`
+     * CR-28：把**一个来源**的八表分量并入本库——`merge` / `mergeAccumulate` / `sources[]`
      * 的公共核心。
      *
      * - 同来源取大（[BackupMerge]）；跨来源行互不参与对方的合并判定；

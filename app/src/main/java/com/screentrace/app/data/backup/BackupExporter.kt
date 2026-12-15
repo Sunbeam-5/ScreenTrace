@@ -204,8 +204,8 @@ internal class BackupExporter(
     }
 
     /**
-     * §5.10「导出 CSV 明细」：七张明细表各一个文本（UTF-8 带 BOM，Excel 直接打开不乱码）。
-     * CR-28：六张统计/事件表含 `source_device_id` 列，`sources[]` 分量行展平并入（不丢任何来源）。
+     * §5.10「导出 CSV 明细」：六张明细表各一个文本（UTF-8 带 BOM，Excel 直接打开不乱码）。
+     * CR-28：各统计/事件表含 `source_device_id` 列，`sources[]` 分量行展平并入（不丢任何来源）。
      */
     suspend fun exportCsv(
         appVersion: String,

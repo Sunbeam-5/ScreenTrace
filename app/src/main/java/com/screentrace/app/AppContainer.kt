@@ -126,6 +126,15 @@ class AppContainer(context: Context) {
         )
     }
 
+    /** Phase 1B / P1-1：按后端类型隔离的云同步路由表（WebDAV 与 Google Drive 互不耦合）。 */
+    val syncManagers: Map<com.screentrace.app.data.sync.SyncBackend, com.screentrace.app.data.sync.SyncManager> by lazy {
+        mapOf(com.screentrace.app.data.sync.SyncBackend.WEBDAV to syncManager)
+    }
+
+    fun syncManagerFor(
+        backend: com.screentrace.app.data.sync.SyncBackend
+    ): com.screentrace.app.data.sync.SyncManager? = syncManagers[backend]
+
     /**
      * CR-21 ②③：切换设备与跨设备合并的编排（两处 UI 入口共用这一份逻辑）。
      */

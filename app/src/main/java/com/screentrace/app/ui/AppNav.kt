@@ -161,6 +161,7 @@ fun AppNav(
                     settings = container.settings,
                     backups = container.backup,
                     sync = container.syncManager,
+                    syncManagers = container.syncManagers,
                     // CR-21 ②③：切换设备 / 跨设备合并（两处 UI 入口共用同一份逻辑）
                     deviceOperations = container.deviceOperations,
                     syncCredentials = container.syncCredentials,
