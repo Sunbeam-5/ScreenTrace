@@ -230,7 +230,7 @@
 > - **A4（AI 分析 `14b`）**：模式 A（纯离线复制匿名 Prompt）+ 模式 B（OpenAI 兼容 BYOK，发送前弹窗预览确认）均实现，并严格清洗 `<think>` / `<thinking>` / `<thought>` / `<reasoning>` 等推理/控制标签与未闭合块及 `reasoning_content`，避免推理标签截断或阻塞展示。
 
 - [x] **Phase 0 · 基线锁定与文档同步**：确认 `fec1591` 双变体 **123 suites / 829 tests / 0 fail / 0 skip**；同步 `TODO.md`（勾选 `批 14f` / `批 9`）与 `README.md`（升至 `v1.1.0` 并移除已下线 HTML 导出描述）。
-- [ ] **Phase 1A · `TD-06` 拆解 `BackupRepository`**：抽离 `BackupSourceRows` / `BackupExporter` / `BackupRestorer`，保持 `BackupRepository` 薄门面与行为零变更。
+- [x] **Phase 1A · `TD-06` 拆解 `BackupRepository`（`a9403dd`）**：抽离 `BackupSourceRows`（129 行）/ `BackupExporter`（357 行）/ `BackupRestorer`（605 行），`BackupRepository` 收敛为 137 行薄门面，双变体 **123 suites / 829 tests / 0 fail** 与 Debug/Release APK 构建全绿。
 - [ ] **Phase 1B · `TD-05` 拆解 `AppViewModel`**：按壁纸、备份同步、提醒、分类与排除等边界抽离协作者，降低核心 ViewModel 耦合度。
 - [ ] **Phase 2 · Room `v12 → v13` 索引补齐 + 冷启动重建后台化**：为 `app_usage` / `notification_event` / `unlock_event` / `pull_log` 补齐索引并异步错峰冷启动归档/重建。
 - [ ] **Phase 3 · 批 `14b` AI 分析**：默认关闭，模式 A + 模式 B（预览后发送、隐私零泄露、`EncryptedSharedPreferences` 存密钥、推理标签过滤）。

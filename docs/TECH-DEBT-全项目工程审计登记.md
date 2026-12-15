@@ -38,7 +38,7 @@
 | TD-03 | 备份 JSON 序列化峰值内存 | 否（**2026-11-25 TD-Batch2 已闭环** `67dc71c`：关闭 `prettyPrint`，15k 事件备份 `2.29MB → 1.15MB` **-49.8%**，双向兼容） | **P2** | 否 |
 | TD-04 | Shizuku AIDL 版本兼容 | 否（**2026-11-25 TD-Batch3 已加固** `ShizukuAidlCompat`：隔离 `moe.shizuku.server.*` 并捕获 `LinkageError` 平滑降级至 UsageStats） | **P1** | 否（已隔离） |
 | TD-05 | AppViewModel 职责过多 | 否（可维护性债务） | **P3** | 否 |
-| TD-06 | BackupRepository 职责过多 | 否（可维护性债务） | **P3** | 否 |
+| TD-06 | BackupRepository 职责过多 | 否（**2026-12-15 Phase 1A 已拆解闭环** `a9403dd`：1,113 行门面拆为 `BackupSourceRows.kt` 129 行 / `BackupExporter.kt` 357 行 / `BackupRestorer.kt` 605 行 / `BackupRepository.kt` 137 行薄门面，双变体 **123 suites / 829 tests** 与 Release R8 全过） | **P3** | 否 |
 | TD-07 | WebDAV URL 路径编码 | 否（**2026-11-25 TD-Batch1 已闭环** `5843f05`：`WebDavUrlCodec` 逐段编码 + RFC 3986 path 解码，`MockWebServer` 实测通过） | **P2** | 否 |
 | TD-08 | WebDAV Basic Auth 的 HTTPS 边界 | 否（**2026-11-25 TD-Batch1 已闭环** `5843f05`：`WebDavSecurityPolicy` + `CloudSyncGroup` HTTP 明文提示 + `plaintextTransport` 标记，Redmi 实测通过） | **P2** | 否 |
 | TD-09 | GitHub Actions CI | **否（2026-11-25 已补齐** `.github/workflows/android-ci.yml`：JDK 17 双 Job 跑 Debug 单测/APK 与 Release R8 构建/APK+mapping 归档；branch protection 待 GitHub 仓库侧启用） | **P2** | 否 |
@@ -456,7 +456,7 @@
 
 ### 是否需立即修
 
-**否**。
+**已闭环（2026-12-15 Phase 1A，`a9403dd`）**：已在不改变对外契约与合并语义的前提下，将原 1,113 行 `BackupRepository.kt` 拆解为 `BackupSourceRows.kt`（129 行，来源分组与区间裁剪）、`BackupExporter.kt`（357 行，JSON / CSV / 单文件 CSV ZIP 导出与兼容警告）、`BackupRestorer.kt`（605 行，单事务 `OVERWRITE`/`MERGE`/`mergeAccumulate` 与同机指纹读取）以及 `BackupRepository.kt`（137 行，对外薄门面），双变体全量回归 `123 suites / 829 tests`（含 `BackupRepositoryRollbackTest` 与 `realDumpReconciliationInvariants`）与 Release R8 构建全绿。
 
 ### 与其他任务的依赖关系
 

@@ -2825,3 +2825,15 @@ checkin dump 头部 `Currently Active:com.screentrace.app`；今日 `day_summary
 | 核心改动与本地审校修复（`98253a4`） | **通过** | 1）**Batch 14f 开源收口**：`AppViewModel.decodeBackup()` 切至 `Dispatchers.Default` 走 `BackupCrypto.decrypt()` 支持本地加密/明文备份恢复；`PrivacyPolicySheet.kt` 补充第 5 条开源维护者与 GitHub Issues 入口；`SyncManager.kt` 整理 `withContext` 缩进；`CloudSyncGroup.kt` 测试连接提示未保存的加密口令草稿；`Batch14fTest.kt` 在 `M-14F1` 新增纯 AAD 锁定用例并新增 `M-14F7` 覆盖本地加密/明文恢复（本地同步修正 `M-14F7` 2 处 `.days` → `.daySummary` 签名漂移）；<br>2）**v1.0.0 开源发版配套**：`app/build.gradle.kts` 升至 `versionCode = 100`、`versionName = "1.0.0"`；新增 `.github/workflows/release.yml`（`v*` tag 自动双变体单测 + Release R8 + 签名校验 + `SHA256SUMS.txt` + GitHub Release 草稿）、`CHANGELOG.md`、`docs/v1.0-验收签核清单.md` 与 `README.md` v1.0.0 更新 |
 | 纯 AAD 行为变异测试 | **RED 拦截并字节级还原** | 临时注释 `BackupCrypto.decrypt()` 中 `cipher.updateAAD(buildAad(version, kdf, iterations, cipherName))` → `Batch14fTest` `7 tests / 3 failures`（`M-14F1` at `:147`、`M-14F2` at `:203`、`M-14F7` at `:526`）；逐字节还原（SHA-256 `4421b6df7a33c8a9...` 一致）后复跑全绿 |
 | 全量双变体单测与 v1.0.0 双包构建 | **通过** | `.\gradlew.bat :app:testDebugUnitTest :app:testReleaseUnitTest "-Pksp.incremental=false" --rerun-tasks` 与 `:app:assembleDebug :app:assembleRelease "-Pksp.incremental=false"`：<br>- `:app:testDebugUnitTest`：**118 suites / 805 tests / 0 fail / 0 error / 0 skip**（`realDumpReconciliationInvariants` PASS）<br>- `:app:testReleaseUnitTest`：**118 suites / 805 tests / 0 fail / 0 error / 0 skip**（`realDumpReconciliationInvariants` PASS）<br>- `app-debug.apk` = **`14,615,674`** B（`versionName = 1.0.0` / `versionCode = 100`）；`app-release-unsigned.apk` = **`3,220,409`** B（`versionName = 1.0.0` / `versionCode = 100`，含 R8 + `lintVitalRelease`） |
+
+---
+
+## v1.2.0 Phase 1A：`TD-06` `BackupRepository` 模块化拆解（`fec1591` → `a9403dd`）
+
+> 复核范围：在不改变对外签名、Room `v12` 与备份 `schemaVersion = 7` 契约的前提下，将 `BackupRepository.kt`（1,113 行）拆解为职责单一的内部协作者，作为 `v1.2.0` 新增 Google Drive 与 AI 分析前的数据层减负前置工作，代码提交 `a9403dd`。
+
+| 检查项 | 结论 | 详情 |
+| --- | --- | --- |
+| 红线与行尾核对 | **通过** | 仅重构 `app/src/main/java/com/screentrace/app/data/backup/`：`BackupSourceRows.kt`（129 行）、`BackupExporter.kt`（357 行）、`BackupRestorer.kt`（605 行）、`BackupRepository.kt`（137 行门面）；4 个文件均为纯 CRLF（`bare_lf = 0`）；`app/proguard-rules.pro`、Room `v12` 与 Backup `schemaVersion = 7` 零改动 |
+| 行为零漂移与结构 | **通过** | 保持 `BackupRepository` 构造签名、`Strategy`、`RestoreResult` 及全部 11 个公开方法签名不变；原 `BackupMerge` / `CrossDeviceMerge` / `IngestSanity` / `SourceArchive` / 事务回滚语义逐行保留，无新增编译警告 |
+| 全量双变体单测与 APK 构建 | **通过** | `.\gradlew.bat :app:testDebugUnitTest :app:testReleaseUnitTest :app:assembleDebug :app:assembleRelease "-Pksp.incremental=false" --rerun-tasks`：<br>- `:app:testDebugUnitTest`：**123 suites / 829 tests / 0 fail / 0 error / 0 skip**（`realDumpReconciliationInvariants` PASS、`BackupRepositoryRollbackTest` 2/2 PASS）<br>- `:app:testReleaseUnitTest`：**123 suites / 829 tests / 0 fail / 0 error / 0 skip**（`realDumpReconciliationInvariants` PASS、`BackupRepositoryRollbackTest` 2/2 PASS）<br>- `app-debug.apk` = **`14,847,289`** B；`app-release-unsigned.apk` = **`3,074,725`** B（含 R8 + `lintVitalRelease`） |
