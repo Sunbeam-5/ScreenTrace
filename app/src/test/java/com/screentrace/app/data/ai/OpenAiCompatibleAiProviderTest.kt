@@ -239,4 +239,48 @@ class OpenAiCompatibleAiProviderTest {
         assertTrue((badJson as AiResult.Error).message.contains("JSON"))
         assertFalse(badJson.message.contains(secretKey))
     }
+
+    @Test
+    fun `handles nested object text parts and rejects oversized response body cleanly`() = runTest {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody(
+                    """
+                    {
+                      "choices": [
+                        {
+                          "message": {
+                            "role": "assistant",
+                            "content": [
+                              {"type": "text", "text": {"value": "嵌套文本结论。"}},
+                              {"type": "image_url", "text": {"other": 123}}
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                    """.trimIndent()
+                )
+        )
+        val oversized = "a".repeat(OpenAiCompatibleAiProvider.MAX_RESPONSE_BYTES.toInt() + 64)
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody("""{"choices":[{"message":{"content":"$oversized"}}]}""")
+        )
+        val provider = OpenAiCompatibleAiProvider(
+            client = OpenAiCompatibleAiProvider.defaultClient(),
+            allowInsecureForTest = true
+        )
+        val config = AiRequestConfig(server.url("/v1").toString(), "gpt-4o-mini", "sk-key")
+
+        val nestedRes = provider.summarize(config, samplePayload())
+        assertTrue(nestedRes is AiResult.Ok)
+        assertEquals("嵌套文本结论。", (nestedRes as AiResult.Ok).value)
+
+        val oversizedRes = provider.summarize(config, samplePayload())
+        assertTrue(oversizedRes is AiResult.Error)
+        assertTrue((oversizedRes as AiResult.Error).message.contains("过大"))
+    }
 }

@@ -15,6 +15,7 @@ import com.screentrace.app.data.ai.assessAiEndpointSecurity
 import com.screentrace.app.data.prefs.SettingsStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -80,6 +81,7 @@ internal class AiAnalysisController(
 
     fun isConfigured(): Boolean =
         _baseUrl.value.isNotBlank() &&
+            assessAiEndpointSecurity(_baseUrl.value).security == AiTransportSecurity.HTTPS &&
             _model.value.isNotBlank() &&
             (_apiKeySaved.value || keyStore?.hasApiKey() == true)
 
@@ -150,9 +152,18 @@ internal class AiAnalysisController(
         }
     }
 
-    fun saveConfig(baseUrl: String, model: String, newApiKey: String?) {
+    fun saveConfig(baseUrl: String, model: String, newApiKey: String?): Boolean {
         val cleanUrl = baseUrl.trim()
         val cleanModel = model.trim()
+        if (cleanUrl.isNotEmpty()) {
+            val assessment = assessAiEndpointSecurity(cleanUrl)
+            if (assessment.security != AiTransportSecurity.HTTPS) {
+                val msg = assessment.warningMessage ?: "接口地址仅支持 https://"
+                _testStatus.value = false to msg
+                onNotice(msg)
+                return false
+            }
+        }
         _baseUrl.value = cleanUrl
         _model.value = cleanModel
         _testStatus.value = null
@@ -178,6 +189,7 @@ internal class AiAnalysisController(
             }
         }
         onNotice("已保存 AI 配置")
+        return true
     }
 
     fun clearApiKey() {
@@ -254,8 +266,8 @@ internal class AiAnalysisController(
         val prev = _periodStates.value[range]
         updatePeriodState(range, AiPeriodSummaryState(loading = true, content = prev?.content, error = null))
 
-        lateinit var job: Job
-        job = scope.launch {
+        var selfJob: Job? = null
+        val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
                 when (val result = aiProvider.summarize(config, pending.payload)) {
                     is AiResult.Ok -> {
@@ -287,12 +299,14 @@ internal class AiAnalysisController(
                     )
                 )
             } finally {
-                if (inFlightByRange[range] === job) {
+                if (inFlightByRange[range] === selfJob) {
                     inFlightByRange.remove(range)
                 }
             }
         }
+        selfJob = job
         inFlightByRange[range] = job
+        job.start()
     }
 
     fun clearPeriodError(range: PeriodRange) {

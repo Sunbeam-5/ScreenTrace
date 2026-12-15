@@ -540,7 +540,7 @@ class AppViewModel(
 
     fun setAiIncludeAppNames(include: Boolean) = ai.setIncludeAppNames(include)
 
-    fun saveAiConfig(baseUrl: String, model: String, apiKey: String?) =
+    fun saveAiConfig(baseUrl: String, model: String, apiKey: String?): Boolean =
         ai.saveConfig(baseUrl, model, apiKey)
 
     fun clearAiApiKey() = ai.clearApiKey()

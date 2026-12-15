@@ -13,7 +13,6 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -120,12 +119,15 @@ class OpenAiCompatibleAiProvider internal constructor(
             try {
                 client.newCall(request).execute().use { response ->
                     val code = response.code
-                    val rawBody = response.body?.string().orEmpty()
                     if (code in 300..399) {
                         return@withContext AiResult.Error(
                             "接口发生重定向，出于安全原因已拦截，请填写最终的 HTTPS 接口地址"
                         )
                     }
+                    val rawBody = readBoundedBody(response.body)
+                        ?: return@withContext AiResult.Error(
+                            "接口返回内容过大（超过 1 MB），请检查是否为 OpenAI 兼容接口"
+                        )
                     if (!response.isSuccessful) {
                         return@withContext AiResult.Error(mapHttpError(code))
                     }
@@ -176,8 +178,9 @@ class OpenAiCompatibleAiProvider internal constructor(
             is JsonPrimitive -> element.contentOrNull
             is JsonArray -> element.mapNotNull { part ->
                 val obj = part as? JsonObject ?: return@mapNotNull null
-                obj["text"]?.jsonPrimitive?.contentOrNull
-                    ?: obj["content"]?.jsonPrimitive?.contentOrNull
+                (obj["text"] as? JsonPrimitive)?.contentOrNull
+                    ?: ((obj["text"] as? JsonObject)?.get("value") as? JsonPrimitive)?.contentOrNull
+                    ?: (obj["content"] as? JsonPrimitive)?.contentOrNull
             }.joinToString(separator = "")
             else -> null
         }
@@ -215,9 +218,19 @@ class OpenAiCompatibleAiProvider internal constructor(
         return message.replace(secret, "***")
     }
 
+    private fun readBoundedBody(body: okhttp3.ResponseBody?): String? {
+        if (body == null) return ""
+        val source = body.source()
+        if (source.request(MAX_RESPONSE_BYTES + 1)) {
+            return null
+        }
+        return source.readUtf8()
+    }
+
     companion object {
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
         private const val TIMEOUT_SECONDS = 30L
+        internal const val MAX_RESPONSE_BYTES = 1_048_576L
 
         fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(TIMEOUT_SECONDS, TimeUnit.SECONDS)

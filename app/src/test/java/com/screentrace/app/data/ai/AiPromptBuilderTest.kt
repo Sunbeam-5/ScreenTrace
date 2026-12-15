@@ -86,4 +86,35 @@ class AiPromptBuilderTest {
         assertFalse(combined.contains("1797400123456"))
         assertFalse(Regex("""\b\d{13}\b""").containsMatchIn(combined))
     }
+
+    @Test
+    fun `gapDays coverage line is parenthesized and masks longer overlapping app names first`() {
+        val base = PeriodSummaryCalculator.build(
+            type = PeriodType.WEEK,
+            today = LocalDate.of(2026, 12, 16),
+            trend = listOf(
+                DailyPoint(LocalDate.of(2026, 12, 14), 100, recorded = true, dayQuality = DayQuality.EXACT),
+                DailyPoint(LocalDate.of(2026, 12, 16), 80, recorded = true, dayQuality = DayQuality.PARTIAL, isToday = true)
+            ),
+            previousSummary = null,
+            apps = listOf(
+                AppUsage(LocalDate.of(2026, 12, 14), "com.tencent.mm", "微信", 180, 10, AppCategory.SOCIAL),
+                AppUsage(LocalDate.of(2026, 12, 14), "com.tencent.wework", "企业微信", 90, 5, AppCategory.TOOLS)
+            ),
+            hours = emptyList()
+        )
+        // gapDays = 1（12月15日无数据），同时验证洞察里同时出现「微信」和「企业微信」时的长名优先脱敏
+        val period = base.copy(
+            insights = base.insights + "协作主力为 企业微信，与 微信 共同使用"
+        )
+        val payload = AiPromptBuilder.buildPrompt(period, includeAppNames = false)
+
+        val coverageLine = payload.userPrompt.lines().first { it.startsWith("数据覆盖：") }
+        assertTrue("Expected gapDays clause in '$coverageLine'", coverageLine.contains("天无数据"))
+        assertTrue("Expected closed parenthesis at end of '$coverageLine'", coverageLine.endsWith("）"))
+
+        assertFalse(payload.userPrompt.contains("企业应用 #1"))
+        assertFalse(payload.userPrompt.contains("微信"))
+        assertTrue(payload.userPrompt.contains("应用 #2"))
+    }
 }

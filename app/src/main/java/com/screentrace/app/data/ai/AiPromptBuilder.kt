@@ -45,7 +45,7 @@ object AiPromptBuilder {
             appendLine(
                 "数据覆盖：有记录 ${period.summary.recordedDays} 天 / 共 ${period.summary.totalDays} 天" +
                     "（完整日 ${period.summary.completeDays} 天" +
-                    if (period.gapDays > 0) "，${period.gapDays} 天无数据" else "" +
+                    (if (period.gapDays > 0) "，${period.gapDays} 天无数据" else "") +
                     "）"
             )
             period.extremes.longestDate?.let { longestDate ->
@@ -86,7 +86,7 @@ object AiPromptBuilder {
                     val line = if (includeAppNames) {
                         rawLine
                     } else {
-                        maskAppNames(rawLine, topApps.map { it.name })
+                        maskAppNames(rawLine, period.topApps.map { it.name })
                     }
                     appendLine("- $line")
                 }
@@ -110,11 +110,13 @@ object AiPromptBuilder {
 
     private fun maskAppNames(line: String, appNames: List<String>): String {
         var result = line
-        appNames.forEachIndexed { index, name ->
-            if (name.isNotEmpty()) {
+        appNames
+            .mapIndexed { index, name -> index to name }
+            .filter { it.second.isNotEmpty() }
+            .sortedByDescending { it.second.length }
+            .forEach { (index, name) ->
                 result = result.replace(name, "应用 #${index + 1}")
             }
-        }
         return result
     }
 }

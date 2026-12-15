@@ -217,7 +217,7 @@ fun SettingsScreen(
     aiConfigured: Boolean = false,
     aiTesting: Boolean = false,
     aiTestStatus: Pair<Boolean, String>? = null,
-    onSaveAiConfig: (String, String, String?) -> Unit = { _, _, _ -> },
+    onSaveAiConfig: (String, String, String?) -> Boolean = { _, _, _ -> true },
     onClearAiApiKey: () -> Unit = {},
     onTestAiConnection: () -> Unit = {}
 ) {
@@ -337,8 +337,7 @@ fun SettingsScreen(
                 testStatus = aiTestStatus,
                 onSaveConfig = onSaveAiConfig,
                 onClearApiKey = onClearAiApiKey,
-                onTestConnection = onTestAiConnection,
-                onNotice = onNotice
+                onTestConnection = onTestAiConnection
             )
         }
 
@@ -940,10 +939,9 @@ private fun AiAnalysisGroup(
     apiKeySaved: Boolean,
     testing: Boolean,
     testStatus: Pair<Boolean, String>?,
-    onSaveConfig: (String, String, String?) -> Unit,
+    onSaveConfig: (String, String, String?) -> Boolean,
     onClearApiKey: () -> Unit,
-    onTestConnection: () -> Unit,
-    onNotice: (String) -> Unit
+    onTestConnection: () -> Unit
 ) {
     val palette = LocalFreshPalette.current
     var urlDraft by remember(baseUrl) { mutableStateOf(baseUrl) }
@@ -963,6 +961,12 @@ private fun AiAnalysisGroup(
                 "关闭本开关时，仍可在「周期总结」页使用纯离线的「复制 AI 分析提示词」。",
             style = FreshType.label,
             color = palette.onSurfaceVariant
+        )
+        SettingSwitchRow(
+            label = "提示词包含应用展示名（模式 A / 模式 B 通用）",
+            subtitle = "默认关闭，匿名写作「应用 #1」「应用 #2」；开启也绝不发送包名",
+            checked = includeAppNames,
+            onCheckedChange = onIncludeAppNamesChange
         )
 
         if (enabled) {
@@ -1008,12 +1012,6 @@ private fun AiAnalysisGroup(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
                 modifier = Modifier.fillMaxWidth()
             )
-            SettingSwitchRow(
-                label = "发送时包含应用展示名",
-                subtitle = "默认关闭，匿名写作「应用 #1」「应用 #2」；开启也绝不发送包名",
-                checked = includeAppNames,
-                onCheckedChange = onIncludeAppNamesChange
-            )
             if (apiKeySaved) {
                 SecondaryButton(
                     text = "清除已保存的 API Key",
@@ -1031,16 +1029,9 @@ private fun AiAnalysisGroup(
                 SecondaryButton(
                     text = "保存配置",
                     onClick = {
-                        val trimmedUrl = urlDraft.trim()
-                        if (trimmedUrl.isNotEmpty()) {
-                            val security = com.screentrace.app.data.ai.assessAiEndpointSecurity(trimmedUrl)
-                            if (security.warningMessage != null) {
-                                onNotice(security.warningMessage)
-                                return@SecondaryButton
-                            }
+                        if (onSaveConfig(urlDraft.trim(), modelDraft.trim(), keyDraft.takeIf { it.isNotBlank() })) {
+                            keyDraft = ""
                         }
-                        onSaveConfig(trimmedUrl, modelDraft.trim(), keyDraft.takeIf { it.isNotBlank() })
-                        keyDraft = ""
                     },
                     modifier = Modifier.weight(1f)
                 )
@@ -1048,13 +1039,10 @@ private fun AiAnalysisGroup(
                     text = if (testing) "测试中…" else "测试连接",
                     enabled = !testing,
                     onClick = {
-                        onSaveConfig(
-                            urlDraft.trim(),
-                            modelDraft.trim(),
-                            keyDraft.takeIf { it.isNotBlank() }
-                        )
-                        keyDraft = ""
-                        onTestConnection()
+                        if (onSaveConfig(urlDraft.trim(), modelDraft.trim(), keyDraft.takeIf { it.isNotBlank() })) {
+                            keyDraft = ""
+                            onTestConnection()
+                        }
                     },
                     modifier = Modifier.weight(1f)
                 )

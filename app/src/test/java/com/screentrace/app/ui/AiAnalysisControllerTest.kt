@@ -27,6 +27,7 @@ import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -229,6 +230,45 @@ class AiAnalysisControllerTest {
                 assertNull(vm.settingsCategory.value)
                 vm.goBack()
                 assertEquals(AppPage.Stats, vm.page.value)
+            }
+        } finally {
+            vmStore.clear()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun `confirmSummarize handles immediate dispatch safely and saveAiConfig rejects plaintext http`() {
+        val dispatcher = UnconfinedTestDispatcher()
+        Dispatchers.setMain(dispatcher)
+        val keyStore = FakeAiKeyStore("sk-valid")
+        val provider = FakeAiProvider()
+        val (vmStore, vm) = buildVm(null, keyStore, provider)
+        try {
+            runTest(dispatcher) {
+                vm.setAiEnabled(true)
+                assertTrue(vm.saveAiConfig("https://api.example.com/v1", "gpt-4o-mini", null))
+                assertTrue(vm.aiConfigured)
+
+                // P2-1：非法或 http 明文地址禁止写入状态与密钥库，且不覆写已有的 HTTPS 配置
+                assertFalse(vm.saveAiConfig("http://api.example.com/v1", "evil-model", "sk-bad"))
+                assertEquals("https://api.example.com/v1", vm.aiBaseUrl.value)
+                assertEquals("gpt-4o-mini", vm.aiModel.value)
+                assertEquals("sk-valid", keyStore.apiKey)
+                assertTrue(vm.aiTestStatus.value?.first == false)
+
+                // P1-1：UnconfinedTestDispatcher 下同步返回的 summarize 不抛 UninitializedPropertyAccessException
+                val period = samplePeriod(PeriodType.WEEK)
+                assertTrue(vm.requestAiPreview(period))
+                vm.confirmAiSummarize()
+                assertEquals(1, provider.summarizeCalls)
+                assertEquals("1. 作息规律。\n2. 夜间使用较少。", vm.aiPeriodStates.value[period.range]?.content)
+                assertFalse(vm.aiPeriodStates.value[period.range]?.loading == true)
+
+                // 完成后立即允许同一周期再次发起请求（无残留已完成 Job）
+                assertTrue(vm.requestAiPreview(period))
+                vm.confirmAiSummarize()
+                assertEquals(2, provider.summarizeCalls)
             }
         } finally {
             vmStore.clear()
