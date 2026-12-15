@@ -1,0 +1,25 @@
+name: 功能建议 / Feature Request
+description: 提出新功能想法、统计维度或体验优化建议
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ScreenTrace 坚持本地优先、无账号、无广告与数据诚实原则（缺源不画假 0）。欢迎提交符合这一方向的功能建议！
+  - type: textarea
+    id: problem
+    attributes:
+      label: 你想解决什么场景或痛点？
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 期望的实现方式或交互描述
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: 补充说明 / 参考示例（可选）

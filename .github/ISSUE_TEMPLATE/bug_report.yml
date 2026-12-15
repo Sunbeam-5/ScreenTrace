@@ -1,0 +1,51 @@
+name: Bug 反馈 / Bug Report
+description: 反馈统计口径偏差、闪退、界面显示或同步异常等问题
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢帮助改进 **ScreenTrace（屏迹）**！提交前请先脱敏个人截图或日志，切勿上传包含个人应用隐私或 WebDAV 凭据的原始文件。
+  - type: input
+    id: app_version
+    attributes:
+      label: 应用版本（App Version）
+      placeholder: 例如：v1.1.0 (versionCode 110)
+    validations:
+      required: true
+  - type: input
+    id: device_os
+    attributes:
+      label: 机型与系统版本（Device & Android / ROM）
+      placeholder: 例如：Redmi K70 / HyperOS 2.0 (Android 15)
+    validations:
+      required: true
+  - type: dropdown
+    id: channel
+    attributes:
+      label: 采集通道与 Shizuku 状态
+      options:
+        - Shizuku 已授权（正常主通道）
+        - Shizuku 未安装 / 未授权（降级到 UsageStats）
+        - 不确定
+    validations:
+      required: true
+  - type: input
+    id: shizuku_version
+    attributes:
+      label: Shizuku 版本（如使用）
+      placeholder: 例如：13.5.x / N/A
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述与复现步骤（Description & Steps to Reproduce）
+      placeholder: 请说明触发操作、系统“健康使用手机/数字健康”对比数据（如有）以及屏迹实际显示结果
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 预期行为（Expected Behavior）
+    validations:
+      required: true

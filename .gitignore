@@ -9,8 +9,7 @@ captures/
 .DS_Store
 
 # 真机冒烟产物（截图 / dump 样本），不入库
-.smoke/
-.smoke2/
+.smoke*/
 ui_dump*.xml
 d[0-9].xml
 dt*.xml
@@ -25,3 +24,8 @@ __pycache__/
 *.keystore
 keystore.properties
 release-signing.properties
+
+# 本地 AI 助手记忆与大体积二进制证据（录屏/APK），严禁入库
+.workbuddy/
+*.mp4
+*.apk
