@@ -72,7 +72,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 - `Shizuku`（可选主通道）：本地读取系统屏幕会话与解锁/通知事件以提升统计完整度，不申请 root。
 - `QUERY_ALL_PACKAGES`：仅用于将系统包名解析为可读的应用名称与图标，不离开本机。
 - `POST_NOTIFICATIONS`：仅在用户主动开启周期总结提醒或 Shizuku 掉线提醒后使用。
-- `INTERNET`：仅在用户主动配置 HTTPS WebDAV 同步时直连个人云盘；不配置时零网络请求。
+- `INTERNET`：仅在用户主动配置 HTTPS WebDAV 同步或手动触发 AI 分析（模式 B，发送前弹窗预览确认）时直连用户指定接口；未配置时零网络请求。
 
 应用内「设置 → 关于与诊断 → 查看隐私政策」可随时离线查阅完整说明。
 
