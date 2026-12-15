@@ -182,7 +182,8 @@ fun AppNav(
                         com.screentrace.app.widget.ScreenTraceWidgetUpdater.refreshAllAsync(
                             context.applicationContext
                         )
-                    }
+                    },
+                    startupMaintenance = container.startupMaintenance
                 )
             } else {
                 AppViewModel(EmptyUsageRepository())

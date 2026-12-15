@@ -100,7 +100,9 @@ class AppViewModel(
     private val backupPassphrase: () -> String? = { syncCredentials?.encryptionPassphrase },
     /** Phase 1B / P1-1：按后端类型路由的多云同步管理器映射；默认由单一 [sync] 推导以保持向后兼容。 */
     private val syncManagers: Map<SyncBackend, SyncManager> =
-        sync?.let { mapOf(SyncBackend.WEBDAV to it) } ?: emptyMap()
+        sync?.let { mapOf(SyncBackend.WEBDAV to it) } ?: emptyMap(),
+    /** Phase 2（P1-3）：冷启动数据库维护协调器；当维护实际改写库数据时自动刷新界面。 */
+    private val startupMaintenance: com.screentrace.app.data.StartupMaintenance? = null
 ) : ViewModel() {
 
     data class PendingWallpaperPick(
@@ -348,10 +350,22 @@ class AppViewModel(
         observeSettings()
         wallpaper.loadWallpaper()
         backupSync.restoreInitialDeviceId()
+        var lastMaintenanceVersion = startupMaintenance?.mutationVersion?.value ?: 0L
         loadAll()
         // 订阅后台拉取变更：WorkManager 完成后通知 UI 重载，避免停在首帧空态。
         viewModelScope.launch {
             pulls?.changes?.collect { loadAll() }
+        }
+        // Phase 2（P1-3）：冷启动维护仅在实际写库（归档/清洗）后自增 mutationVersion，通知 UI 重载。
+        if (startupMaintenance != null) {
+            viewModelScope.launch {
+                startupMaintenance.mutationVersion.collect { version ->
+                    if (version > lastMaintenanceVersion) {
+                        lastMaintenanceVersion = version
+                        loadAll()
+                    }
+                }
+            }
         }
     }
 
@@ -956,7 +970,7 @@ class AppViewModel(
     suspend fun switchToDevice(deviceId: String): String = backupSync.switchToDevice(deviceId)
 
     private suspend fun handleDeviceSwitched(deviceId: String): String {
-        val today = LocalDate.now()
+        val today = todayProvider()
         val localId = runCatching { settings?.getOrCreateDeviceId() }.getOrNull()
         val isLocal = localId != null && DeviceIds.safe(deviceId) == DeviceIds.safe(localId)
         var dateNote = ""

@@ -9,8 +9,11 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.test.core.app.ApplicationProvider
 import com.screentrace.app.data.SourceArchive
+import java.io.File
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlinx.coroutines.Dispatchers
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -87,6 +90,20 @@ data class V4PullLogEntity(
     val note: String?
 )
 
+@Database(
+    entities = [
+        V4DaySummaryEntity::class,
+        V4AppUsageEntity::class,
+        V4HourUsageEntity::class,
+        V4PullLogEntity::class,
+        V4UnlockEventEntity::class,
+        V4NotificationEventEntity::class
+    ],
+    version = 1,
+    exportSchema = false
+)
+abstract class MigrationTestV1Database : RoomDatabase()
+
 /**
  * v4 结构的测试专用 Database（= 批 8 之前的七张表，无 `app_limit` / `device_merge_ledger`，
  * 六表均为 CR-28 之前的旧形态：无 `sourceDeviceId` / `seq`；pull_log 无 v9 `collectionStatus`）。
@@ -141,9 +158,9 @@ class MigrationTest {
         )
         v4.close()
 
-        // ② v5 打开触发 MIGRATION_4_5；Room 同时校验迁移后结构与 7.json 一致
+        // ② v5 打开触发 MIGRATION_4_5；Room 同时校验迁移后结构与 13.json 一致
         val v5 = Room.databaseBuilder(context, ScreenTraceDatabase::class.java, dbName)
-            .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12)
+            .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13)
             .allowMainThreadQueries()
             .build()
 
@@ -229,9 +246,9 @@ class MigrationTest {
         )
         v4.close()
 
-        // ② v12 打开：触发 4_5 ~ 11_12，Room 对照 schema 完整校验
+        // ② v13 打开：触发 4_5 ~ 12_13，Room 对照 schema 完整校验
         val v7 = Room.databaseBuilder(context, ScreenTraceDatabase::class.java, dbName)
-            .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12)
+            .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13)
             .allowMainThreadQueries()
             .build()
 
@@ -246,11 +263,15 @@ class MigrationTest {
                 "index_day_summary_sourceDeviceId",
                 "index_app_usage_pkg",
                 "index_app_usage_sourceDeviceId",
+                "index_app_usage_pkg_date",
                 "index_hour_usage_sourceDeviceId",
+                "index_pull_log_sourceDeviceId_ok_pulledAt",
+                "index_unlock_event_sourceDeviceId_occurredAtMs",
                 "index_screen_session_endMs",
                 "index_screen_session_sourceDeviceId",
                 "index_notification_event_pkg",
                 "index_notification_event_occurredAtMs",
+                "index_notification_event_sourceDeviceId_occurredAtMs",
                 "index_screen_evidence_endMs",
                 "index_screen_evidence_sourceDeviceId",
                 "index_usage_window_pkg",
@@ -365,5 +386,173 @@ class MigrationTest {
         assertEquals(55, v7.hourUsageDao().getAll().sumOf { it.minutes })
 
         v7.close()
+    }
+
+    @Test
+    fun `全链迁移 v1 到 v13 旧数据完好且 16 个索引全部就位`() = kotlinx.coroutines.runBlocking(Dispatchers.IO) {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val fullChainDb = "migration-v1-v13-test.db"
+        context.getDatabasePath(fullChainDb).delete()
+
+        val v1 = Room.databaseBuilder(context, MigrationTestV1Database::class.java, fullChainDb)
+            .allowMainThreadQueries()
+            .build()
+        val d1 = "2026-11-10"
+        val sql = v1.openHelper.writableDatabase
+        sql.execSQL(
+            "INSERT INTO day_summary (date, screenMin, screenUnlockMin, unlocks, launches, longestSessionMin, pulledAt) " +
+                "VALUES ('$d1', 180, 150, 8, 12, 45, 1700000000000)"
+        )
+        sql.execSQL(
+            "INSERT INTO app_usage (date, pkg, name, minutes, launches, category) " +
+                "VALUES ('$d1', 'com.a', 'A', 90, 4, 'TOOLS')"
+        )
+        sql.execSQL("INSERT INTO hour_usage (date, hour, minutes) VALUES ('$d1', 10, 40)")
+        sql.execSQL("INSERT INTO pull_log (pulledAt, source, ok, note) VALUES (1700000000000, 'shizuku', 1, 'v1-seed')")
+        sql.execSQL("INSERT INTO unlock_event (occurredAtMs) VALUES (${msOf(LocalDate.parse(d1), 10)})")
+        sql.execSQL(
+            "INSERT INTO notification_event (occurredAtMs, type, pkg, channelId) " +
+                "VALUES (${msOf(LocalDate.parse(d1), 10)}, 'INTERRUPTION', 'com.a', 'ch')"
+        )
+        v1.close()
+
+        val upgraded = DeviceDatabases.openDatabase(context, fullChainDb)
+        try {
+            val userVersion = upgraded.openHelper.writableDatabase
+                .query("PRAGMA user_version").use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
+            assertEquals(13, userVersion)
+
+            val indexNames = mutableSetOf<String>()
+            upgraded.openHelper.writableDatabase
+                .query("SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'index_%'")
+                .use { c -> while (c.moveToNext()) indexNames.add(c.getString(0)) }
+            assertEquals(16, indexNames.size)
+            assertTrue("index_app_usage_pkg_date" in indexNames)
+            assertTrue("index_pull_log_sourceDeviceId_ok_pulledAt" in indexNames)
+            assertTrue("index_unlock_event_sourceDeviceId_occurredAtMs" in indexNames)
+            assertTrue("index_notification_event_sourceDeviceId_occurredAtMs" in indexNames)
+
+            assertEquals(180, upgraded.daySummaryDao().getAll().single().screenMin)
+            // MIGRATION_2_3 与 MIGRATION_3_4 按设计清空旧口径的 app_usage / hour_usage
+            assertTrue(upgraded.appUsageDao().getAll().isEmpty())
+            assertTrue(upgraded.hourUsageDao().getAll().isEmpty())
+            assertEquals("v1-seed", upgraded.pullLogDao().getAll().single().note)
+            assertEquals(1, upgraded.unlockEventDao().getAll().size)
+            assertEquals(1, upgraded.notificationEventDao().getAll().size)
+        } finally {
+            upgraded.close()
+            context.getDatabasePath(fullChainDb).delete()
+        }
+    }
+
+    @Test
+    fun `MIGRATION_12_13 从真实 12_json 升级保留数据并命中 4 个新复合索引`() = kotlinx.coroutines.runBlocking(Dispatchers.IO) {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val v12DbName = "migration-v12-v13-test.db"
+        val dbFile = context.getDatabasePath(v12DbName)
+        dbFile.delete()
+        dbFile.parentFile?.mkdirs()
+
+        val schema12File = File("schemas/com.screentrace.app.data.db.ScreenTraceDatabase/12.json")
+            .takeIf { it.exists() }
+            ?: File("app/schemas/com.screentrace.app.data.db.ScreenTraceDatabase/12.json")
+        assertTrue("应存在 12.json schema 文件: ${schema12File.absolutePath}", schema12File.exists())
+
+        val root = JSONObject(schema12File.readText(Charsets.UTF_8)).getJSONObject("database")
+        val rawDb = android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(dbFile, null)
+        try {
+            val entities = root.getJSONArray("entities")
+            for (i in 0 until entities.length()) {
+                val entity = entities.getJSONObject(i)
+                val tableName = entity.getString("tableName")
+                rawDb.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", tableName))
+                val indices = entity.getJSONArray("indices")
+                for (j in 0 until indices.length()) {
+                    val idx = indices.getJSONObject(j)
+                    rawDb.execSQL(idx.getString("createSql").replace("\${TABLE_NAME}", tableName))
+                }
+            }
+            val setupQueries = root.getJSONArray("setupQueries")
+            for (i in 0 until setupQueries.length()) {
+                rawDb.execSQL(setupQueries.getString(i))
+            }
+            rawDb.execSQL("PRAGMA user_version = 12")
+
+            rawDb.execSQL(
+                "INSERT INTO app_usage (date, pkg, name, minutes, launches, category, sourceDeviceId, minutesQuality) " +
+                    "VALUES ('2026-11-10', 'com.example.chat', 'Chat', 75, 9, 'SOCIAL', 'dev-1', 'EXACT')"
+            )
+            rawDb.execSQL(
+                "INSERT INTO pull_log (pulledAt, source, ok, note, collectionStatus, eventWindowStartMs, eventWindowEndMs, sourceDeviceId) " +
+                    "VALUES (1700000100000, 'shizuku', 1, 'ok', 'OK', 1700000000000, 1700000100000, 'dev-1')"
+            )
+            rawDb.execSQL(
+                "INSERT INTO unlock_event (occurredAtMs, sourceDeviceId, seq) VALUES (1700000050000, 'dev-1', 0)"
+            )
+            rawDb.execSQL(
+                "INSERT INTO notification_event (occurredAtMs, type, pkg, channelId, sourceDeviceId, seq) " +
+                    "VALUES (1700000060000, 'INTERRUPTION', 'com.example.chat', 'msg', 'dev-1', 0)"
+            )
+        } finally {
+            rawDb.close()
+        }
+
+        val upgraded = DeviceDatabases.openDatabase(context, v12DbName)
+        try {
+            val writable = upgraded.openHelper.writableDatabase
+            val userVersion = writable.query("PRAGMA user_version")
+                .use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
+            assertEquals(13, userVersion)
+
+            assertEquals(75, upgraded.appUsageDao().get("2026-11-10", "com.example.chat", "dev-1")?.minutes)
+            assertEquals(1700000100000L, upgraded.pullLogDao().latestOkPulledAtForDevice("dev-1"))
+            assertEquals(listOf(1700000050000L), upgraded.unlockEventDao().msBetween(1700000000000L, 1700000100000L, "dev-1"))
+            assertEquals(1, upgraded.notificationEventDao().between(1700000000000L, 1700000100000L, "dev-1").size)
+
+            val indexNames = mutableSetOf<String>()
+            writable.query("SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'index_%'")
+                .use { c -> while (c.moveToNext()) indexNames.add(c.getString(0)) }
+            val newIndices = listOf(
+                "index_app_usage_pkg_date",
+                "index_pull_log_sourceDeviceId_ok_pulledAt",
+                "index_unlock_event_sourceDeviceId_occurredAtMs",
+                "index_notification_event_sourceDeviceId_occurredAtMs"
+            )
+            newIndices.forEach { idx ->
+                assertTrue("缺少新索引 $idx (现有: $indexNames)", idx in indexNames)
+            }
+
+            fun queryPlanOf(sql: String): String = buildString {
+                writable.query("EXPLAIN QUERY PLAN $sql").use { c ->
+                    val detailIdx = c.getColumnIndex("detail").takeIf { it >= 0 } ?: (c.columnCount - 1)
+                    while (c.moveToNext()) {
+                        append(c.getString(detailIdx)).append('\n')
+                    }
+                }
+            }
+
+            val appPlan = queryPlanOf(
+                "SELECT COALESCE(SUM(minutes), 0) FROM app_usage WHERE pkg = 'com.example.chat' AND date BETWEEN '2026-11-01' AND '2026-11-10'"
+            )
+            assertTrue("app_usage 热点查询应命中 index_app_usage_pkg_date，实际: $appPlan", "index_app_usage_pkg_date" in appPlan)
+
+            val pullPlan = queryPlanOf(
+                "SELECT MAX(pulledAt) FROM pull_log WHERE sourceDeviceId = 'dev-1' AND ok = 1"
+            )
+            assertTrue("pull_log 热点查询应命中 index_pull_log_sourceDeviceId_ok_pulledAt，实际: $pullPlan", "index_pull_log_sourceDeviceId_ok_pulledAt" in pullPlan)
+
+            val unlockPlan = queryPlanOf(
+                "SELECT occurredAtMs FROM unlock_event WHERE sourceDeviceId = 'dev-1' AND occurredAtMs BETWEEN 1700000000000 AND 1700000100000"
+            )
+            assertTrue("unlock_event 热点查询应命中 index_unlock_event_sourceDeviceId_occurredAtMs，实际: $unlockPlan", "index_unlock_event_sourceDeviceId_occurredAtMs" in unlockPlan)
+
+            val notifPlan = queryPlanOf(
+                "SELECT * FROM notification_event WHERE sourceDeviceId = 'dev-1' AND occurredAtMs BETWEEN 1700000000000 AND 1700000100000"
+            )
+            assertTrue("notification_event 热点查询应命中 index_notification_event_sourceDeviceId_occurredAtMs，实际: $notifPlan", "index_notification_event_sourceDeviceId_occurredAtMs" in notifPlan)
+        } finally {
+            upgraded.close()
+            dbFile.delete()
+        }
     }
 }

@@ -77,7 +77,7 @@ data class DaySummaryEntity(
 @Entity(
     tableName = "app_usage",
     primaryKeys = ["date", "pkg", "sourceDeviceId"],
-    indices = [Index("pkg"), Index("sourceDeviceId")]
+    indices = [Index("pkg"), Index("sourceDeviceId"), Index(value = ["pkg", "date"])]
 )
 data class AppUsageEntity(
     val date: String,
@@ -105,7 +105,10 @@ data class HourUsageEntity(
     val quality: String? = null
 )
 
-@Entity(tableName = "pull_log")
+@Entity(
+    tableName = "pull_log",
+    indices = [Index(value = ["sourceDeviceId", "ok", "pulledAt"])]
+)
 data class PullLogEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val pulledAt: Long,
@@ -133,7 +136,8 @@ data class PullLogEntity(
  */
 @Entity(
     tableName = "unlock_event",
-    primaryKeys = ["occurredAtMs", "sourceDeviceId", "seq"]
+    primaryKeys = ["occurredAtMs", "sourceDeviceId", "seq"],
+    indices = [Index(value = ["sourceDeviceId", "occurredAtMs"])]
 )
 data class UnlockEventEntity(
     val occurredAtMs: Long,
@@ -152,7 +156,7 @@ data class UnlockEventEntity(
 @Entity(
     tableName = "notification_event",
     primaryKeys = ["occurredAtMs", "type", "pkg", "sourceDeviceId", "seq"],
-    indices = [Index("pkg"), Index("occurredAtMs")]
+    indices = [Index("pkg"), Index("occurredAtMs"), Index(value = ["sourceDeviceId", "occurredAtMs"])]
 )
 data class NotificationEventEntity(
     val occurredAtMs: Long,

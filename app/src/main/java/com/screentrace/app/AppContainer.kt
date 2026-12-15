@@ -21,6 +21,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 
 /**
  * 手工依赖容器（§6 依赖白名单不含 Hilt/Dagger，一个 Application 级单例足够）。
@@ -62,6 +63,10 @@ class AppContainer(context: Context) {
      */
     private val labels = AppLabelResolver(appContext.packageManager)
 
+    /** Phase 2（P1-3）：冷启动维护作用域与数据库写锁，与 PullCoordinator 共享，防止写库竞态。 */
+    private val maintenanceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val dbWriteMutex = Mutex()
+
     /** 入库时写库（之后列表/搜索/详情都用真实名字）。CR-28：写行携带本机来源 ID。 */
     val pipeline = IngestPipeline(db, localDeviceId = { settings.getOrCreateDeviceId() }, labelOf = labels)
 
@@ -91,7 +96,20 @@ class AppContainer(context: Context) {
                 settings = settings,
                 channel = outcome.channel
             )
-        }
+        },
+        dbWriteMutex = dbWriteMutex
+    )
+
+    /** Phase 2（P1-3）：冷启动异步错峰维护（来源归档 + 超 24h 脏行清洗，带互斥门闩与变更信号）。 */
+    val startupMaintenance = com.screentrace.app.data.StartupMaintenance(
+        db = db,
+        localDeviceIdProvider = { localDeviceId.ifEmpty { settings.getOrCreateDeviceId() } },
+        legacyDatesProvider = {
+            db.deviceMergeLedgerDao().allDates().toSet() +
+                settings.mergeLedger.first().values.flatten()
+        },
+        snapshotDir = java.io.File(appContext.filesDir, "rebuild_snapshots"),
+        dbWriteMutex = dbWriteMutex
     )
 
     /** 批 8：本地备份导出 / 恢复（JSON、CSV）；批 C：导出顶层带本机 `device`。 */
@@ -173,27 +191,12 @@ class AppContainer(context: Context) {
     init {
         // 指针落 DataStore：进程重启后仍停在上次查看的那台设备。
         // 读盘是异步的，期间一律按「本机」处理——先显示本机数据比空库更诚实。
-        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+        maintenanceScope.launch {
             runCatching { settings.getOrCreateDeviceId() }.getOrNull()?.let { localDeviceId = it }
             val saved = runCatching { settings.currentDeviceId.first() }.getOrDefault("")
             if (saved.isNotEmpty()) currentDeviceId = saved
-
-            // CR-28 首启归档（幂等，只处理未归档行）：MIGRATION_6_7 留下的 '' 行按
-            // 「合并账本内 → '__legacy__'（历史混合、只读）、纯本机日 → 本机 ID」归档；
-            // 账本取 Room ⊕ 旧 DataStore 并集（CR-27 口径，不丢老账）。
-            runCatching {
-                val localId = localDeviceId.ifEmpty { settings.getOrCreateDeviceId() }
-                val legacyDates = db.deviceMergeLedgerDao().allDates().toSet() +
-                    settings.mergeLedger.first().values.flatten()
-                com.screentrace.app.data.SourceArchive.archive(db, localId, legacyDates)
-            }
-
-            // CR-28 批次 F：超 24h 脏行自动清洗（幂等，无脏行不动；快照可回滚、
-            // rebuild_log 留痕；按会话并集重算校正，见 SourceRebuild.rebuildOversizedDays）
-            runCatching {
-                com.screentrace.app.data.SourceRebuild(db)
-                    .rebuildOversizedDays(java.io.File(appContext.filesDir, "rebuild_snapshots"))
-            }
+            // Phase 2（P1-3）：错峰调度冷启动维护，与 PullCoordinator 串行互斥并在实际写库后通知 UI 重载。
+            startupMaintenance.schedule(maintenanceScope)
         }
     }
 

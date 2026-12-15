@@ -417,3 +417,19 @@ val MIGRATION_11_12 = object : Migration(11, 12) {
         db.execSQL("ALTER TABLE `pull_log` ADD COLUMN `sourceDeviceId` TEXT")
     }
 }
+
+/**
+ * v1.2.0 Phase 2（v12 → v13）：为高频查询路径补齐复合索引。
+ * - `app_usage(pkg, date)`：应用详情页按包名+日期范围聚合；
+ * - `pull_log(sourceDeviceId, ok, pulledAt)`：按设备隔离的最新成功拉取查询；
+ * - `unlock_event(sourceDeviceId, occurredAtMs)`：按来源+时间窗口计数；
+ * - `notification_event(sourceDeviceId, occurredAtMs)`：按来源+时间窗口查询与清理。
+ */
+val MIGRATION_12_13 = object : Migration(12, 13) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_app_usage_pkg_date` ON `app_usage` (`pkg`, `date`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_pull_log_sourceDeviceId_ok_pulledAt` ON `pull_log` (`sourceDeviceId`, `ok`, `pulledAt`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_unlock_event_sourceDeviceId_occurredAtMs` ON `unlock_event` (`sourceDeviceId`, `occurredAtMs`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_notification_event_sourceDeviceId_occurredAtMs` ON `notification_event` (`sourceDeviceId`, `occurredAtMs`)")
+    }
+}

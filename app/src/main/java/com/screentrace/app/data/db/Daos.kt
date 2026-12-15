@@ -97,6 +97,18 @@ interface DaySummaryDao {
     /** CR-28 归档：剩余未归档行归 [to]。 */
     @Query("UPDATE day_summary SET sourceDeviceId = :to WHERE sourceDeviceId = ''")
     suspend fun archiveRest(to: String): Int
+
+    /** Phase 2：冷启动归档预检（走 sourceDeviceId 索引，干净库 0 写入）。 */
+    @Query("SELECT EXISTS(SELECT 1 FROM day_summary WHERE sourceDeviceId = '' LIMIT 1)")
+    suspend fun hasUnarchived(): Boolean
+
+    /** Phase 2：冷启动超 24h 脏行预检（limit 1 短路）。 */
+    @Query("SELECT EXISTS(SELECT 1 FROM day_summary WHERE screenMin > :maxDayMin LIMIT 1)")
+    suspend fun hasOversized(maxDayMin: Int = 1440): Boolean
+
+    /** Phase 2：直接按 SQL 过滤超 24h 脏行，避免干净路径或清洗阶段全表扫描。 */
+    @Query("SELECT * FROM day_summary WHERE screenMin > :maxDayMin ORDER BY date")
+    suspend fun getOversized(maxDayMin: Int = 1440): List<DaySummaryEntity>
 }
 
 /** CR-28：日聚合的跨来源合计行（[DaySummaryDao.sumRange] / [DaySummaryDao.sumAll]）。 */
@@ -194,6 +206,10 @@ interface AppUsageDao {
     /** CR-28 归档：剩余未归档行归 [to]。 */
     @Query("UPDATE app_usage SET sourceDeviceId = :to WHERE sourceDeviceId = ''")
     suspend fun archiveRest(to: String): Int
+
+    /** Phase 2：冷启动归档预检（走 sourceDeviceId 索引）。 */
+    @Query("SELECT EXISTS(SELECT 1 FROM app_usage WHERE sourceDeviceId = '' LIMIT 1)")
+    suspend fun hasUnarchived(): Boolean
 }
 
 data class AppUsageAggregated(
@@ -284,6 +300,10 @@ interface HourUsageDao {
     /** CR-28 归档：剩余未归档行归 [to]。 */
     @Query("UPDATE hour_usage SET sourceDeviceId = :to WHERE sourceDeviceId = ''")
     suspend fun archiveRest(to: String): Int
+
+    /** Phase 2：冷启动归档预检（走 sourceDeviceId 索引）。 */
+    @Query("SELECT EXISTS(SELECT 1 FROM hour_usage WHERE sourceDeviceId = '' LIMIT 1)")
+    suspend fun hasUnarchived(): Boolean
 }
 
 data class HourBucketAggregated(val hour: Int, val minutes: Int)
@@ -376,6 +396,10 @@ interface UnlockEventDao {
     @Query("UPDATE unlock_event SET sourceDeviceId = :to WHERE sourceDeviceId = ''")
     suspend fun archiveRest(to: String): Int
 
+    /** Phase 2：冷启动归档预检（走 sourceDeviceId 索引）。 */
+    @Query("SELECT EXISTS(SELECT 1 FROM unlock_event WHERE sourceDeviceId = '' LIMIT 1)")
+    suspend fun hasUnarchived(): Boolean
+
     @Query("SELECT MIN(occurredAtMs) FROM unlock_event")
     suspend fun minMs(): Long?
 }
@@ -421,6 +445,10 @@ interface NotificationEventDao {
     /** CR-28 归档：剩余未归档行归 [to]。 */
     @Query("UPDATE notification_event SET sourceDeviceId = :to WHERE sourceDeviceId = ''")
     suspend fun archiveRest(to: String): Int
+
+    /** Phase 2：冷启动归档预检（走 sourceDeviceId 索引）。 */
+    @Query("SELECT EXISTS(SELECT 1 FROM notification_event WHERE sourceDeviceId = '' LIMIT 1)")
+    suspend fun hasUnarchived(): Boolean
 
     @Query("SELECT MIN(occurredAtMs) FROM notification_event")
     suspend fun minMs(): Long?
@@ -470,6 +498,10 @@ interface ScreenSessionDao {
     /** CR-28 归档：剩余未归档行归 [to]。 */
     @Query("UPDATE screen_session SET sourceDeviceId = :to WHERE sourceDeviceId = ''")
     suspend fun archiveRest(to: String): Int
+
+    /** Phase 2：冷启动归档预检（走 sourceDeviceId 索引）。 */
+    @Query("SELECT EXISTS(SELECT 1 FROM screen_session WHERE sourceDeviceId = '' LIMIT 1)")
+    suspend fun hasUnarchived(): Boolean
 
     @Query("SELECT COUNT(*) FROM screen_session")
     suspend fun count(): Int

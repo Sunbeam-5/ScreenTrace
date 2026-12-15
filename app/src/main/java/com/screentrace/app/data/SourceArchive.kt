@@ -27,6 +27,18 @@ import java.time.ZoneId
 object SourceArchive {
 
     /**
+     * Phase 2：轻量预检——按 `sourceDeviceId` 索引判断六表是否存在未归档（`''`）行。
+     * 干净数据库直接短路返回 `false`，零写事务。
+     */
+    suspend fun hasUnarchived(db: ScreenTraceDatabase): Boolean =
+        db.daySummaryDao().hasUnarchived() ||
+            db.appUsageDao().hasUnarchived() ||
+            db.hourUsageDao().hasUnarchived() ||
+            db.unlockEventDao().hasUnarchived() ||
+            db.notificationEventDao().hasUnarchived() ||
+            db.screenSessionDao().hasUnarchived()
+
+    /**
      * @param legacyDates 历史混合日期（`yyyy-MM-dd`，合并账本 Room ⊕ 旧 DataStore 并集）。
      * @param defaultSource 纯本机日的归属（本机 `deviceId` 或副本库所属设备 ID）。
      * @return 实际归档的行数（六表合计）。
@@ -36,7 +48,9 @@ object SourceArchive {
         defaultSource: String,
         legacyDates: Set<String>,
         zone: ZoneId = ZoneId.systemDefault()
-    ): Int = db.withTransaction {
+    ): Int {
+        if (!hasUnarchived(db)) return 0
+        return db.withTransaction {
         var moved = 0
 
         // ① 日期键表：先标 legacy、剩下的归 defaultSource
@@ -66,6 +80,7 @@ object SourceArchive {
         moved += db.screenSessionDao().archiveRest(defaultSource)
 
         moved
+        }
     }
 
     /** `yyyy-MM-dd` → [lo, hi) 毫秒窗口；非法日期返回 null。 */

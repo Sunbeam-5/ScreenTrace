@@ -27,6 +27,7 @@ import com.screentrace.app.data.reminder.ReminderConfig
 import com.screentrace.app.theme.ThemeVariant
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlinx.coroutines.flow.first
 
 /**
  * TD-06：备份恢复与跨设备合并器（单事务 OVERWRITE / MERGE / mergeAccumulate / 指纹读取）。
@@ -324,6 +325,15 @@ internal class BackupRestorer(
         allowedDates: Set<String>,
         ledgerDeviceId: String = ""
     ): BackupRepository.RestoreResult = db.withTransaction {
+        // Phase 2（P1-3）：与 restore() 对齐，跨设备累加合并写库前先确保未归档行幂等归档；
+        // 归档失败向上抛出触发整笔合并事务回滚，避免遗留未归档脏状态。
+        if (SourceArchive.hasUnarchived(db)) {
+            val legacyDates = db.deviceMergeLedgerDao().allDates().toSet() +
+                (settings?.let {
+                    runCatching { it.mergeLedger.first().values.flatten() }.getOrDefault(emptyList())
+                } ?: emptyList())
+            SourceArchive.archive(db, sourceDeviceId(), legacyDates, zone)
+        }
         var report = BackupMerge.Report()
 
         // ①②④⑤ CR-28：按**来源分量**写行（累加写入口径废除，跨来源求和只在读侧聚合）。

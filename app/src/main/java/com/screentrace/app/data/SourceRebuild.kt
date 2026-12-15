@@ -542,6 +542,10 @@ class SourceRebuild(
     companion object {
         /** 一天最多 1440 分钟——超过即旧「累加合并」撑爆的脏行（真机 Redmi 11-10/11/12）。 */
         const val MAX_DAY_MIN = 1440
+
+        /** Phase 2：轻量预检——按 SQL EXISTS 短路判断是否存在超 24h 脏行。 */
+        suspend fun hasOversizedDays(db: ScreenTraceDatabase): Boolean =
+            db.daySummaryDao().hasOversized(MAX_DAY_MIN)
     }
 
     /**
@@ -555,7 +559,7 @@ class SourceRebuild(
         snapshotDir: File,
         nowMs: Long = System.currentTimeMillis()
     ): Report {
-        val oversized = db.daySummaryDao().getAll().filter { it.screenMin > MAX_DAY_MIN }
+        val oversized = db.daySummaryDao().getOversized(MAX_DAY_MIN)
         // CR-28-R2 ③：校正行的**复合键**（date, sourceDeviceId）——同日 A 有证据、
         // B 无证据时，B 的 no_evidence 行不得被 date 单键误纳入 ≤1440 校验（会误炸整批）
         val correctedRowKeys = mutableSetOf<Pair<String, String>>()

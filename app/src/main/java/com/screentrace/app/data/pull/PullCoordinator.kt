@@ -9,6 +9,7 @@ import java.time.ZoneId
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * 拉取协调器（§2.1/§5.8）：通道优先级 → 读取 → 解析 → 入库 → 状态。
@@ -30,7 +31,9 @@ class PullCoordinator(
     private val minIntervalMs: Long = DEFAULT_MIN_INTERVAL_MS,
     private val zone: ZoneId = ZoneId.systemDefault(),
     /** 自动同步钩子（§5.10）：批 8 在这里链式触发上传，当前为空实现。 */
-    private val onSuccess: suspend (PullOutcome.Success) -> Unit = {}
+    private val onSuccess: suspend (PullOutcome.Success) -> Unit = {},
+    /** Phase 2（P1-3）：与冷启动数据库维护共享写锁，仅包裹入库与日志写入，不覆盖慢探针与网络同步。 */
+    private val dbWriteMutex: Mutex = Mutex()
 ) {
 
     private val mutex = Mutex()
@@ -115,21 +118,25 @@ class PullCoordinator(
                     // 依旧让管道跑一遍（它会补一条 ok=false 的 pull_log 留痕），
                     // 然后返回 EmptyDump，界面文案是「系统暂无可解析记录」而不是「拉取失败」。
                     if (loaded.result.isEmpty) {
+                        dbWriteMutex.withLock {
+                            pipeline.ingest(
+                                result = loaded.result,
+                                source = provider.channel.tag,
+                                pulledAtMs = loaded.capturedAtMs,
+                                note = loaded.warning
+                            )
+                        }
+                        return PullOutcome.EmptyDump
+                    }
+                    // 入库管道自己会写 pull_log（成功/空 dump/异常回滚三种都写），这里不重复记
+                    val ingested = dbWriteMutex.withLock {
                         pipeline.ingest(
                             result = loaded.result,
                             source = provider.channel.tag,
                             pulledAtMs = loaded.capturedAtMs,
                             note = loaded.warning
                         )
-                        return PullOutcome.EmptyDump
                     }
-                    // 入库管道自己会写 pull_log（成功/空 dump/异常回滚三种都写），这里不重复记
-                    val ingested = pipeline.ingest(
-                        result = loaded.result,
-                        source = provider.channel.tag,
-                        pulledAtMs = loaded.capturedAtMs,
-                        note = loaded.warning
-                    )
                     if (!ingested.ok) {
                         return PullOutcome.Failure(
                             status = ProviderStatus.TEMPORARILY_UNAVAILABLE,
@@ -160,14 +167,16 @@ class PullCoordinator(
         )
         // 通道层面就失败了（根本没读到 dump），管道没机会记 pull_log —— 这里补记一条
         runCatching {
-            db.pullLogDao().insert(
-                PullLogEntity(
-                    pulledAt = clock(),
-                    source = attempted?.tag ?: providers.firstOrNull()?.channel?.tag ?: "none",
-                    ok = false,
-                    note = failure.message
+            dbWriteMutex.withLock {
+                db.pullLogDao().insert(
+                    PullLogEntity(
+                        pulledAt = clock(),
+                        source = attempted?.tag ?: providers.firstOrNull()?.channel?.tag ?: "none",
+                        ok = false,
+                        note = failure.message
+                    )
                 )
-            )
+            }
         }
         return failure
     }
