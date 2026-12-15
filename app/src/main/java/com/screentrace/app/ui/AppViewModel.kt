@@ -102,7 +102,10 @@ class AppViewModel(
     private val syncManagers: Map<SyncBackend, SyncManager> =
         sync?.let { mapOf(SyncBackend.WEBDAV to it) } ?: emptyMap(),
     /** Phase 2（P1-3）：冷启动数据库维护协调器；当维护实际改写库数据时自动刷新界面。 */
-    private val startupMaintenance: com.screentrace.app.data.StartupMaintenance? = null
+    private val startupMaintenance: com.screentrace.app.data.StartupMaintenance? = null,
+    /** 批 14b（§5.11）：AI API Key 凭据与 OpenAI 兼容接口适配器（单测可注入假实现）。 */
+    private val aiKeyStore: com.screentrace.app.data.ai.AiKeyStore? = null,
+    private val aiProvider: com.screentrace.app.data.ai.AiProvider? = null
 ) : ViewModel() {
 
     data class PendingWallpaperPick(
@@ -305,6 +308,14 @@ class AppViewModel(
         dailyGoalMin = { _dailyGoalMin.value }
     )
 
+    private val ai = AiAnalysisController(
+        scope = viewModelScope,
+        settings = settings,
+        keyStore = aiKeyStore,
+        provider = aiProvider,
+        onNotice = ::showNotice
+    )
+
     // ---- 协作者状态转发（100% 保持既有公开 State 属性）----
 
     val weeklyReminderEnabled: State<Boolean> get() = reminders.weeklyReminderEnabled
@@ -345,6 +356,18 @@ class AppViewModel(
     val wallpaperConfig: State<WallpaperConfig> get() = wallpaper.wallpaperConfig
     val pendingWallpaperPick: State<PendingWallpaperPick?> get() = wallpaper.pendingWallpaperPick
     val wallpaperMessage: State<String?> get() = wallpaper.wallpaperMessage
+
+    val aiEnabled: State<Boolean> get() = ai.enabled
+    val aiBaseUrl: State<String> get() = ai.baseUrl
+    val aiModel: State<String> get() = ai.model
+    val aiIncludeAppNames: State<Boolean> get() = ai.includeAppNames
+    val aiApiKeySaved: State<Boolean> get() = ai.apiKeySaved
+    val aiTesting: State<Boolean> get() = ai.testing
+    val aiTestStatus: State<Pair<Boolean, String>?> get() = ai.testStatus
+    val aiPeriodStates: State<Map<com.screentrace.app.contract.PeriodRange, AiPeriodSummaryState>>
+        get() = ai.periodStates
+    val aiPendingPreview: State<AiPendingPreview?> get() = ai.pendingPreview
+    val aiConfigured: Boolean get() = ai.isConfigured()
 
     init {
         observeSettings()
@@ -508,6 +531,31 @@ class AppViewModel(
         backupSync.observeSettings(store)
         wallpaper.observeSettings(store)
         reminders.observeSettings(store)
+        ai.observeSettings(store)
+    }
+
+    // ---- AI 分析（批 14b）----
+
+    fun setAiEnabled(enabled: Boolean) = ai.setEnabled(enabled)
+
+    fun setAiIncludeAppNames(include: Boolean) = ai.setIncludeAppNames(include)
+
+    fun saveAiConfig(baseUrl: String, model: String, apiKey: String?) =
+        ai.saveConfig(baseUrl, model, apiKey)
+
+    fun clearAiApiKey() = ai.clearApiKey()
+
+    fun testAiConnection() = ai.testConnection()
+
+    fun requestAiPreview(period: PeriodSummary): Boolean = ai.requestPreview(period)
+
+    fun dismissAiPreview() = ai.dismissPreview()
+
+    fun confirmAiSummarize() = ai.confirmSummarize()
+
+    fun openAiSettings() {
+        openSettings()
+        _settingsCategory.value = SettingsCategory.AI
     }
 
     // ---- 提醒 ----

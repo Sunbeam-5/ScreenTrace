@@ -183,7 +183,9 @@ fun AppNav(
                             context.applicationContext
                         )
                     },
-                    startupMaintenance = container.startupMaintenance
+                    startupMaintenance = container.startupMaintenance,
+                    aiKeyStore = container.aiCredentials,
+                    aiProvider = container.aiProvider
                 )
             } else {
                 AppViewModel(EmptyUsageRepository())
@@ -310,6 +312,16 @@ fun AppNav(
     val currentDeviceId by viewModel.currentDeviceId
     val syncLastOk by viewModel.syncLastOk
     val syncLastMessage by viewModel.syncLastMessage
+    val aiEnabled by viewModel.aiEnabled
+    val aiBaseUrl by viewModel.aiBaseUrl
+    val aiModel by viewModel.aiModel
+    val aiIncludeAppNames by viewModel.aiIncludeAppNames
+    val aiApiKeySaved by viewModel.aiApiKeySaved
+    val aiTesting by viewModel.aiTesting
+    val aiTestStatus by viewModel.aiTestStatus
+    val aiPeriodStates by viewModel.aiPeriodStates
+    val aiPendingPreview by viewModel.aiPendingPreview
+    val aiConfigured = viewModel.aiConfigured
 
     // 云端恢复流在 CloudSyncScreen 二级页内（复用同一个 RestoreSheet）
 
@@ -1111,7 +1123,20 @@ fun AppNav(
                                     },
                                     reminderHour = reminderHour,
                                     reminderMinute = reminderMinute,
-                                    onReminderTimeChange = viewModel::setReminderTime
+                                    onReminderTimeChange = viewModel::setReminderTime,
+                                    aiEnabled = aiEnabled,
+                                    onAiEnabledChange = viewModel::setAiEnabled,
+                                    aiBaseUrl = aiBaseUrl,
+                                    aiModel = aiModel,
+                                    aiIncludeAppNames = aiIncludeAppNames,
+                                    onAiIncludeAppNamesChange = viewModel::setAiIncludeAppNames,
+                                    aiApiKeySaved = aiApiKeySaved,
+                                    aiConfigured = aiConfigured,
+                                    aiTesting = aiTesting,
+                                    aiTestStatus = aiTestStatus,
+                                    onSaveAiConfig = viewModel::saveAiConfig,
+                                    onClearAiApiKey = viewModel::clearAiApiKey,
+                                    onTestAiConnection = viewModel::testAiConnection
                                 )
                                 is AppPage.CloudSync -> CloudSyncScreen(
                                     webdavUrl = webdavUrl,
@@ -1183,7 +1208,16 @@ fun AppNav(
                                     onTypeChange = viewModel::setPeriodType,
                                     onOpenAllApps = viewModel::openRankingFor,
                                     onRetry = viewModel::reload,
-                                    resetKey = page
+                                    resetKey = page,
+                                    aiEnabled = aiEnabled,
+                                    aiIncludeAppNames = aiIncludeAppNames,
+                                    aiConfigured = aiConfigured,
+                                    aiState = periodState.data?.let { aiPeriodStates[it.range] },
+                                    aiPendingPreview = aiPendingPreview,
+                                    onRequestAiPreview = { period -> viewModel.requestAiPreview(period) },
+                                    onConfirmAiSummarize = viewModel::confirmAiSummarize,
+                                    onDismissAiPreview = viewModel::dismissAiPreview,
+                                    onOpenAiSettings = viewModel::openAiSettings
                                 )
                                 else -> NotificationDetailScreen(
                                     state = notificationDetail,

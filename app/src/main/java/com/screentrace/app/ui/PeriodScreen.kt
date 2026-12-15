@@ -13,11 +13,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -38,6 +43,7 @@ import com.screentrace.app.contract.PeriodSummary
 import com.screentrace.app.contract.PeriodSummaryCalculator
 import com.screentrace.app.contract.PeriodType
 import com.screentrace.app.contract.UsageCalculator
+import com.screentrace.app.data.ai.AiPromptBuilder
 import com.screentrace.app.theme.FreshType
 import com.screentrace.app.theme.LocalFreshPalette
 import com.screentrace.app.uikit.FreshCard
@@ -76,7 +82,17 @@ fun PeriodScreen(
     onOpenAllApps: (PeriodSummary) -> Unit,
     onRetry: () -> Unit,
     /** 切周期 / 切页时清掉柱图浮层（Pager 常驻，组合不销毁）。 */
-    resetKey: Any? = null
+    resetKey: Any? = null,
+    /** 批 14b（§5.11）：AI 分析（模式 A 常驻 + 模式 B 仅开启后显示）。 */
+    aiEnabled: Boolean = false,
+    aiIncludeAppNames: Boolean = false,
+    aiConfigured: Boolean = false,
+    aiState: AiPeriodSummaryState? = null,
+    aiPendingPreview: AiPendingPreview? = null,
+    onRequestAiPreview: (PeriodSummary) -> Unit = {},
+    onConfirmAiSummarize: () -> Unit = {},
+    onDismissAiPreview: () -> Unit = {},
+    onOpenAiSettings: () -> Unit = {}
 ) {
     when {
         // 批 14c：去掉整页 Crossfade（重建整棵内容树会导致切周/月/年卡顿闪一帧），原地平滑刷新
@@ -88,7 +104,13 @@ fun PeriodScreen(
                 period = state.data,
                 onTypeChange = onTypeChange,
                 onOpenAllApps = onOpenAllApps,
-                resetKey = resetKey
+                resetKey = resetKey,
+                aiEnabled = aiEnabled,
+                aiIncludeAppNames = aiIncludeAppNames,
+                aiConfigured = aiConfigured,
+                aiState = aiState,
+                onRequestAiPreview = onRequestAiPreview,
+                onOpenAiSettings = onOpenAiSettings
             )
         }
         state.loading -> LoadingSkeleton()
@@ -98,6 +120,14 @@ fun PeriodScreen(
             description = "完成首次拉取后，这里会按周/月/年汇总使用情况"
         )
     }
+
+    aiPendingPreview?.let { pending ->
+        AiPayloadPreviewDialog(
+            preview = pending,
+            onConfirm = onConfirmAiSummarize,
+            onDismiss = onDismissAiPreview
+        )
+    }
 }
 
 @Composable
@@ -105,7 +135,13 @@ private fun PeriodContent(
     period: PeriodSummary,
     onTypeChange: (PeriodType) -> Unit,
     onOpenAllApps: (PeriodSummary) -> Unit,
-    resetKey: Any? = null
+    resetKey: Any? = null,
+    aiEnabled: Boolean = false,
+    aiIncludeAppNames: Boolean = false,
+    aiConfigured: Boolean = false,
+    aiState: AiPeriodSummaryState? = null,
+    onRequestAiPreview: (PeriodSummary) -> Unit = {},
+    onOpenAiSettings: () -> Unit = {}
 ) {
     val palette = LocalFreshPalette.current
 
@@ -323,6 +359,16 @@ private fun PeriodContent(
             color = palette.onSurfaceVariant
         )
         CopySummaryButton(period = period)
+        CopyAiPromptButton(period = period, includeAppNames = aiIncludeAppNames)
+    }
+
+    if (aiEnabled) {
+        AiSummaryCard(
+            configured = aiConfigured,
+            aiState = aiState,
+            onRequestPreview = { onRequestAiPreview(period) },
+            onOpenSettings = onOpenAiSettings
+        )
     }
 }
 
@@ -402,6 +448,160 @@ private fun CopySummaryButton(period: PeriodSummary) {
             color = if (copied) palette.onSecondaryContainer else palette.primary
         )
     }
+}
+
+/** 批 14b（模式 A）：纯离线复制脱敏后的 AI 分析提示词，零网络权限成本，2 秒内联确认。 */
+@Composable
+private fun CopyAiPromptButton(period: PeriodSummary, includeAppNames: Boolean) {
+    val palette = LocalFreshPalette.current
+    val context = LocalContext.current
+    var copied by remember(period, includeAppNames) { mutableStateOf(false) }
+    if (copied) {
+        LaunchedEffect(period, includeAppNames) {
+            delay(2_000)
+            copied = false
+        }
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(CircleShape)
+            .background(if (copied) palette.secondaryContainer else palette.surface)
+            .clickable {
+                val prompt = AiPromptBuilder.buildPrompt(period, includeAppNames = includeAppNames)
+                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                clipboard?.setPrimaryClip(
+                    ClipData.newPlainText("屏迹 · ${period.title} AI 提示词", prompt.clipboardText)
+                )
+                copied = true
+            }
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center
+    ) {
+        Text(
+            text = if (copied) "已复制 AI 分析提示词" else "复制 AI 分析提示词（离线）",
+            style = FreshType.button,
+            color = if (copied) palette.onSecondaryContainer else palette.primary
+        )
+    }
+}
+
+/** 批 14b（模式 B）：BYOK AI 点评卡片（仅在用户主动启用 AI 分析开关后显示）。 */
+@Composable
+private fun AiSummaryCard(
+    configured: Boolean,
+    aiState: AiPeriodSummaryState?,
+    onRequestPreview: () -> Unit,
+    onOpenSettings: () -> Unit
+) {
+    val palette = LocalFreshPalette.current
+    FreshCard(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(text = "AI 点评", style = FreshType.sectionTitle, color = palette.onSurface)
+            if (aiState?.content != null) {
+                Text(
+                    text = "AI 生成，仅供参考",
+                    style = FreshType.label,
+                    color = palette.onSecondaryContainer,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(palette.secondaryContainer)
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                )
+            }
+        }
+        if (!configured) {
+            Text(
+                text = "尚未配置 HTTPS 接口、模型名称或 API Key，请前往设置完成后使用。",
+                style = FreshType.body,
+                color = palette.onSurfaceVariant
+            )
+            com.screentrace.app.uikit.SecondaryButton(
+                text = "去设置 AI 分析",
+                onClick = onOpenSettings,
+                modifier = Modifier.fillMaxWidth()
+            )
+        } else {
+            aiState?.content?.let { content ->
+                Text(
+                    text = content,
+                    style = FreshType.body,
+                    color = palette.onSurface
+                )
+            }
+            aiState?.error?.let { err ->
+                Text(
+                    text = err,
+                    style = FreshType.label,
+                    color = palette.error
+                )
+            }
+            com.screentrace.app.uikit.SecondaryButton(
+                text = when {
+                    aiState?.loading == true -> "正在生成点评…"
+                    aiState?.content != null || aiState?.error != null -> "重新生成 AI 点评"
+                    else -> "生成 AI 点评"
+                },
+                enabled = aiState?.loading != true,
+                onClick = onRequestPreview,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+}
+
+/** 批 14b（§7-28）：发送前强制展示完整脱敏 payload，用户确认后才发起一次请求。 */
+@Composable
+private fun AiPayloadPreviewDialog(
+    preview: AiPendingPreview,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val palette = LocalFreshPalette.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = palette.panelSurface,
+        title = { Text("发送前数据预览", style = FreshType.sectionTitle, color = palette.onSurface) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "以下为即将发送到你配置的接口的全部统计内容（仅聚合统计，不含事件明细、时间戳与包名）。",
+                    style = FreshType.label,
+                    color = palette.onSurfaceVariant
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 280.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(palette.surfaceVariant.copy(alpha = 0.55f))
+                        .verticalScroll(rememberScrollState())
+                        .padding(12.dp)
+                ) {
+                    Text(
+                        text = preview.payload.userPrompt,
+                        style = FreshType.label,
+                        color = palette.onSurface
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
+                Text("确认发送", color = palette.primary)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("取消", color = palette.onSurfaceVariant)
+            }
+        }
+    )
 }
 
 /** D-07 Review 修复（P2）：周期总结不足文案与 `completeDays` 严格对齐（纯函数便于 JVM 单测）。 */

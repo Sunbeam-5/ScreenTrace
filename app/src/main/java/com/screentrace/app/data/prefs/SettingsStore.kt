@@ -583,6 +583,26 @@ class SettingsStore(
         else prefs[LAST_SHIZUKU_DISCONNECT_ALERT_MS] = ms
     }
 
+    // ---- 批 14b（§5.11）：AI 分析非机密配置（默认关闭，仅存本机，不进备份 JSON）----
+
+    val aiEnabled: Flow<Boolean> = dataStore.data.map { it[AI_ENABLED] ?: false }
+    suspend fun setAiEnabled(enabled: Boolean) = dataStore.edit { it[AI_ENABLED] = enabled }
+
+    val aiBaseUrl: Flow<String> = dataStore.data.map { it[AI_BASE_URL].orEmpty() }
+    suspend fun setAiBaseUrl(url: String) = dataStore.edit { it[AI_BASE_URL] = url.trim() }
+
+    val aiModel: Flow<String> = dataStore.data.map { it[AI_MODEL].orEmpty() }
+    suspend fun setAiModel(model: String) = dataStore.edit { it[AI_MODEL] = model.trim() }
+
+    val aiIncludeAppNames: Flow<Boolean> = dataStore.data.map { it[AI_INCLUDE_APP_NAMES] ?: false }
+    suspend fun setAiIncludeAppNames(include: Boolean) =
+        dataStore.edit { it[AI_INCLUDE_APP_NAMES] = include }
+
+    suspend fun setAiConfig(baseUrl: String, model: String) = dataStore.edit {
+        it[AI_BASE_URL] = baseUrl.trim()
+        it[AI_MODEL] = model.trim()
+    }
+
     companion object {
         /** §5.8 设置默认值：每日目标 240 分钟（与 AppViewModel.DEFAULT_GOAL_MIN 一致）。 */
         const val DEFAULT_GOAL_MIN = 240
@@ -632,6 +652,11 @@ class SettingsStore(
         private val REMINDER_MINUTE = intPreferencesKey("reminder_minute")
         private val LAST_WEEKLY_REMINDER_KEY = stringPreferencesKey("last_weekly_reminder_key")
         private val LAST_MONTHLY_REMINDER_KEY = stringPreferencesKey("last_monthly_reminder_key")
+        // 批 14b：AI 分析（默认关闭，不进备份）
+        private val AI_ENABLED = booleanPreferencesKey("ai_enabled")
+        private val AI_BASE_URL = stringPreferencesKey("ai_base_url")
+        private val AI_MODEL = stringPreferencesKey("ai_model")
+        private val AI_INCLUDE_APP_NAMES = booleanPreferencesKey("ai_include_app_names")
     }
 }
 

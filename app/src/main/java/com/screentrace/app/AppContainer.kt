@@ -125,6 +125,15 @@ class AppContainer(context: Context) {
      *  lazy：不碰云同步的测试路径不触发 AndroidKeyStore（Robolectric 无此 provider）。 */
     val syncCredentials by lazy { com.screentrace.app.data.sync.SyncCredentials(appContext) }
 
+    /** 批 14b：AI 接口密钥（EncryptedSharedPreferences）与 OpenAI 兼容适配器（按需懒加载）。 */
+    val aiCredentials: com.screentrace.app.data.ai.AiKeyStore by lazy {
+        com.screentrace.app.data.ai.AiCredentials(appContext)
+    }
+
+    val aiProvider: com.screentrace.app.data.ai.AiProvider by lazy {
+        com.screentrace.app.data.ai.OpenAiCompatibleAiProvider()
+    }
+
     /** 批 8b：云同步编排（WebDAV 首个 provider；Google Drive 8b-2）。 */
     val syncManager by lazy {
         val provider = com.screentrace.app.data.sync.WebDavProvider(config = {

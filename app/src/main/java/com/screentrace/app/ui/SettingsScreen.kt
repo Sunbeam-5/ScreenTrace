@@ -25,6 +25,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Refresh
@@ -80,6 +81,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.screentrace.app.contract.DEFAULT_LOW_THRESHOLD_MIN
 import com.screentrace.app.data.prefs.LowUsageThreshold
@@ -203,7 +205,21 @@ fun SettingsScreen(
     onReminderTimeChange: (Int, Int) -> Unit = { _, _ -> },
     /** CR-30 阶段 E（§7-67）：「关于与诊断」所需的八态结论与诊断快照（默认 null 兼容既有调用）。 */
     collectionVerdict: com.screentrace.app.data.pull.DataCollectionVerdict? = null,
-    diagnosticSnapshot: com.screentrace.app.data.pull.PullDiagnosticSnapshot? = null
+    diagnosticSnapshot: com.screentrace.app.data.pull.PullDiagnosticSnapshot? = null,
+    /** 批 14b（§5.11）：AI 分析配置（默认关闭，全部给默认值兼容既有 Preview/单测）。 */
+    aiEnabled: Boolean = false,
+    onAiEnabledChange: (Boolean) -> Unit = {},
+    aiBaseUrl: String = "",
+    aiModel: String = "",
+    aiIncludeAppNames: Boolean = false,
+    onAiIncludeAppNamesChange: (Boolean) -> Unit = {},
+    aiApiKeySaved: Boolean = false,
+    aiConfigured: Boolean = false,
+    aiTesting: Boolean = false,
+    aiTestStatus: Pair<Boolean, String>? = null,
+    onSaveAiConfig: (String, String, String?) -> Unit = { _, _, _ -> },
+    onClearAiApiKey: () -> Unit = {},
+    onTestAiConnection: () -> Unit = {}
 ) {
     val reduceMotion = com.screentrace.app.uikit.rememberReduceMotion()
     androidx.compose.animation.AnimatedContent(
@@ -247,6 +263,8 @@ fun SettingsScreen(
             wallpaperConfig = wallpaperConfig,
             themeMode = themeMode,
             darkTheme = darkTheme,
+            aiEnabled = aiEnabled,
+            aiConfigured = aiConfigured,
             appVersion = appVersion,
             onOpenSharePoster = onOpenSharePoster,
             onSelectCategory = onSelectCategory
@@ -302,6 +320,24 @@ fun SettingsScreen(
                 reminderHour = reminderHour,
                 reminderMinute = reminderMinute,
                 onReminderTimeChange = onReminderTimeChange,
+                onNotice = onNotice
+            )
+        }
+
+        SettingsCategory.AI -> {
+            AiAnalysisGroup(
+                enabled = aiEnabled,
+                onEnabledChange = onAiEnabledChange,
+                baseUrl = aiBaseUrl,
+                model = aiModel,
+                includeAppNames = aiIncludeAppNames,
+                onIncludeAppNamesChange = onAiIncludeAppNamesChange,
+                apiKeySaved = aiApiKeySaved,
+                testing = aiTesting,
+                testStatus = aiTestStatus,
+                onSaveConfig = onSaveAiConfig,
+                onClearApiKey = onClearAiApiKey,
+                onTestConnection = onTestAiConnection,
                 onNotice = onNotice
             )
         }
@@ -368,6 +404,8 @@ private fun SettingsCategoryHome(
     wallpaperConfig: WallpaperConfig,
     themeMode: com.screentrace.app.data.prefs.ThemeMode,
     darkTheme: Boolean,
+    aiEnabled: Boolean,
+    aiConfigured: Boolean,
     appVersion: String,
     onOpenSharePoster: () -> Unit,
     onSelectCategory: (SettingsCategory) -> Unit
@@ -400,6 +438,11 @@ private fun SettingsCategoryHome(
         SettingsCategory.DATA to "${dailyGoalMin / 60}h · ${pullFrequency.label}",
         SettingsCategory.BACKUP to backupShort,
         SettingsCategory.REMINDERS to reminderSummary,
+        SettingsCategory.AI to when {
+            !aiEnabled -> "未开启"
+            aiConfigured -> "已配置"
+            else -> "待配置"
+        },
         SettingsCategory.APPEARANCE to "$themeLabel · ${themeMode.label}",
         SettingsCategory.ABOUT to "v$appVersion"
     )
@@ -407,6 +450,7 @@ private fun SettingsCategoryHome(
         SettingsCategory.DATA to Icons.Default.Refresh,
         SettingsCategory.BACKUP to Icons.Default.DateRange,
         SettingsCategory.REMINDERS to Icons.Default.Notifications,
+        SettingsCategory.AI to Icons.Default.Edit,
         SettingsCategory.APPEARANCE to Icons.Default.Star,
         SettingsCategory.ABOUT to Icons.Default.Info
     )
@@ -480,9 +524,14 @@ private fun SettingsCategoryHome(
         }
     }
 
-    // 卡片 2：核心功能分组（目标与采集 / 导出与备份 / 通知与提醒）
+    // 卡片 2：核心功能分组（目标与采集 / 导出与备份 / 通知与提醒 / AI 分析）
     SettingsNavCard(
-        categories = listOf(SettingsCategory.DATA, SettingsCategory.BACKUP, SettingsCategory.REMINDERS),
+        categories = listOf(
+            SettingsCategory.DATA,
+            SettingsCategory.BACKUP,
+            SettingsCategory.REMINDERS,
+            SettingsCategory.AI
+        ),
         icons = catIcons,
         summaries = summaries,
         onSelectCategory = onSelectCategory
@@ -874,6 +923,149 @@ private fun ThresholdGroup(
                 onConfirm = { onLowThresholdChange(LowUsageThreshold.minutesOf(it)) },
                 onDismiss = { showWheel = false }
             )
+        }
+    }
+}
+
+// ---------------------------------------------------------------- 外观
+
+@Composable
+private fun AiAnalysisGroup(
+    enabled: Boolean,
+    onEnabledChange: (Boolean) -> Unit,
+    baseUrl: String,
+    model: String,
+    includeAppNames: Boolean,
+    onIncludeAppNamesChange: (Boolean) -> Unit,
+    apiKeySaved: Boolean,
+    testing: Boolean,
+    testStatus: Pair<Boolean, String>?,
+    onSaveConfig: (String, String, String?) -> Unit,
+    onClearApiKey: () -> Unit,
+    onTestConnection: () -> Unit,
+    onNotice: (String) -> Unit
+) {
+    val palette = LocalFreshPalette.current
+    var urlDraft by remember(baseUrl) { mutableStateOf(baseUrl) }
+    var modelDraft by remember(model) { mutableStateOf(model) }
+    var keyDraft by remember { mutableStateOf("") }
+
+    SettingsGroup("AI 分析（自带密钥）") {
+        SettingSwitchRow(
+            label = "启用 AI 点评（模式 B）",
+            subtitle = "默认关闭；仅在你点击「生成 AI 点评」并确认预览后发起一次请求",
+            checked = enabled,
+            onCheckedChange = onEnabledChange
+        )
+        Text(
+            text = "数据边界：仅发送聚合周期统计，绝不包含事件明细、包名与时间戳；" +
+                "API Key 仅存于本地加密区（EncryptedSharedPreferences），不进备份 JSON。" +
+                "关闭本开关时，仍可在「周期总结」页使用纯离线的「复制 AI 分析提示词」。",
+            style = FreshType.label,
+            color = palette.onSurfaceVariant
+        )
+
+        if (enabled) {
+            Box(Modifier.fillMaxWidth().height(1.dp).background(palette.track))
+            OutlinedTextField(
+                value = urlDraft,
+                onValueChange = { urlDraft = it },
+                label = { Text("接口地址（OpenAI 兼容 HTTPS）", style = FreshType.label) },
+                placeholder = { Text("https://api.openai.com/v1", style = FreshType.label) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
+                modifier = Modifier.fillMaxWidth()
+            )
+            if (urlDraft.isNotBlank()) {
+                com.screentrace.app.data.ai.assessAiEndpointSecurity(urlDraft).warningMessage?.let { warning ->
+                    Text(
+                        text = warning,
+                        style = FreshType.label,
+                        color = palette.overTarget
+                    )
+                }
+            }
+            OutlinedTextField(
+                value = modelDraft,
+                onValueChange = { modelDraft = it },
+                label = { Text("模型名称", style = FreshType.label) },
+                placeholder = { Text("gpt-4o-mini / deepseek-chat", style = FreshType.label) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = keyDraft,
+                onValueChange = { keyDraft = it },
+                label = {
+                    Text(
+                        if (apiKeySaved) "API Key（已保存，留空不改）" else "API Key",
+                        style = FreshType.label
+                    )
+                },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                modifier = Modifier.fillMaxWidth()
+            )
+            SettingSwitchRow(
+                label = "发送时包含应用展示名",
+                subtitle = "默认关闭，匿名写作「应用 #1」「应用 #2」；开启也绝不发送包名",
+                checked = includeAppNames,
+                onCheckedChange = onIncludeAppNamesChange
+            )
+            if (apiKeySaved) {
+                SecondaryButton(
+                    text = "清除已保存的 API Key",
+                    onClick = {
+                        keyDraft = ""
+                        onClearApiKey()
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                SecondaryButton(
+                    text = "保存配置",
+                    onClick = {
+                        val trimmedUrl = urlDraft.trim()
+                        if (trimmedUrl.isNotEmpty()) {
+                            val security = com.screentrace.app.data.ai.assessAiEndpointSecurity(trimmedUrl)
+                            if (security.warningMessage != null) {
+                                onNotice(security.warningMessage)
+                                return@SecondaryButton
+                            }
+                        }
+                        onSaveConfig(trimmedUrl, modelDraft.trim(), keyDraft.takeIf { it.isNotBlank() })
+                        keyDraft = ""
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+                SecondaryButton(
+                    text = if (testing) "测试中…" else "测试连接",
+                    enabled = !testing,
+                    onClick = {
+                        onSaveConfig(
+                            urlDraft.trim(),
+                            modelDraft.trim(),
+                            keyDraft.takeIf { it.isNotBlank() }
+                        )
+                        keyDraft = ""
+                        onTestConnection()
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            testStatus?.let { (ok, message) ->
+                Text(
+                    text = message,
+                    style = FreshType.label,
+                    color = if (ok) palette.primary else palette.error
+                )
+            }
         }
     }
 }

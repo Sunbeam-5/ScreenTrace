@@ -1,0 +1,98 @@
+package com.screentrace.app.data.ai
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * 批 14b / P2-4：纯 JVM 覆盖 [AiResponseSanitizer] 所有推理/控制标签与降级边界：
+ * - 大小写不敏感 `<think>` / `<THINK>` / `<Thinking>` / `<thought>` / `<reasoning>` / `<analysis>`；
+ * - 嵌套标签与多段推理块；
+ * - `max_tokens` 截断等引起的未闭合推理块；
+ * - 模型控制 token 清除；
+ * - 仅返回 `reasoning_content` 或正文全为推理块时的安全降级。
+ */
+class AiResponseSanitizerTest {
+
+    @Test
+    fun `strips paired reasoning tags case insensitively`() {
+        val raw = """
+            <THINK>internal chain of thought</think>
+            <Thinking lang="zh">
+            second block
+            </THINKING>
+            <Thought>third</thought>
+            <reasoning>fourth</REASONING>
+            <analysis>fifth</analysis>
+            1. 工作日日均 3 小时，较为稳定。
+        """.trimIndent()
+
+        val result = AiResponseSanitizer.sanitize(raw)
+        assertFalse(result.reasoningOnlyFallback)
+        assertTrue(result.hadStrippedReasoning)
+        assertFalse(result.hadUnclosedReasoning)
+        assertEquals("1. 工作日日均 3 小时，较为稳定。", result.text)
+    }
+
+    @Test
+    fun `strips nested and multiple reasoning blocks while preserving surrounding body`() {
+        val raw = "前缀结论。\n<think>外层分析 <thought>内层推演</thought> 继续分析</think>\n后半段结论。"
+
+        val result = AiResponseSanitizer.sanitize(raw)
+        assertEquals("前缀结论。\n\n后半段结论。", result.text)
+        assertFalse(result.reasoningOnlyFallback)
+        assertFalse(result.hadUnclosedReasoning)
+    }
+
+    @Test
+    fun `strips unclosed reasoning block caused by truncation`() {
+        val raw = "1. 本周使用整体平稳。\n<think>开始继续分析但被 max_tokens 截断没有闭合标签"
+
+        val result = AiResponseSanitizer.sanitize(raw)
+        assertEquals("1. 本周使用整体平稳。", result.text)
+        assertTrue(result.hadStrippedReasoning)
+        assertTrue(result.hadUnclosedReasoning)
+        assertFalse(result.reasoningOnlyFallback)
+    }
+
+    @Test
+    fun `only unclosed reasoning block triggers reasoningOnlyFallback`() {
+        val raw = "<THINK>只有思考过程没有闭合也没有正文"
+
+        val result = AiResponseSanitizer.sanitize(raw)
+        assertEquals("", result.text)
+        assertTrue(result.reasoningOnlyFallback)
+        assertTrue(result.hadUnclosedReasoning)
+    }
+
+    @Test
+    fun `empty content with non blank reasoning_content triggers reasoningOnlyFallback`() {
+        val result = AiResponseSanitizer.sanitize(
+            rawContent = "   ",
+            rawReasoningContent = "用户本周使用时长 12 小时……"
+        )
+        assertEquals("", result.text)
+        assertTrue(result.reasoningOnlyFallback)
+    }
+
+    @Test
+    fun `strips model control tokens and collapses excess newlines`() {
+        val raw = "<|im_start|>assistant\n观察 1：夜间占比偏高。\n\n\n\n观察 2：周末波动较小。<|im_end|><|endoftext|><｜end▁of▁sentence｜>"
+
+        val result = AiResponseSanitizer.sanitize(raw)
+        assertEquals("观察 1：夜间占比偏高。\n\n观察 2：周末波动较小。", result.text)
+        assertFalse(result.reasoningOnlyFallback)
+    }
+
+    @Test
+    fun `preserves normal body without false positives`() {
+        val raw = "1. 本周日均 2 小时 30 分钟。\n2. 建议睡前减少 15 分钟屏幕浏览。"
+
+        val result = AiResponseSanitizer.sanitize(raw)
+        assertEquals(raw, result.text)
+        assertFalse(result.hadStrippedReasoning)
+        assertFalse(result.hadUnclosedReasoning)
+        assertFalse(result.reasoningOnlyFallback)
+    }
+}

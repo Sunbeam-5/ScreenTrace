@@ -33,6 +33,7 @@ enum class SettingsCategory(val title: String, val subtitle: String) {
     DATA("目标与采集", "每日目标、统计口径与权限"),
     BACKUP("导出与备份", "本地备份、导出 CSV 与云同步"),
     REMINDERS("通知与提醒", "周期总结推送与掉线提醒"),
+    AI("AI 分析", "离线提示词与自带密钥点评"),
     APPEARANCE("外观与壁纸", "主题风格、深浅模式与壁纸"),
     ABOUT("关于与诊断", "采集诊断、口径说明与版本")
 }
