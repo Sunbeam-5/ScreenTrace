@@ -122,4 +122,48 @@ class AiResponseSanitizerTest {
         assertEquals("内部推演步骤", final.reasoning)
         assertFalse(final.reasoningOnlyFallback)
     }
+
+    @Test
+    fun `strips xml tool_call blocks stray closing tags and unclosed tool tags cleanly`() {
+        val raw = """
+            本周核心结论如下。</think>
+            <tool_call>{"name":"query_db","arguments":{"days":7}}</tool_call>
+            <minimax:tool_call>
+            <invoke name="search"><parameter name="q">screen</parameter></invoke>
+            </minimax:tool_call>
+            1. 微信占比较高。</invoke>
+            <function_call>unclosed truncated call at end
+        """.trimIndent()
+
+        val result = AiResponseSanitizer.sanitize(raw)
+        assertEquals("本周核心结论如下。\n\n1. 微信占比较高。", result.text)
+        assertFalse(result.reasoningOnlyFallback)
+        assertTrue(result.hadStrippedReasoning)
+        assertFalse(result.hadUnclosedReasoning)
+        assertEquals(null, result.reasoning)
+
+        val toolOnly = AiResponseSanitizer.sanitize("<tool_call>{\"x\":1}</tool_call>正文结论。")
+        assertEquals("正文结论。", toolOnly.text)
+        assertFalse(toolOnly.hadStrippedReasoning)
+        assertFalse(toolOnly.reasoningOnlyFallback)
+    }
+
+    @Test
+    fun `stream accumulator holds split tool_call chunks without leaking xml tags`() {
+        val acc = AiStreamAccumulator()
+        val chunks = listOf(
+            "结论：",
+            "<tool_",
+            "call>{\"x\":1}</tool_",
+            "call>\n日均 3 小时。"
+        )
+        chunks.forEach { chunk ->
+            acc.append(contentChunk = chunk)
+            val snap = acc.snapshot()
+            assertFalse("Split tag leaked: '${snap.visibleContent}'", snap.visibleContent.contains("<tool"))
+            assertFalse("Payload leaked: '${snap.visibleContent}'", snap.visibleContent.contains("\"x\":1"))
+        }
+        val final = acc.finish()
+        assertEquals("结论：\n日均 3 小时。", final.text)
+    }
 }

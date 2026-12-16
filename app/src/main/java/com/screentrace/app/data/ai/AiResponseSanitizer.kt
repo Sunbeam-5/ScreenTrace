@@ -30,8 +30,17 @@ object AiResponseSanitizer {
     const val REASONING_ONLY_MESSAGE =
         "模型仅返回了思考过程，未输出正文，请适当调大输出上限或更换模型后重试"
 
-    private val REASONING_TAG_PATTERN = Regex(
-        """(?i)<(/?)(think|thinking|thought|reasoning|analysis)(?:\s[^>]*)?>"""
+    private enum class BlockKind { REASONING, TOOL_CONTROL }
+
+    private data class StackFrame(val kind: BlockKind, val tagName: String)
+
+    private val TOOL_CONTROL_TAG_NAMES = setOf(
+        "tool_call", "tool_calls", "function_call", "function_calls",
+        "invoke", "tool_response", "tool_result", "parameter", "minimax:tool_call"
+    )
+
+    private val BLOCK_TAG_PATTERN = Regex(
+        """(?i)<(/?)(think|thinking|thought|reasoning|analysis|tool_call|tool_calls|function_call|function_calls|invoke|tool_response|tool_result|parameter|minimax:tool_call)(?:\s[^>]*)?>"""
     )
 
     private val CONTROL_TOKEN_PATTERN = Regex(
@@ -43,6 +52,11 @@ object AiResponseSanitizer {
     private val PARTIAL_TAG_PREFIXES = listOf(
         "<think", "<thinking", "<thought", "<reasoning", "<analysis",
         "</think", "</thinking", "</thought", "</reasoning", "</analysis",
+        "<tool_call", "</tool_call", "<tool_calls", "</tool_calls",
+        "<function_call", "</function_call", "<function_calls", "</function_calls",
+        "<invoke", "</invoke", "<tool_response", "</tool_response",
+        "<tool_result", "</tool_result", "<parameter", "</parameter",
+        "<minimax:tool_call", "</minimax:tool_call",
         "<|", "<｜"
     )
 
@@ -108,30 +122,41 @@ object AiResponseSanitizer {
 
         val bodyOut = StringBuilder(effectiveInput.length)
         val reasoningOut = StringBuilder()
-        val stack = ArrayDeque<String>()
+        val stack = ArrayDeque<StackFrame>()
         var cursor = 0
         var hadStrippedReasoning = false
 
-        for (match in REASONING_TAG_PATTERN.findAll(effectiveInput)) {
+        for (match in BLOCK_TAG_PATTERN.findAll(effectiveInput)) {
             if (match.range.first > cursor) {
-                if (stack.isEmpty()) {
-                    bodyOut.append(effectiveInput, cursor, match.range.first)
-                } else {
-                    reasoningOut.append(effectiveInput, cursor, match.range.first)
+                val topKind = stack.lastOrNull()?.kind
+                when {
+                    stack.any { it.kind == BlockKind.TOOL_CONTROL } -> Unit
+                    topKind == BlockKind.REASONING -> reasoningOut.append(effectiveInput, cursor, match.range.first)
+                    else -> bodyOut.append(effectiveInput, cursor, match.range.first)
                 }
             }
             val isClosing = match.groupValues[1] == "/"
             val tagName = match.groupValues[2].lowercase()
-            hadStrippedReasoning = true
-            if (!isClosing) {
-                stack.addLast(tagName)
+            val kind = if (tagName in TOOL_CONTROL_TAG_NAMES) {
+                BlockKind.TOOL_CONTROL
             } else {
-                val matchIndex = stack.indexOfLast { it == tagName }
+                BlockKind.REASONING
+            }
+            val isSelfClosing = !isClosing && match.value.endsWith("/>")
+            if (kind == BlockKind.REASONING && !isSelfClosing) {
+                hadStrippedReasoning = true
+            }
+            if (!isClosing) {
+                if (!isSelfClosing) {
+                    stack.addLast(StackFrame(kind, tagName))
+                }
+            } else {
+                val matchIndex = stack.indexOfLast { it.tagName == tagName && it.kind == kind }
                 if (matchIndex >= 0) {
                     while (stack.size > matchIndex) {
                         stack.removeLast()
                     }
-                    if (stack.isEmpty() && reasoningOut.isNotEmpty()) {
+                    if (stack.isEmpty() && kind == BlockKind.REASONING && reasoningOut.isNotEmpty()) {
                         reasoningOut.append('\n')
                     }
                 }
@@ -139,12 +164,15 @@ object AiResponseSanitizer {
             cursor = match.range.last + 1
         }
 
-        val unclosed = stack.isNotEmpty()
+        val inThinkingBlock = stack.any { it.kind == BlockKind.REASONING } &&
+            stack.none { it.kind == BlockKind.TOOL_CONTROL }
         if (cursor < effectiveInput.length) {
-            if (unclosed) {
-                reasoningOut.append(effectiveInput, cursor, effectiveInput.length)
-            } else {
-                bodyOut.append(effectiveInput, cursor, effectiveInput.length)
+            when {
+                stack.any { it.kind == BlockKind.TOOL_CONTROL } -> Unit
+                stack.any { it.kind == BlockKind.REASONING } -> {
+                    reasoningOut.append(effectiveInput, cursor, effectiveInput.length)
+                }
+                else -> bodyOut.append(effectiveInput, cursor, effectiveInput.length)
             }
         }
 
@@ -152,7 +180,7 @@ object AiResponseSanitizer {
             body = bodyOut.toString(),
             inlineReasoning = reasoningOut.toString(),
             hadStrippedReasoning = hadStrippedReasoning,
-            inThinkingBlock = unclosed
+            inThinkingBlock = inThinkingBlock
         )
     }
 

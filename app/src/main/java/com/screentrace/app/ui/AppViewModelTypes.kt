@@ -31,9 +31,9 @@ data class TransientNotice(val text: String, val seq: Int)
 /** CR-30 阶段 B（§7-64）：设置首页分类入口，点入对应三级子页。 */
 enum class SettingsCategory(val title: String, val subtitle: String) {
     DATA("目标与采集", "每日目标、统计口径与权限"),
-    BACKUP("导出与备份", "本地备份、导出 CSV 与云同步"),
+    BACKUP("导出与备份", "本地备份、导出、云同步与多设备"),
     REMINDERS("通知与提醒", "周期总结推送与掉线提醒"),
-    AI("AI 分析", "离线提示词与自带密钥点评"),
+    AI("AI 分析", "模型接口配置与助手联网回答"),
     APPEARANCE("外观与壁纸", "主题风格、深浅模式与壁纸"),
     ABOUT("关于与诊断", "采集诊断、口径说明与版本")
 }
@@ -55,6 +55,9 @@ sealed interface AppPage {
     /** §5.11 周期总结（二级页）：周期类型存在 ViewModel 里，路由只带返回目标。 */
     data class Period(val returnTo: AppPage = Today) : AppPage
 
+    /** 屏迹助手（全屏对话页，支持本机离线问答与联网 BYOK 回答）。 */
+    data class Assistant(val returnTo: AppPage = Today) : AppPage
+
     /** §5.8「权限与数据」组：应用分类管理（二级页）。 */
     data class AppCategories(val returnTo: AppPage = Today) : AppPage
 
@@ -75,6 +78,7 @@ sealed interface AppPage {
             is UnlockDetail -> page.returnTo
             is NotificationDetail -> page.returnTo
             is Period -> page.returnTo
+            is Assistant -> mainOf(page.returnTo)
             is AppCategories -> page.returnTo
             is CloudSync -> mainOf(page.returnTo)
             is AppDetail -> mainOf(page.returnTo)

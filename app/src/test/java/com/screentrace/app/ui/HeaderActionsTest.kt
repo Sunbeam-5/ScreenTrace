@@ -16,7 +16,7 @@ import org.junit.Test
 class HeaderActionsTest {
 
     private val full = listOf(
-        HeaderAction.Devices,
+        HeaderAction.Assistant,
         HeaderAction.Date,
         HeaderAction.Theme,
         HeaderAction.Settings
@@ -34,7 +34,7 @@ class HeaderActionsTest {
         assertEquals(3, actions.size)
         assertFalse(actions.contains(HeaderAction.Date))
         assertEquals(
-            listOf(HeaderAction.Devices, HeaderAction.Theme, HeaderAction.Settings),
+            listOf(HeaderAction.Assistant, HeaderAction.Theme, HeaderAction.Settings),
             actions
         )
     }
@@ -52,7 +52,7 @@ class HeaderActionsTest {
         val targets = HeaderAction.values().map { it.target }
         assertEquals("动作数与入口数必须一一对应", HeaderAction.values().size, targets.size)
         assertEquals("四个动作不能撞同一个入口", targets.size, targets.toSet().size)
-        assertTrue(targets.contains(HeaderTarget.DEVICE_PANEL))
+        assertTrue(targets.contains(HeaderTarget.ASSISTANT_PAGE))
         assertTrue(targets.contains(HeaderTarget.DATE_SHEET))
         assertTrue(targets.contains(HeaderTarget.STYLE_SHEET))
         assertTrue(targets.contains(HeaderTarget.SETTINGS_PAGE))

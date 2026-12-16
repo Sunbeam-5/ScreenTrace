@@ -619,6 +619,10 @@ class SettingsStore(
     suspend fun setAiCustomInstruction(text: String) =
         dataStore.edit { it[AI_CUSTOM_INSTRUCTION] = text.trim() }
 
+    val aiPrivacyConfirmed: Flow<Boolean> = dataStore.data.map { it[AI_PRIVACY_CONFIRMED] ?: false }
+    suspend fun setAiPrivacyConfirmed(confirmed: Boolean) =
+        dataStore.edit { it[AI_PRIVACY_CONFIRMED] = confirmed }
+
     companion object {
         /** §5.8 设置默认值：每日目标 240 分钟（与 AppViewModel.DEFAULT_GOAL_MIN 一致）。 */
         const val DEFAULT_GOAL_MIN = 240
@@ -677,6 +681,7 @@ class SettingsStore(
         private val AI_PROFILES_JSON = stringPreferencesKey("ai_profiles_json")
         private val AI_ANALYSIS_STYLE = stringPreferencesKey("ai_analysis_style")
         private val AI_CUSTOM_INSTRUCTION = stringPreferencesKey("ai_custom_instruction")
+        private val AI_PRIVACY_CONFIRMED = booleanPreferencesKey("ai_privacy_confirmed")
     }
 }
 

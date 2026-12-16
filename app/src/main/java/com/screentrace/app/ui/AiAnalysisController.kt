@@ -97,6 +97,9 @@ internal class AiAnalysisController(
     private val _includeAppNames = mutableStateOf(false)
     val includeAppNames: State<Boolean> = _includeAppNames
 
+    private val _privacyConfirmed = mutableStateOf(false)
+    val privacyConfirmed: State<Boolean> = _privacyConfirmed
+
     private val _analysisStyle = mutableStateOf(AiAnalysisStyle.BALANCED)
     val analysisStyle: State<AiAnalysisStyle> = _analysisStyle
 
@@ -137,6 +140,7 @@ internal class AiAnalysisController(
     private val inFlightByRange = mutableMapOf<Pair<String, PeriodRange>, Job>()
     private var enabledInFlightWrites = 0
     private var includeInFlightWrites = 0
+    private var privacyInFlightWrites = 0
     private var styleInFlightWrites = 0
     private var configInFlightWrites = 0
     private val settingsWriteMutex = Mutex()
@@ -150,6 +154,20 @@ internal class AiAnalysisController(
             assessAiEndpointSecurity(_baseUrl.value).security == AiTransportSecurity.HTTPS &&
             _model.value.isNotBlank() &&
             (_apiKeySaved.value || keyStore?.hasApiKey(_activePreset.value.id) == true)
+
+    fun isOnlineReady(): Boolean = _enabled.value && isConfigured()
+
+    internal fun buildActiveRequestConfig(): AiRequestConfig? {
+        if (!isOnlineReady()) return null
+        val key = keyStore?.getApiKey(_activePreset.value.id)?.trim().orEmpty()
+        if (key.isBlank()) return null
+        return AiRequestConfig(
+            baseUrl = _baseUrl.value.trim(),
+            model = _model.value.trim(),
+            apiKey = key,
+            protocol = _protocol.value
+        )
+    }
 
     fun observeSettings(store: SettingsStore) {
         refreshApiKeySaved()
@@ -171,6 +189,13 @@ internal class AiAnalysisController(
             runCatching {
                 store.aiIncludeAppNames.collect {
                     if (includeInFlightWrites == 0) _includeAppNames.value = it
+                }
+            }
+        }
+        scope.launch {
+            runCatching {
+                store.aiPrivacyConfirmed.collect {
+                    if (privacyInFlightWrites == 0) _privacyConfirmed.value = it
                 }
             }
         }
@@ -338,6 +363,22 @@ internal class AiAnalysisController(
                     }
                 } finally {
                     includeInFlightWrites = (includeInFlightWrites - 1).coerceAtLeast(0)
+                }
+            }
+        }
+    }
+
+    fun setPrivacyConfirmed(confirmed: Boolean) {
+        _privacyConfirmed.value = confirmed
+        settings?.let { store ->
+            privacyInFlightWrites++
+            scope.launch {
+                try {
+                    settingsWriteMutex.withLock {
+                        runCatching { store.setAiPrivacyConfirmed(_privacyConfirmed.value) }
+                    }
+                } finally {
+                    privacyInFlightWrites = (privacyInFlightWrites - 1).coerceAtLeast(0)
                 }
             }
         }

@@ -319,6 +319,15 @@ class AppViewModel(
         onNotice = ::showNotice
     )
 
+    internal val assistant = AssistantController(
+        scope = viewModelScope,
+        repository = repository,
+        ai = ai,
+        provider = aiProvider,
+        todayProvider = todayProvider,
+        dailyGoalMinProvider = { _dailyGoalMin.value }
+    )
+
     // ---- 协作者状态转发（100% 保持既有公开 State 属性）----
 
     val weeklyReminderEnabled: State<Boolean> get() = reminders.weeklyReminderEnabled
@@ -379,6 +388,14 @@ class AppViewModel(
         get() = ai.periodStates
     val aiPendingPreview: State<AiPendingPreview?> get() = ai.pendingPreview
     val aiConfigured: Boolean get() = ai.isConfigured()
+
+    val assistantMessages: State<List<AssistantChatMessage>> get() = assistant.messages
+    val assistantPrivacyPreview: State<AssistantDataScopePreview?> get() = assistant.privacyPreview
+    val assistantBusy: State<Boolean> get() = assistant.busy
+    val assistantOnlineReady: Boolean get() = assistant.isOnlineReady()
+    val assistantModeSubtitle: String get() = assistant.modeSubtitle()
+    val assistantQuickPrompts: List<String> get() = assistant.quickPrompts()
+    val assistantHasConversation: Boolean get() = assistant.hasUserConversation()
 
     init {
         observeSettings()
@@ -585,9 +602,48 @@ class AppViewModel(
     fun cancelAiSummarize(range: com.screentrace.app.contract.PeriodRange) = ai.cancelSummarize(range)
 
     fun openAiSettings() {
+        val cur = _page.value
+        if (cur is AppPage.Assistant) {
+            _settingsCategory.value = SettingsCategory.AI
+            _page.value = AppPage.Settings(returnTo = cur)
+            return
+        }
         openSettings()
         _settingsCategory.value = SettingsCategory.AI
     }
+
+    // ---- 屏迹助手 ----
+
+    fun openAssistant() {
+        assistant.setFocusPeriod(null)
+        assistant.refreshWelcomeIfEmpty()
+        _page.value = AppPage.Assistant(returnTo = AppPage.mainOf(_page.value))
+    }
+
+    fun openAssistantWithPeriod(period: PeriodSummary) {
+        val cur = _page.value
+        val backTarget = if (cur is AppPage.Period) cur else AppPage.mainOf(cur)
+        _page.value = AppPage.Assistant(returnTo = backTarget)
+        assistant.openWithPeriod(period)
+    }
+
+    fun sendAssistantMessage(text: String) = assistant.sendMessage(text)
+
+    fun stopAssistantGenerating() = assistant.stopGenerating()
+
+    fun clearAssistantConversation() = assistant.clearConversation()
+
+    fun openAssistantDataScopePreview() = assistant.openDataScopePreview()
+
+    fun confirmAssistantPrivacyAndSend() = assistant.confirmPrivacyAndSend()
+
+    fun dismissAssistantPrivacyPreview() = assistant.dismissPrivacyPreview()
+
+    fun setAssistantIncludeAppNames(include: Boolean) =
+        assistant.setIncludeAppNamesInPreview(include)
+
+    suspend fun buildOfflineAssistantPrompt(question: String): String =
+        assistant.buildOfflineCopyPrompt(question)
 
     // ---- 提醒 ----
 
@@ -713,6 +769,12 @@ class AppViewModel(
     fun goBack() {
         val current = _page.value
         if (current is AppPage.Settings && _settingsCategory.value != null) {
+            if (current.returnTo is AppPage.Assistant && _settingsCategory.value == SettingsCategory.AI) {
+                _settingsCategory.value = null
+                _page.value = current.returnTo
+                assistant.refreshWelcomeIfEmpty()
+                return
+            }
             _settingsCategory.value = null
             return
         }
@@ -724,10 +786,13 @@ class AppViewModel(
         }
         _page.value = when (current) {
             is AppPage.Ranking -> current.returnTo
-            is AppPage.Settings -> current.returnTo
+            is AppPage.Settings -> current.returnTo.also { target ->
+                if (target is AppPage.Assistant) assistant.refreshWelcomeIfEmpty()
+            }
             is AppPage.UnlockDetail -> current.returnTo
             is AppPage.NotificationDetail -> current.returnTo
             is AppPage.Period -> current.returnTo
+            is AppPage.Assistant -> current.returnTo
             is AppPage.AppCategories -> current.returnTo
             is AppPage.CloudSync -> current.returnTo
             is AppPage.AppDetail -> current.returnTo
@@ -1053,6 +1118,7 @@ class AppViewModel(
         val localId = runCatching { settings?.getOrCreateDeviceId() }.getOrNull()
         val isLocal = localId != null && DeviceIds.safe(deviceId) == DeviceIds.safe(localId)
         ai.setDeviceScope(if (isLocal) "" else DeviceIds.safe(deviceId))
+        assistant.onDeviceScopeChanged()
         var dateNote = ""
         if (isLocal) {
             _todaySelection.value = DateSelection.today(today)

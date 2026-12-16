@@ -91,21 +91,21 @@ internal fun AiAnalysisGroup(
         if (hasUrlWarning) showAdvanced = true
     }
 
-    SettingsGroup("AI 点评") {
+    SettingsGroup("联网助手") {
         SettingSwitchRow(
-            label = "启用 AI 点评",
-            subtitle = "按需调用自备模型，仅发聚合统计",
+            label = "启用 AI 联网回答",
+            subtitle = "开启后，「助手」将使用自备模型回答，仅发脱敏聚合统计",
             checked = enabled,
             onCheckedChange = onEnabledChange
         )
         SettingSwitchRow(
-            label = "提示词包含应用名称",
-            subtitle = "关闭时匿名写作「应用 #1」，绝不传包名",
+            label = "发送数据包含应用名称",
+            subtitle = "关闭时匿名写作「应用 #1」，绝不传包名与事件时间戳",
             checked = includeAppNames,
             onCheckedChange = onIncludeAppNamesChange
         )
         Text(
-            text = "关闭开关时，仍可在「周期总结」免费复制离线提示词使用外部 AI。",
+            text = "关闭开关时，「助手」自动切换为本机离线问答，零联网、即时回复。",
             style = FreshType.label,
             color = palette.onSurfaceVariant
         )

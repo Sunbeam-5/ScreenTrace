@@ -481,4 +481,70 @@ class OpenAiCompatibleAiProviderTest {
         assertTrue((res as AiResult.Error).message.contains("超过 2 MB"))
         assertFalse(res.message.contains("sk-stream-limit"))
     }
+
+    @Test
+    fun `chatStream sends multi-turn messages across openai gemini and anthropic protocols`() = runTest {
+        val sseOpenAi = """
+            data: {"choices":[{"delta":{"content":"最近两天微信略高。"}}]}
+
+            data: [DONE]
+
+        """.trimIndent()
+        val sseGemini = """
+            data: {"candidates":[{"content":{"parts":[{"text":"Gemini 追问回复。"}]}}]}
+
+        """.trimIndent()
+        val sseAnthropic = """
+            data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"Claude 追问回复。"}}
+
+        """.trimIndent()
+        server.enqueue(MockResponse().setResponseCode(200).addHeader("Content-Type", "text/event-stream").setBody(sseOpenAi))
+        server.enqueue(MockResponse().setResponseCode(200).addHeader("Content-Type", "text/event-stream").setBody(sseGemini))
+        server.enqueue(MockResponse().setResponseCode(200).addHeader("Content-Type", "text/event-stream").setBody(sseAnthropic))
+
+        val provider = OpenAiCompatibleAiProvider(
+            client = OpenAiCompatibleAiProvider.defaultClient(),
+            allowInsecureForTest = true
+        )
+        val history = listOf(
+            AiChatMessage(AiChatRole.USER, "今天用了多久？"),
+            AiChatMessage(AiChatRole.ASSISTANT, "今天共 3 小时。"),
+            AiChatMessage(AiChatRole.USER, "主要花在哪？")
+        )
+
+        val resOpenAi = provider.chatStream(
+            AiRequestConfig(server.url("/v1").toString(), "deepseek-chat", "sk-oa", AiApiProtocol.OPENAI_COMPATIBLE),
+            systemPrompt = "系统快照",
+            messages = history
+        ) {}
+        assertEquals("最近两天微信略高。", (resOpenAi as AiResult.Ok).value.content)
+        val bodyOpenAi = server.takeRequest().body.readUtf8()
+        assertTrue(bodyOpenAi.contains("\"role\":\"system\""))
+        assertTrue(bodyOpenAi.contains("\"role\":\"assistant\""))
+        assertTrue(bodyOpenAi.contains("主要花在哪？"))
+
+        val resGemini = provider.chatStream(
+            AiRequestConfig(server.url("/v1beta").toString(), "gemini-2.5-flash", "AIza-gem", AiApiProtocol.GEMINI_NATIVE),
+            systemPrompt = "系统快照",
+            messages = history
+        ) {}
+        assertEquals("Gemini 追问回复。", (resGemini as AiResult.Ok).value.content)
+        val reqGemini = server.takeRequest()
+        assertEquals("AIza-gem", reqGemini.getHeader("x-goog-api-key"))
+        val bodyGemini = reqGemini.body.readUtf8()
+        assertTrue(bodyGemini.contains("\"role\":\"model\""))
+        assertTrue(bodyGemini.contains("\"systemInstruction\""))
+
+        val resAnthropic = provider.chatStream(
+            AiRequestConfig(server.url("/v1").toString(), "claude-3-5-haiku-latest", "sk-ant", AiApiProtocol.ANTHROPIC_NATIVE),
+            systemPrompt = "系统快照",
+            messages = history
+        ) {}
+        assertEquals("Claude 追问回复。", (resAnthropic as AiResult.Ok).value.content)
+        val reqAnt = server.takeRequest()
+        assertEquals("sk-ant", reqAnt.getHeader("x-api-key"))
+        val bodyAnt = reqAnt.body.readUtf8()
+        assertTrue(bodyAnt.contains("\"system\":\"系统快照\""))
+        assertTrue(bodyAnt.contains("\"role\":\"assistant\""))
+    }
 }

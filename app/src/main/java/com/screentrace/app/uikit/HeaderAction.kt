@@ -11,6 +11,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 import com.screentrace.app.theme.LocalFreshPalette
@@ -23,8 +26,8 @@ import com.screentrace.app.theme.LocalFreshPalette
  * 「四枚动作 → 四个互不相同的真实入口」。
  */
 enum class HeaderTarget {
-    /** 设备列表面板浮层（只读，不写本机库）。 */
-    DEVICE_PANEL,
+    /** 屏迹助手全屏页（容器变换进入）。 */
+    ASSISTANT_PAGE,
 
     /** 按归属状态的日期弹层（`DateSheet`）。 */
     DATE_SHEET,
@@ -39,14 +42,11 @@ enum class HeaderTarget {
 /**
  * §5.2 CR-20 ①：主页面顶栏**四枚独立圆按钮**的动作集合。
  *
- * 顺序即顶栏从左到右的顺序（切换设备 / 日期 / 主题 / 设置）。
+ * 顺序即顶栏从左到右的顺序（助手 / 日期 / 主题 / 设置）。
  * 这里只定义 UI 侧的枚举与图标，不依赖 ui / data 包。
- *
- * 批 D 的「单枚设置按钮 + 下拉面板」与 CR-19 ① 的竖排面板已按 CR-20 撤销——
- * 动作直接摊在顶栏，每枚按钮自己接一个真实动作。
  */
 enum class HeaderAction(val description: String, val target: HeaderTarget) {
-    Devices("切换设备", HeaderTarget.DEVICE_PANEL),
+    Assistant("助手", HeaderTarget.ASSISTANT_PAGE),
     Date("选择日期", HeaderTarget.DATE_SHEET),
     Theme("界面风格", HeaderTarget.STYLE_SHEET),
     Settings("设置", HeaderTarget.SETTINGS_PAGE)
@@ -73,14 +73,65 @@ internal fun HeaderActionIcon(action: HeaderAction) {
             tint = palette.onSurface,
             modifier = Modifier.size(22.dp)
         )
-        HeaderAction.Devices -> DevicesIcon()
+        HeaderAction.Assistant -> AssistantIcon()
     }
 }
 
 /**
- * 「切换设备」自绘图标：前后两台设备的圆角轮廓。
- * icons-core 没有设备组图标，按 §5.2「不引 icons-extended」自绘；
- * 用描边而不是实心，浅/深主题都只吃 `onSurface`，不新增 token。
+ * 「助手」自绘图标：圆角对话气泡轮廓 + 内置四角星徽标。
+ * 保持极简双线轮廓风格，不引入 `icons-extended`。
+ */
+@Composable
+internal fun AssistantIcon() {
+    val palette = LocalFreshPalette.current
+    Canvas(modifier = Modifier.size(22.dp)) {
+        val stroke = 1.9.dp.toPx()
+        val w = size.width
+        val h = size.height
+        val r = 4.5.dp.toPx()
+        val bubble = Path().apply {
+            moveTo(w * 0.14f + r, h * 0.16f)
+            lineTo(w * 0.86f - r, h * 0.16f)
+            quadraticBezierTo(w * 0.86f, h * 0.16f, w * 0.86f, h * 0.16f + r)
+            lineTo(w * 0.86f, h * 0.72f - r)
+            quadraticBezierTo(w * 0.86f, h * 0.72f, w * 0.86f - r, h * 0.72f)
+            lineTo(w * 0.44f, h * 0.72f)
+            lineTo(w * 0.24f, h * 0.88f)
+            lineTo(w * 0.24f, h * 0.72f)
+            lineTo(w * 0.14f + r, h * 0.72f)
+            quadraticBezierTo(w * 0.14f, h * 0.72f, w * 0.14f, h * 0.72f - r)
+            lineTo(w * 0.14f, h * 0.16f + r)
+            quadraticBezierTo(w * 0.14f, h * 0.16f, w * 0.14f + r, h * 0.16f)
+            close()
+        }
+        drawPath(
+            path = bubble,
+            color = palette.onSurface,
+            style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        )
+        // 对话气泡内四角星（简洁极简线条）
+        val cx = w * 0.50f
+        val cy = h * 0.44f
+        val arm = w * 0.14f
+        drawLine(
+            color = palette.onSurface,
+            start = Offset(cx, cy - arm),
+            end = Offset(cx, cy + arm),
+            strokeWidth = stroke * 0.85f,
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color = palette.onSurface,
+            start = Offset(cx - arm, cy),
+            end = Offset(cx + arm, cy),
+            strokeWidth = stroke * 0.85f,
+            cap = StrokeCap.Round
+        )
+    }
+}
+
+/**
+ * 「切换设备」自绘图标（供设置与云同步模块复用）。
  */
 @Composable
 internal fun DevicesIcon() {
@@ -90,7 +141,6 @@ internal fun DevicesIcon() {
         val radius = CornerRadius(2.5.dp.toPx())
         val w = size.width
         val h = size.height
-        // 后置（右上、稍淡）
         drawRoundRect(
             color = palette.onSurface.copy(alpha = 0.55f),
             topLeft = Offset(w * 0.42f, h * 0.10f),
@@ -98,7 +148,6 @@ internal fun DevicesIcon() {
             cornerRadius = radius,
             style = Stroke(width = stroke)
         )
-        // 前置（左下、实色）
         drawRoundRect(
             color = palette.onSurface,
             topLeft = Offset(w * 0.14f, h * 0.32f),

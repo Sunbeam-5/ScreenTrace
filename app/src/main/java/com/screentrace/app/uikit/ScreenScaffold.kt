@@ -211,8 +211,8 @@ fun AppHeader(
     tabProgress: State<Float>? = null,
     titleShiftDp: (progress: Float) -> Float = { 0f },
     onBack: (() -> Unit)? = null,
-    /** §5.2 CR-20 ①：主页面「切换设备」——打开设备列表面板浮层。 */
-    onDevicesClick: (() -> Unit)? = null,
+    /** 主页面「助手」——容器变换进入屏迹助手全屏对话页。 */
+    onAssistantClick: (() -> Unit)? = null,
     onDateClick: (() -> Unit)? = null,
     onStyleClick: (() -> Unit)? = null,
     onSettingsClick: (() -> Unit)? = null
@@ -269,15 +269,12 @@ fun AppHeader(
                 }
             }
         }
-        if (onDevicesClick != null) {
-            // §5.2 CR-20 ①：「切换设备」打开的是**浮层**（设备列表面板），不是容器变换页面，
-            // 所以不登记 transformSource——免得这枚按钮把自己记成转场起点。
+        if (onAssistantClick != null) {
             HeaderActionButton(
-                contentDescription = "切换设备",
-                onClick = onDevicesClick,
-                registerTransform = false
+                contentDescription = "助手",
+                onClick = onAssistantClick
             ) {
-                HeaderActionIcon(HeaderAction.Devices)
+                HeaderActionIcon(HeaderAction.Assistant)
             }
         }
         // 批 14c：切至日历 Tab 时日期按钮平滑收起淡出，不再瞬间跳变消失

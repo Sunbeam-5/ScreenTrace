@@ -186,6 +186,8 @@ fun SettingsScreen(
     /** 批 8b：云端同步入口（真机反馈 #3：配置挪二级页，本页一行入口）。 */
     cloudSummary: String = "",
     onOpenCloudSync: () -> Unit = {},
+    currentDeviceLabel: String = "本机",
+    onOpenDevicePanel: () -> Unit = {},
     onNotice: (String) -> Unit = {},
     /** CR-30 §7-64：设置分类首页 + 三级子页（null = 分类首页）。 */
     selectedCategory: SettingsCategory? = null,
@@ -325,6 +327,8 @@ fun SettingsScreen(
                 onMonthVisible = onMonthVisible,
                 cloudSummary = cloudSummary,
                 onOpenCloudSync = onOpenCloudSync,
+                currentDeviceLabel = currentDeviceLabel,
+                onOpenDevicePanel = onOpenDevicePanel,
                 onNotice = onNotice
             )
         }

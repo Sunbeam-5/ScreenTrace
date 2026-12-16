@@ -319,7 +319,6 @@ fun AppNav(
     val aiBaseUrl by viewModel.aiBaseUrl
     val aiModel by viewModel.aiModel
     val aiIncludeAppNames by viewModel.aiIncludeAppNames
-    val aiAnalysisStyle by viewModel.aiAnalysisStyle
     val aiCustomInstruction by viewModel.aiCustomInstruction
     val aiApiKeySaved by viewModel.aiApiKeySaved
     val aiSavedPresetIds by viewModel.aiSavedPresetIds
@@ -328,9 +327,15 @@ fun AppNav(
     val aiFetchingModels by viewModel.aiFetchingModels
     val aiFetchedModels by viewModel.aiFetchedModels
     val aiFetchModelsError by viewModel.aiFetchModelsError
-    val aiPeriodStates by viewModel.aiPeriodStates
-    val aiPendingPreview by viewModel.aiPendingPreview
     val aiConfigured = viewModel.aiConfigured
+
+    val assistantMessages by viewModel.assistantMessages
+    val assistantPrivacyPreview by viewModel.assistantPrivacyPreview
+    val assistantBusy by viewModel.assistantBusy
+    val assistantOnlineReady = viewModel.assistantOnlineReady
+    val assistantModeSubtitle = viewModel.assistantModeSubtitle
+    val assistantQuickPrompts = viewModel.assistantQuickPrompts
+    val assistantHasConversation = viewModel.assistantHasConversation
 
     // 云端恢复流在 CloudSyncScreen 二级页内（复用同一个 RestoreSheet）
 
@@ -681,7 +686,7 @@ fun AppNav(
                         // §5.2 CR-20 ①：四枚动作**拆回顶栏直出**，各接一个真实动作。
                         // 「选择日期」按 dateScopeFor 判据给（CR-15 B：日历 tab 不参与日期筛选，
                         // 就不给这枚按钮），与 headerActionsFor 同源。
-                        onDevicesClick = { showDevicePanel = !showDevicePanel },
+                        onAssistantClick = viewModel::openAssistant,
                         onDateClick = if (dateScopeFor(mainPage) != null) {
                             {
                                 dateSheetMode = dateSheetModeFor(mainPage).name
@@ -1013,6 +1018,15 @@ fun AppNav(
                                     subtitle = periodState.data?.subtitle,
                                     onBack = viewModel::goBack
                                 )
+                                is AppPage.Assistant -> AssistantTopBar(
+                                    subtitle = assistantModeSubtitle,
+                                    onlineReady = assistantOnlineReady,
+                                    hasConversation = assistantHasConversation,
+                                    onBack = viewModel::goBack,
+                                    onOpenDataScope = viewModel::openAssistantDataScopePreview,
+                                    onClear = viewModel::clearAssistantConversation,
+                                    onOpenAiSettings = viewModel::openAiSettings
+                                )
                                 else -> AppHeader(
                                     title = "通知详情",
                                     subtitle = null,
@@ -1045,6 +1059,23 @@ fun AppNav(
                             },
                             label = "secondaryPageContentTransition"
                         ) { detail ->
+                        if (detail is AppPage.Assistant) {
+                            AssistantChatBody(
+                                messages = assistantMessages,
+                                busy = assistantBusy,
+                                quickPrompts = assistantQuickPrompts,
+                                includeAppNames = aiIncludeAppNames,
+                                privacyPreview = assistantPrivacyPreview,
+                                onSend = viewModel::sendAssistantMessage,
+                                onStop = viewModel::stopAssistantGenerating,
+                                onConfirmPrivacy = viewModel::confirmAssistantPrivacyAndSend,
+                                onDismissPrivacy = viewModel::dismissAssistantPrivacyPreview,
+                                onIncludeAppNamesChange = viewModel::setAssistantIncludeAppNames,
+                                onOpenAiSettings = viewModel::openAiSettings,
+                                onBuildOfflinePrompt = viewModel::buildOfflineAssistantPrompt,
+                                onNotice = viewModel::showNotice
+                            )
+                        } else {
                         val pageScrollState = when (detail) {
                             is AppPage.Settings -> settingsScrollState
                             is AppPage.Ranking -> rankingScrollState
@@ -1113,6 +1144,8 @@ fun AppNav(
                                         "未配置"
                                     },
                                     onOpenCloudSync = viewModel::openCloudSync,
+                                    currentDeviceLabel = deviceNickname.ifBlank { "本机" },
+                                    onOpenDevicePanel = { showDevicePanel = true },
                                     onNotice = viewModel::showNotice,
                                     selectedCategory = settingsCategory,
                                     onSelectCategory = viewModel::openSettingsCategory,
@@ -1227,28 +1260,14 @@ fun AppNav(
                                     onOpenAllApps = viewModel::openRankingFor,
                                     onRetry = viewModel::reload,
                                     resetKey = page,
-                                    aiEnabled = aiEnabled,
-                                    aiIncludeAppNames = aiIncludeAppNames,
-                                    aiConfigured = aiConfigured,
-                                    aiStyle = aiAnalysisStyle,
-                                    onAiStyleChange = viewModel::setAiAnalysisStyle,
-                                    dailyGoalMin = dailyGoalMin,
-                                    aiCustomInstruction = aiCustomInstruction,
-                                    aiState = periodState.data?.let { aiPeriodStates[it.range] },
-                                    aiPendingPreview = aiPendingPreview,
-                                    onRequestAiPreview = { period -> viewModel.requestAiPreview(period) },
-                                    onConfirmAiSummarize = viewModel::confirmAiSummarize,
-                                    onDismissAiPreview = viewModel::dismissAiPreview,
-                                    onCancelAiSummarize = {
-                                        periodState.data?.range?.let(viewModel::cancelAiSummarize)
-                                    },
-                                    onOpenAiSettings = viewModel::openAiSettings
+                                    onAskAssistant = viewModel::openAssistantWithPeriod
                                 )
                                 else -> NotificationDetailScreen(
                                     state = notificationDetail,
                                     onRetry = viewModel::reload
                                 )
                             }
+                        }
                         }
                     }
                     }
@@ -1300,7 +1319,8 @@ fun AppNav(
                 }
             }
 
-            // ---- 底部导航：二级页里也保持选中项不跳变（§5.2/§5.5）----
+            // ---- 底部导航：二级页里也保持选中项不跳变，助手全屏页隐藏导航避免遮挡输入栏 ----
+            if (detailPage !is AppPage.Assistant) {
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -1336,6 +1356,7 @@ fun AppNav(
                     },
                     progress = navProgress
                 )
+            }
             }
 
             // 批 14c：缓存最近一次短时提示，确保 AnimatedVisibility 退场淡出滑下而不是瞬间闪没
@@ -1652,8 +1673,14 @@ private fun DevicePanelOverlay(
         }
         // CR-19 ①：面板纵向展开 + 淡入（负责人反馈纯淡入太快「看不到过渡」）。
         // 展开动画只作用在面板自身；收起动画期间点击层已移除，不再拦截点击。
+        val density = LocalDensity.current
+        val panelTopPx = if (headerBottomPx > 0f) {
+            (headerBottomPx - with(density) { 4.dp.toPx() }).toInt()
+        } else {
+            with(density) { 88.dp.toPx() }.toInt()
+        }
         AnimatedVisibility(
-            visible = visible && headerBottomPx > 0f,
+            visible = visible,
             enter = if (reduceMotion) EnterTransition.None
             else expandVertically(tween(200), expandFrom = Alignment.Top) + fadeIn(tween(200)),
             exit = if (reduceMotion) ExitTransition.None
@@ -1662,7 +1689,7 @@ private fun DevicePanelOverlay(
         ) {
             Box(
                 modifier = Modifier
-                    .offset { IntOffset(0, (headerBottomPx - 4.dp.toPx()).toInt()) }
+                    .offset { IntOffset(0, panelTopPx) }
                     .padding(horizontal = 20.dp)
             ) {
                 DevicePanel(
@@ -1681,7 +1708,9 @@ private fun DevicePanelOverlay(
 
 /** 二级页层级深度：用于二级页互切（如 全部应用→应用详情、设置→应用分类/统计排除）判定推入还是返回方向。 */
 private fun secondaryPageDepth(page: AppPage): Int = when (page) {
-    is AppPage.AppDetail -> 3
-    is AppPage.AppCategories, is AppPage.ExcludedApps, is AppPage.CloudSync -> 2
+    is AppPage.AppDetail -> 4
+    is AppPage.AppCategories, is AppPage.ExcludedApps, is AppPage.CloudSync -> 3
+    is AppPage.Settings -> if (page.returnTo is AppPage.Assistant) 3 else 1
+    is AppPage.Assistant -> if (page.returnTo is AppPage.Period) 2 else 1
     else -> 1
 }

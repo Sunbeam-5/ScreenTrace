@@ -1,0 +1,490 @@
+package com.screentrace.app.ui
+
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableStateOf
+import com.screentrace.app.contract.PeriodSummary
+import com.screentrace.app.contract.UsageRepository
+import com.screentrace.app.data.ai.AiChatMessage
+import com.screentrace.app.data.ai.AiChatRole
+import com.screentrace.app.data.ai.AiProvider
+import com.screentrace.app.data.ai.AiResponseSanitizer
+import com.screentrace.app.data.ai.AiResult
+import com.screentrace.app.data.ai.AiStreamAccumulator
+import com.screentrace.app.data.ai.AssistantAppChip
+import com.screentrace.app.data.ai.AssistantContextBuilder
+import com.screentrace.app.data.ai.AssistantDataSnapshot
+import com.screentrace.app.data.ai.LocalAssistantEngine
+import java.time.LocalDate
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.coroutines.ContinuationInterceptor
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+enum class AssistantMsgRole {
+    WELCOME,
+    USER,
+    ASSISTANT
+}
+
+data class AssistantChatMessage(
+    val id: Long,
+    val role: AssistantMsgRole,
+    val text: String,
+    val reasoning: String? = null,
+    val isStreaming: Boolean = false,
+    val isThinking: Boolean = false,
+    val isError: Boolean = false,
+    val highlightedApps: List<AssistantAppChip> = emptyList(),
+    val suggestOnlineAi: Boolean = false,
+    val sourceQuestion: String? = null,
+    val modelLabel: String? = null
+)
+
+data class AssistantDataScopePreview(
+    val snapshot: AssistantDataSnapshot,
+    val pendingQuestion: String? = null,
+    val isFirstConsent: Boolean = false
+)
+
+/**
+ * 屏迹助手会话编排器（双模式：离线本机问答 + 联网单次流式 BYOK）。
+ *
+ * 硬约束：
+ * - 不做多轮 Tool-calling 循环，单次组装精简快照直出；
+ * - 首次联网发包前必须弹一次数据外发说明与脱敏预览确认；
+ * - 流式回调回到主/调用方调度器更新状态，避免跨线程读-改-写竞态。
+ */
+internal class AssistantController(
+    private val scope: CoroutineScope,
+    private val repository: UsageRepository,
+    private val ai: AiAnalysisController,
+    private val provider: AiProvider?,
+    private val todayProvider: () -> LocalDate = { LocalDate.now() },
+    private val dailyGoalMinProvider: () -> Int? = { null }
+) {
+    private val nextId = AtomicLong(1L)
+    private val localEngine = LocalAssistantEngine(repository, todayProvider)
+
+    private val _messages = mutableStateOf(listOf(createWelcomeMessage()))
+    val messages: State<List<AssistantChatMessage>> = _messages
+
+    private val _privacyPreview = mutableStateOf<AssistantDataScopePreview?>(null)
+    val privacyPreview: State<AssistantDataScopePreview?> = _privacyPreview
+
+    private val _busy = mutableStateOf(false)
+    val busy: State<Boolean> = _busy
+
+    private var streamJob: Job? = null
+    private var pendingPeriodContext: PeriodSummary? = null
+
+    fun isOnlineReady(): Boolean = ai.isOnlineReady() && provider != null
+
+    fun modeSubtitle(): String = if (isOnlineReady()) {
+        val modelName = ai.model.value.trim().ifEmpty { ai.activePreset.value.defaultModel }
+        "$modelName · 联网回答"
+    } else {
+        "本机问答 · 不联网"
+    }
+
+    fun quickPrompts(): List<String> = if (isOnlineReady()) {
+        listOf(
+            "这周趋势怎么样？",
+            "今天用了多久？",
+            "最近熬夜多吗？",
+            "帮我看看时间怎么省",
+            "目标还剩多少？"
+        )
+    } else {
+        listOf(
+            "今天用了多久？",
+            "目标还剩多少？",
+            "时间都花哪了？",
+            "最近熬夜多吗？",
+            "解锁和通知多吗？"
+        )
+    }
+
+    fun hasUserConversation(): Boolean =
+        _messages.value.any { it.role == AssistantMsgRole.USER }
+
+    fun refreshWelcomeIfEmpty() {
+        if (hasUserConversation() || _busy.value) return
+        _messages.value = listOf(createWelcomeMessage())
+    }
+
+    fun setFocusPeriod(period: PeriodSummary?) {
+        pendingPeriodContext = period
+    }
+
+    fun openWithPeriod(period: PeriodSummary) {
+        pendingPeriodContext = period
+        sendMessage("帮我解读一下${period.title}（${period.subtitle}）的使用情况")
+    }
+
+    fun sendMessage(rawText: String) {
+        val question = rawText.trim()
+        if (question.isEmpty()) return
+        if (_busy.value) return
+
+        val config = if (isOnlineReady()) ai.buildActiveRequestConfig() else null
+        if (config != null && provider != null) {
+            if (!ai.privacyConfirmed.value) {
+                openPreviewInternal(question = question, isFirstConsent = true)
+                return
+            }
+            dispatchOnline(question, config, provider)
+        } else {
+            dispatchOffline(question)
+        }
+    }
+
+    fun confirmPrivacyAndSend() {
+        val preview = _privacyPreview.value ?: return
+        _privacyPreview.value = null
+        ai.setPrivacyConfirmed(true)
+        val pending = preview.pendingQuestion ?: return
+        val config = ai.buildActiveRequestConfig()
+        val p = provider
+        if (config != null && p != null) {
+            dispatchOnline(pending, config, p)
+        } else {
+            dispatchOffline(pending)
+        }
+    }
+
+    fun dismissPrivacyPreview() {
+        _privacyPreview.value = null
+    }
+
+    fun openDataScopePreview() {
+        openPreviewInternal(question = null, isFirstConsent = false)
+    }
+
+    fun setIncludeAppNamesInPreview(include: Boolean) {
+        ai.setIncludeAppNames(include)
+        val cur = _privacyPreview.value ?: return
+        openPreviewInternal(
+            question = cur.pendingQuestion,
+            isFirstConsent = cur.isFirstConsent
+        )
+    }
+
+    fun stopGenerating() {
+        val active = streamJob
+        streamJob = null
+        active?.cancel()
+        _busy.value = false
+        _messages.value = _messages.value.map { msg ->
+            if (!msg.isStreaming) {
+                msg
+            } else {
+                val fallback = msg.text.ifBlank { "已停止生成" }
+                msg.copy(
+                    text = fallback,
+                    isStreaming = false,
+                    isThinking = false
+                )
+            }
+        }
+    }
+
+    fun clearConversation() {
+        stopGenerating()
+        pendingPeriodContext = null
+        _privacyPreview.value = null
+        _messages.value = listOf(createWelcomeMessage())
+    }
+
+    fun onDeviceScopeChanged() {
+        clearConversation()
+    }
+
+    suspend fun buildOfflineCopyPrompt(question: String): String {
+        val snapshot = AssistantContextBuilder.buildSnapshot(
+            repository = repository,
+            today = todayProvider(),
+            dailyGoalMin = dailyGoalMinProvider(),
+            includeAppNames = ai.includeAppNames.value,
+            focusPeriod = pendingPeriodContext,
+            questionHint = question
+        )
+        return AssistantContextBuilder.buildOfflineCopyPrompt(snapshot, question)
+    }
+
+    private fun openPreviewInternal(question: String?, isFirstConsent: Boolean) {
+        scope.launch {
+            val snapshot = runCatching {
+                AssistantContextBuilder.buildSnapshot(
+                    repository = repository,
+                    today = todayProvider(),
+                    dailyGoalMin = dailyGoalMinProvider(),
+                    includeAppNames = ai.includeAppNames.value,
+                    focusPeriod = pendingPeriodContext,
+                    questionHint = question
+                )
+            }.getOrNull() ?: return@launch
+            _privacyPreview.value = AssistantDataScopePreview(
+                snapshot = snapshot,
+                pendingQuestion = question,
+                isFirstConsent = isFirstConsent
+            )
+        }
+    }
+
+    private fun dispatchOffline(question: String) {
+        val userMsg = AssistantChatMessage(
+            id = nextId.getAndIncrement(),
+            role = AssistantMsgRole.USER,
+            text = question
+        )
+        val placeholderId = nextId.getAndIncrement()
+        val loadingMsg = AssistantChatMessage(
+            id = placeholderId,
+            role = AssistantMsgRole.ASSISTANT,
+            text = "",
+            isStreaming = true
+        )
+        _messages.value = _messages.value + userMsg + loadingMsg
+        _busy.value = true
+
+        var selfJob: Job? = null
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            try {
+                val answer = runCatching {
+                    localEngine.answer(question, dailyGoalMinProvider())
+                }.getOrElse {
+                    updateMessage(placeholderId) {
+                        it.copy(
+                            text = "本地数据读取出错，请稍后重试。",
+                            isStreaming = false,
+                            isError = true
+                        )
+                    }
+                    return@launch
+                }
+                pendingPeriodContext = null
+                updateMessage(placeholderId) {
+                    it.copy(
+                        text = answer.text,
+                        isStreaming = false,
+                        isThinking = false,
+                        highlightedApps = answer.highlightedApps,
+                        suggestOnlineAi = answer.suggestOnlineAi,
+                        sourceQuestion = question
+                    )
+                }
+            } finally {
+                if (streamJob === selfJob) {
+                    _busy.value = false
+                    streamJob = null
+                }
+            }
+        }
+        selfJob = job
+        streamJob = job
+        job.start()
+    }
+
+    private fun dispatchOnline(
+        question: String,
+        config: com.screentrace.app.data.ai.AiRequestConfig,
+        activeProvider: AiProvider
+    ) {
+        val historySnapshot = buildHistoryMessages()
+        val userMsg = AssistantChatMessage(
+            id = nextId.getAndIncrement(),
+            role = AssistantMsgRole.USER,
+            text = question
+        )
+        val placeholderId = nextId.getAndIncrement()
+        val placeholder = AssistantChatMessage(
+            id = placeholderId,
+            role = AssistantMsgRole.ASSISTANT,
+            text = "",
+            isStreaming = true,
+            modelLabel = config.model
+        )
+        _messages.value = _messages.value + userMsg + placeholder
+        _busy.value = true
+
+        val focusPeriod = pendingPeriodContext
+        var selfJob: Job? = null
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            val uiDispatcher = currentCoroutineContext()[ContinuationInterceptor]
+                ?: Dispatchers.Main.immediate
+            val accumulator = AiStreamAccumulator()
+            try {
+                val snapshot = AssistantContextBuilder.buildSnapshot(
+                    repository = repository,
+                    today = todayProvider(),
+                    dailyGoalMin = dailyGoalMinProvider(),
+                    includeAppNames = ai.includeAppNames.value,
+                    focusPeriod = focusPeriod,
+                    questionHint = question
+                )
+                pendingPeriodContext = null
+                updateMessage(placeholderId) {
+                    it.copy(highlightedApps = snapshot.highlightedApps)
+                }
+
+                val systemPrompt = AssistantContextBuilder.buildSystemPrompt(
+                    snapshot = snapshot,
+                    customInstruction = ai.customInstruction.value
+                )
+                val allMessages = historySnapshot + AiChatMessage(AiChatRole.USER, question)
+
+                when (val result = activeProvider.chatStream(
+                    config = config,
+                    systemPrompt = systemPrompt,
+                    messages = allMessages
+                ) { delta ->
+                    withContext(uiDispatcher) {
+                        accumulator.append(
+                            contentChunk = delta.contentChunk,
+                            reasoningChunk = delta.reasoningChunk
+                        )
+                        val snap = accumulator.snapshot()
+                        updateMessage(placeholderId) { cur ->
+                            cur.copy(
+                                text = snap.visibleContent,
+                                reasoning = snap.reasoning.ifBlank { null },
+                                isThinking = snap.inThinkingBlock ||
+                                    (snap.visibleContent.isBlank() && snap.reasoning.isNotBlank())
+                            )
+                        }
+                    }
+                }) {
+                    is AiResult.Ok -> {
+                        val cleaned = AiResponseSanitizer.sanitize(
+                            rawContent = result.value.content,
+                            rawReasoningContent = result.value.reasoning
+                        )
+                        val finalBody = if (cleaned.text.isNotEmpty()) {
+                            cleaned.text
+                        } else if (cleaned.reasoningOnlyFallback) {
+                            AiResponseSanitizer.REASONING_ONLY_MESSAGE
+                        } else {
+                            "模型未返回有效正文内容，请稍后重试。"
+                        }
+                        updateMessage(placeholderId) { cur ->
+                            cur.copy(
+                                text = finalBody,
+                                reasoning = cleaned.reasoning ?: cur.reasoning,
+                                isStreaming = false,
+                                isThinking = false,
+                                isError = cleaned.text.isEmpty(),
+                                sourceQuestion = question
+                            )
+                        }
+                    }
+                    is AiResult.Error -> {
+                        val snap = accumulator.snapshot()
+                        updateMessage(placeholderId) { cur ->
+                            if (snap.visibleContent.isNotBlank()) {
+                                cur.copy(
+                                    text = "${snap.visibleContent}\n\n（连接中断：${result.message}）",
+                                    reasoning = snap.reasoning.ifBlank { cur.reasoning },
+                                    isStreaming = false,
+                                    isThinking = false,
+                                    isError = true,
+                                    sourceQuestion = question
+                                )
+                            } else {
+                                cur.copy(
+                                    text = result.message,
+                                    isStreaming = false,
+                                    isThinking = false,
+                                    isError = true,
+                                    sourceQuestion = question
+                                )
+                            }
+                        }
+                    }
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                updateMessage(placeholderId) { cur ->
+                    cur.copy(
+                        text = t.message?.takeIf { it.isNotBlank() } ?: "生成失败，请检查网络或配置后重试",
+                        isStreaming = false,
+                        isThinking = false,
+                        isError = true,
+                        sourceQuestion = question
+                    )
+                }
+            } finally {
+                if (streamJob === selfJob) {
+                    _busy.value = false
+                    streamJob = null
+                }
+            }
+        }
+        selfJob = job
+        streamJob = job
+        job.start()
+    }
+
+    private fun buildHistoryMessages(): List<AiChatMessage> {
+        return _messages.value
+            .asSequence()
+            .filter {
+                it.role != AssistantMsgRole.WELCOME &&
+                    !it.isStreaming &&
+                    !it.isError &&
+                    it.text.isNotBlank()
+            }
+            .map { msg ->
+                AiChatMessage(
+                    role = if (msg.role == AssistantMsgRole.USER) AiChatRole.USER else AiChatRole.ASSISTANT,
+                    content = msg.text.take(MAX_HISTORY_MSG_CHARS)
+                )
+            }
+            .toList()
+            .takeLast(MAX_HISTORY_MESSAGES)
+    }
+
+    private fun updateMessage(
+        id: Long,
+        transform: (AssistantChatMessage) -> AssistantChatMessage
+    ) {
+        _messages.value = _messages.value.map { msg ->
+            if (msg.id == id) transform(msg) else msg
+        }
+    }
+
+    private fun createWelcomeMessage(): AssistantChatMessage {
+        val online = isOnlineReady()
+        val modelName = ai.model.value.trim().ifEmpty { ai.activePreset.value.defaultModel }
+        val text = if (online) {
+            "你好，我是**屏迹助手**，当前已接入 **$modelName**（联网回答）。\n\n" +
+                "我会随问题自动附带一份精简脱敏的使用快照（可在右上角查看范围），你可以直接问：\n" +
+                "- 「这周比上周多用了多少？」\n" +
+                "- 「最近哪天熬夜最晚？」\n" +
+                "- 「帮我看看时间怎么分布更合理」"
+        } else {
+            "你好，我是**屏迹助手**，当前处于 **本机问答 · 不联网** 模式，所有问题直接在本地数据中即时查询。\n\n" +
+                "你可以试试点击下方快捷问题，或直接问：\n" +
+                "- 「今天用了多久？」\n" +
+                "- 「本周微信用了多久？」\n" +
+                "- 「时间都花在哪了？」"
+        }
+        return AssistantChatMessage(
+            id = nextId.getAndIncrement(),
+            role = AssistantMsgRole.WELCOME,
+            text = text,
+            modelLabel = if (online) modelName else null
+        )
+    }
+
+    companion object {
+        private const val MAX_HISTORY_MESSAGES = 6
+        private const val MAX_HISTORY_MSG_CHARS = 600
+    }
+}

@@ -47,6 +47,13 @@ data class AiSummaryOutcome(
     val reasoning: String? = null
 )
 
+enum class AiChatRole { USER, ASSISTANT }
+
+data class AiChatMessage(
+    val role: AiChatRole,
+    val content: String
+)
+
 sealed interface AiResult<out T> {
     data class Ok<T>(val value: T) : AiResult<T>
     data class Error(val message: String) : AiResult<Nothing>
@@ -66,6 +73,26 @@ interface AiProvider {
     ): AiResult<AiSummaryOutcome> = when (val result = summarize(config, prompt)) {
         is AiResult.Ok -> AiResult.Ok(AiSummaryOutcome(content = result.value))
         is AiResult.Error -> result
+    }
+
+    suspend fun chatStream(
+        config: AiRequestConfig,
+        systemPrompt: String,
+        messages: List<AiChatMessage>,
+        onDelta: suspend (AiStreamDelta) -> Unit
+    ): AiResult<AiSummaryOutcome> {
+        val lastUser = messages.lastOrNull { it.role == AiChatRole.USER && it.content.isNotBlank() }?.content
+            ?: messages.lastOrNull { it.content.isNotBlank() }?.content
+            ?: ""
+        return summarizeStream(
+            config = config,
+            prompt = AiPromptPayload(
+                systemPrompt = systemPrompt,
+                userPrompt = lastUser,
+                clipboardText = lastUser
+            ),
+            onDelta = onDelta
+        )
     }
 }
 
@@ -251,6 +278,61 @@ class OpenAiCompatibleAiProvider internal constructor(
             return AiResult.Error(mapRequestBuildError(t, trimmedKey))
         } ?: return AiResult.Error("接口地址或模型名称无效，请检查后重试")
 
+        return executeStreamingRequest(
+            protocol = config.protocol,
+            request = request,
+            trimmedKey = trimmedKey,
+            onDelta = onDelta
+        )
+    }
+
+    override suspend fun chatStream(
+        config: AiRequestConfig,
+        systemPrompt: String,
+        messages: List<AiChatMessage>,
+        onDelta: suspend (AiStreamDelta) -> Unit
+    ): AiResult<AiSummaryOutcome> {
+        val validation = validateConfig(config, requireModel = true)
+        if (validation != null) return validation
+        val cleanMessages = messages.mapNotNull { msg ->
+            val trimmed = msg.content.trim()
+            if (trimmed.isEmpty()) null else AiChatMessage(msg.role, trimmed)
+        }
+        if (cleanMessages.isEmpty()) {
+            return AiResult.Error("请输入要咨询的问题")
+        }
+
+        val trimmedUrl = config.baseUrl.trim()
+        val trimmedModel = config.model.trim()
+        val trimmedKey = config.apiKey.trim()
+        val request = runCatching {
+            buildChatRequest(
+                protocol = config.protocol,
+                baseUrl = trimmedUrl,
+                model = trimmedModel,
+                apiKey = trimmedKey,
+                systemPrompt = systemPrompt.trim(),
+                messages = cleanMessages,
+                stream = true
+            )
+        }.getOrElse { t ->
+            return AiResult.Error(mapRequestBuildError(t, trimmedKey))
+        } ?: return AiResult.Error("接口地址或模型名称无效，请检查后重试")
+
+        return executeStreamingRequest(
+            protocol = config.protocol,
+            request = request,
+            trimmedKey = trimmedKey,
+            onDelta = onDelta
+        )
+    }
+
+    private suspend fun executeStreamingRequest(
+        protocol: AiApiProtocol,
+        request: Request,
+        trimmedKey: String,
+        onDelta: suspend (AiStreamDelta) -> Unit
+    ): AiResult<AiSummaryOutcome> {
         return withContext(Dispatchers.IO) {
             val call = streamingClient.newCall(request)
             val completionHandle = currentCoroutineContext()[Job]?.invokeOnCompletion {
@@ -282,7 +364,7 @@ class OpenAiCompatibleAiProvider internal constructor(
                                 "接口返回内容过大（超过 1 MB），请检查接口配置"
                             )
                         val parsed = parseNonStreamingResponse(
-                            protocol = config.protocol,
+                            protocol = protocol,
                             rawBody = rawBody,
                             apiKey = trimmedKey,
                             isConnectionTest = false
@@ -299,7 +381,7 @@ class OpenAiCompatibleAiProvider internal constructor(
                     }
 
                     readSseStream(
-                        protocol = config.protocol,
+                        protocol = protocol,
                         source = source,
                         apiKey = trimmedKey,
                         onDelta = onDelta
@@ -344,76 +426,130 @@ class OpenAiCompatibleAiProvider internal constructor(
         apiKey: String,
         prompt: AiPromptPayload,
         stream: Boolean
+    ): Request? = buildChatRequest(
+        protocol = protocol,
+        baseUrl = baseUrl,
+        model = model,
+        apiKey = apiKey,
+        systemPrompt = prompt.systemPrompt,
+        messages = listOf(AiChatMessage(AiChatRole.USER, prompt.userPrompt)),
+        stream = stream
+    )
+
+    private fun buildChatRequest(
+        protocol: AiApiProtocol,
+        baseUrl: String,
+        model: String,
+        apiKey: String,
+        systemPrompt: String,
+        messages: List<AiChatMessage>,
+        stream: Boolean
     ): Request? {
         return when (protocol) {
-        AiApiProtocol.OPENAI_COMPATIBLE -> {
-            val targetUrl = resolveChatCompletionsUrl(baseUrl) ?: return null
-            val body = buildJsonObject {
-                put("model", model)
-                if (stream) put("stream", true)
-                put(
-                    "messages",
-                    buildJsonArray {
-                        if (prompt.systemPrompt.isNotBlank()) {
-                            addJsonObject {
-                                put("role", "system")
-                                put("content", prompt.systemPrompt)
+            AiApiProtocol.OPENAI_COMPATIBLE -> {
+                val targetUrl = resolveChatCompletionsUrl(baseUrl) ?: return null
+                val body = buildJsonObject {
+                    put("model", model)
+                    if (stream) put("stream", true)
+                    put(
+                        "messages",
+                        buildJsonArray {
+                            if (systemPrompt.isNotBlank()) {
+                                addJsonObject {
+                                    put("role", "system")
+                                    put("content", systemPrompt)
+                                }
+                            }
+                            messages.forEach { msg ->
+                                addJsonObject {
+                                    put(
+                                        "role",
+                                        if (msg.role == AiChatRole.USER) "user" else "assistant"
+                                    )
+                                    put("content", msg.content)
+                                }
                             }
                         }
-                        addJsonObject {
-                            put("role", "user")
-                            put("content", prompt.userPrompt)
-                        }
+                    )
+                }.toString()
+                buildAuthorizedPost(targetUrl, protocol, apiKey, body, acceptSse = stream)
+            }
+            AiApiProtocol.GEMINI_NATIVE -> {
+                val targetUrl = resolveGeminiGenerateUrl(baseUrl, model, stream = stream) ?: return null
+                val body = buildJsonObject {
+                    if (systemPrompt.isNotBlank()) {
+                        put(
+                            "systemInstruction",
+                            buildJsonObject {
+                                put("parts", buildJsonArray { addJsonObject { put("text", systemPrompt) } })
+                            }
+                        )
                     }
-                )
-            }.toString()
-            buildAuthorizedPost(targetUrl, protocol, apiKey, body, acceptSse = stream)
-        }
-        AiApiProtocol.GEMINI_NATIVE -> {
-            val targetUrl = resolveGeminiGenerateUrl(baseUrl, model, stream = stream) ?: return null
-            val body = buildJsonObject {
-                if (prompt.systemPrompt.isNotBlank()) {
                     put(
-                        "systemInstruction",
-                        buildJsonObject {
-                            put("parts", buildJsonArray { addJsonObject { put("text", prompt.systemPrompt) } })
+                        "contents",
+                        buildJsonArray {
+                            messages.forEach { msg ->
+                                addJsonObject {
+                                    put(
+                                        "role",
+                                        if (msg.role == AiChatRole.USER) "user" else "model"
+                                    )
+                                    put("parts", buildJsonArray { addJsonObject { put("text", msg.content) } })
+                                }
+                            }
                         }
                     )
-                }
-                put(
-                    "contents",
-                    buildJsonArray {
-                        addJsonObject {
-                            put("role", "user")
-                            put("parts", buildJsonArray { addJsonObject { put("text", prompt.userPrompt) } })
-                        }
+                }.toString()
+                buildAuthorizedPost(targetUrl, protocol, apiKey, body, acceptSse = stream)
+            }
+            AiApiProtocol.ANTHROPIC_NATIVE -> {
+                val targetUrl = resolveAnthropicMessagesUrl(baseUrl) ?: return null
+                val normalized = normalizeAnthropicMessages(messages)
+                if (normalized.isEmpty()) return null
+                val body = buildJsonObject {
+                    put("model", model)
+                    put("max_tokens", ANTHROPIC_MAX_TOKENS)
+                    if (stream) put("stream", true)
+                    if (systemPrompt.isNotBlank()) {
+                        put("system", systemPrompt)
                     }
-                )
-            }.toString()
-            buildAuthorizedPost(targetUrl, protocol, apiKey, body, acceptSse = stream)
-        }
-        AiApiProtocol.ANTHROPIC_NATIVE -> {
-            val targetUrl = resolveAnthropicMessagesUrl(baseUrl) ?: return null
-            val body = buildJsonObject {
-                put("model", model)
-                put("max_tokens", ANTHROPIC_MAX_TOKENS)
-                if (stream) put("stream", true)
-                if (prompt.systemPrompt.isNotBlank()) {
-                    put("system", prompt.systemPrompt)
-                }
-                put(
-                    "messages",
-                    buildJsonArray {
-                        addJsonObject {
-                            put("role", "user")
-                            put("content", prompt.userPrompt)
+                    put(
+                        "messages",
+                        buildJsonArray {
+                            normalized.forEach { msg ->
+                                addJsonObject {
+                                    put(
+                                        "role",
+                                        if (msg.role == AiChatRole.USER) "user" else "assistant"
+                                    )
+                                    put("content", msg.content)
+                                }
+                            }
                         }
-                    }
-                )
-            }.toString()
+                    )
+                }.toString()
                 buildAuthorizedPost(targetUrl, protocol, apiKey, body, acceptSse = stream)
             }
         }
+    }
+
+    private fun normalizeAnthropicMessages(raw: List<AiChatMessage>): List<AiChatMessage> {
+        val merged = mutableListOf<AiChatMessage>()
+        raw.forEach { msg ->
+            val trimmed = msg.content.trim()
+            if (trimmed.isEmpty()) return@forEach
+            val prev = merged.lastOrNull()
+            if (prev == null) {
+                if (msg.role == AiChatRole.USER) {
+                    merged += AiChatMessage(AiChatRole.USER, trimmed)
+                }
+            } else if (prev.role == msg.role) {
+                merged[merged.lastIndex] = prev.copy(content = "${prev.content}\n\n$trimmed")
+            } else {
+                merged += AiChatMessage(msg.role, trimmed)
+            }
+        }
+        return merged
     }
 
     private fun buildAuthorizedPost(

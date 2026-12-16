@@ -83,6 +83,8 @@ fun BackupGroup(
     onMonthVisible: (YearMonth) -> Unit = {},
     cloudSummary: String = "",
     onOpenCloudSync: () -> Unit = {},
+    currentDeviceLabel: String = "本机",
+    onOpenDevicePanel: () -> Unit = {},
     onNotice: (String) -> Unit
 ) {
     val palette = LocalFreshPalette.current
@@ -215,6 +217,13 @@ fun BackupGroup(
             label = "云端同步（WebDAV）",
             value = cloudSummary,
             onClick = onOpenCloudSync
+        )
+
+        Box(Modifier.fillMaxWidth().height(1.dp).background(palette.track))
+        ActionRow(
+            label = "切换设备与多设备合并",
+            value = currentDeviceLabel,
+            onClick = onOpenDevicePanel
         )
     }
 
