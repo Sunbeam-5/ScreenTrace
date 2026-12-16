@@ -19,6 +19,7 @@ import com.screentrace.app.contract.PullResult
 import com.screentrace.app.contract.StreakInfo
 import com.screentrace.app.contract.Summary
 import com.screentrace.app.contract.UsageRepository
+import com.screentrace.app.ui.AssistantController
 import java.time.LocalDate
 import java.time.YearMonth
 import kotlinx.coroutines.test.runTest
@@ -301,5 +302,19 @@ class LocalAssistantEngineTest {
         val yearHandoff = engine.answer("帮我解读一下本年的使用情况", dailyGoalMin = 240)
         assertEquals(LocalIntent.TOTAL_USAGE, yearHandoff.intent)
         assertTrue(yearHandoff.text.contains("本年累计亮屏"))
+    }
+
+    @Test
+    fun `all offline quick prompts route to supported local intents`() = runTest {
+        val repo = FakeLocalAssistantRepository(today)
+        val engine = LocalAssistantEngine(repo) { today }
+
+        assertTrue(AssistantController.OFFLINE_QUICK_PROMPTS.size >= 8)
+        AssistantController.OFFLINE_QUICK_PROMPTS.forEach { prompt ->
+            val ans = engine.answer(prompt, dailyGoalMin = 240)
+            assertTrue("Prompt '$prompt' routed to UNSUPPORTED", ans.intent != LocalIntent.UNSUPPORTED)
+            assertFalse("Prompt '$prompt' should not suggest online fallback", ans.suggestOnlineAi)
+            assertTrue("Prompt '$prompt' produced blank answer", ans.text.isNotBlank())
+        }
     }
 }

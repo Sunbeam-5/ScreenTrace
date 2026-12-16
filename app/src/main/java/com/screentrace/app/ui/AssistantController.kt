@@ -95,21 +95,9 @@ internal class AssistantController(
     }
 
     fun quickPrompts(): List<String> = if (isOnlineReady()) {
-        listOf(
-            "这周趋势怎么样？",
-            "今天用了多久？",
-            "最近熬夜多吗？",
-            "帮我看看时间怎么省",
-            "目标还剩多少？"
-        )
+        ONLINE_QUICK_PROMPTS
     } else {
-        listOf(
-            "今天用了多久？",
-            "目标还剩多少？",
-            "时间都花哪了？",
-            "最近熬夜多吗？",
-            "解锁和通知多吗？"
-        )
+        OFFLINE_QUICK_PROMPTS
     }
 
     fun hasUserConversation(): Boolean =
@@ -525,5 +513,29 @@ internal class AssistantController(
         private const val MAX_HISTORY_MESSAGES = 6
         private const val MAX_HISTORY_MSG_CHARS = 600
         private const val STREAM_UI_THROTTLE_NS = 40_000_000L
+
+        internal val OFFLINE_QUICK_PROMPTS: List<String> = listOf(
+            "今天用了多久？",
+            "目标还剩多少？",
+            "时间都花哪了？",
+            "昨天用了多久？",
+            "这周趋势怎么样？",
+            "最近熬夜多吗？",
+            "解锁和通知多吗？",
+            "本月用了多久？",
+            "上周用了多久？"
+        )
+
+        internal val ONLINE_QUICK_PROMPTS: List<String> = listOf(
+            "这周比上周多用了多少？",
+            "哪天熬夜最晚？",
+            "帮我看看时间怎么省",
+            "今天用了多久？",
+            "目标还剩多少？",
+            "时间都花哪了？",
+            "解锁和通知多吗？",
+            "给我一个明日减屏计划",
+            "本月使用节奏怎么样？"
+        )
     }
 }

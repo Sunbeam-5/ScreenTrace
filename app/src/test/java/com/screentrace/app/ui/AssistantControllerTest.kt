@@ -359,4 +359,40 @@ class AssistantControllerTest {
             Dispatchers.resetMain()
         }
     }
+
+    @Test
+    fun `quickPrompts exposes curated scrollable sets for both offline and online modes`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        try {
+            val context: Context = ApplicationProvider.getApplicationContext()
+            val prefsFile = File(context.filesDir, "asst_prompts_${System.nanoTime()}.preferences_pb")
+            val store = SettingsStore(PreferenceDataStoreFactory.create(scope = backgroundScope) { prefsFile })
+            val aiScope = TestScope(dispatcher + SupervisorJob())
+            val keyStore = AssistantTestKeyStore()
+            val provider = FakeChatAiProvider()
+            val ai = AiAnalysisController(aiScope, store, keyStore, provider, onNotice = {})
+            ai.observeSettings(store)
+            advanceUntilIdle()
+
+            val controller = AssistantController(aiScope, FakeChatRepository(today), ai, provider, { today }, { 240 })
+
+            val offline = controller.quickPrompts()
+            assertEquals(AssistantController.OFFLINE_QUICK_PROMPTS, offline)
+            assertEquals(9, offline.size)
+            assertEquals(offline.distinct().size, offline.size)
+
+            ai.setEnabled(true)
+            ai.selectPreset(AiProviderPreset.DEEPSEEK)
+            ai.saveConfig("https://api.deepseek.com/v1", "deepseek-chat", "sk-test-prompts", AiApiProtocol.OPENAI_COMPATIBLE, null)
+            advanceUntilIdle()
+
+            val online = controller.quickPrompts()
+            assertEquals(AssistantController.ONLINE_QUICK_PROMPTS, online)
+            assertEquals(9, online.size)
+            assertEquals(online.distinct().size, online.size)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
 }

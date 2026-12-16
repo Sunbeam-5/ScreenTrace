@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -52,6 +53,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,15 +63,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
@@ -226,26 +233,49 @@ internal fun AssistantChatBody(
                 .padding(top = 8.dp, bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(
+            val quickPromptListState = rememberLazyListState()
+            val showLeftFade by remember { derivedStateOf { quickPromptListState.canScrollBackward } }
+            val showRightFade by remember { derivedStateOf { quickPromptListState.canScrollForward } }
+            LazyRow(
+                state = quickPromptListState,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                    .drawWithContent {
+                        drawContent()
+                        if ((showLeftFade || showRightFade) && size.width > 0f) {
+                            val fadeFrac = (28.dp.toPx() / size.width).coerceIn(0f, 0.18f)
+                            val leftStop = if (showLeftFade) fadeFrac else 0f
+                            val rightStop = if (showRightFade) 1f - fadeFrac else 1f
+                            drawRect(
+                                brush = Brush.horizontalGradient(
+                                    0f to if (showLeftFade) Color.Transparent else Color.Black,
+                                    leftStop to Color.Black,
+                                    rightStop to Color.Black,
+                                    1f to if (showRightFade) Color.Transparent else Color.Black
+                                ),
+                                blendMode = BlendMode.DstIn
+                            )
+                        }
+                    },
+                contentPadding = PaddingValues(start = 16.dp, end = 24.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                quickPrompts.forEach { prompt ->
+                items(quickPrompts, key = { it }) { prompt ->
                     Box(
                         modifier = Modifier
                             .clip(CircleShape)
                             .background(palette.panelSurface)
                             .border(1.dp, palette.outline.copy(alpha = 0.24f), CircleShape)
                             .clickable(enabled = !busy) { onSend(prompt) }
-                            .padding(horizontal = 12.dp, vertical = 7.dp)
+                            .padding(horizontal = 10.dp, vertical = 7.dp)
                     ) {
                         Text(
                             text = prompt,
                             style = FreshType.label,
-                            color = palette.onSurface
+                            color = palette.onSurface,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
