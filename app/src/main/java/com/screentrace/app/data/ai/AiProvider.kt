@@ -476,6 +476,8 @@ class OpenAiCompatibleAiProvider internal constructor(
             }
             AiApiProtocol.GEMINI_NATIVE -> {
                 val targetUrl = resolveGeminiGenerateUrl(baseUrl, model, stream = stream) ?: return null
+                val normalized = normalizeAlternatingMessages(messages)
+                if (normalized.isEmpty()) return null
                 val body = buildJsonObject {
                     if (systemPrompt.isNotBlank()) {
                         put(
@@ -488,7 +490,7 @@ class OpenAiCompatibleAiProvider internal constructor(
                     put(
                         "contents",
                         buildJsonArray {
-                            messages.forEach { msg ->
+                            normalized.forEach { msg ->
                                 addJsonObject {
                                     put(
                                         "role",
@@ -504,7 +506,7 @@ class OpenAiCompatibleAiProvider internal constructor(
             }
             AiApiProtocol.ANTHROPIC_NATIVE -> {
                 val targetUrl = resolveAnthropicMessagesUrl(baseUrl) ?: return null
-                val normalized = normalizeAnthropicMessages(messages)
+                val normalized = normalizeAlternatingMessages(messages)
                 if (normalized.isEmpty()) return null
                 val body = buildJsonObject {
                     put("model", model)
@@ -533,7 +535,7 @@ class OpenAiCompatibleAiProvider internal constructor(
         }
     }
 
-    private fun normalizeAnthropicMessages(raw: List<AiChatMessage>): List<AiChatMessage> {
+    private fun normalizeAlternatingMessages(raw: List<AiChatMessage>): List<AiChatMessage> {
         val merged = mutableListOf<AiChatMessage>()
         raw.forEach { msg ->
             val trimmed = msg.content.trim()

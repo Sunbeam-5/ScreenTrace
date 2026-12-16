@@ -40,6 +40,7 @@ data class AssistantChatMessage(
     val isStreaming: Boolean = false,
     val isThinking: Boolean = false,
     val isError: Boolean = false,
+    val isOfflineLocal: Boolean = false,
     val highlightedApps: List<AssistantAppChip> = emptyList(),
     val suggestOnlineAi: Boolean = false,
     val sourceQuestion: String? = null,
@@ -81,6 +82,7 @@ internal class AssistantController(
     val busy: State<Boolean> = _busy
 
     private var streamJob: Job? = null
+    private var previewJob: Job? = null
     private var pendingPeriodContext: PeriodSummary? = null
 
     fun isOnlineReady(): Boolean = ai.isOnlineReady() && provider != null
@@ -123,6 +125,9 @@ internal class AssistantController(
     }
 
     fun openWithPeriod(period: PeriodSummary) {
+        if (_busy.value) {
+            stopGenerating()
+        }
         pendingPeriodContext = period
         sendMessage("帮我解读一下${period.title}（${period.subtitle}）的使用情况")
     }
@@ -145,6 +150,8 @@ internal class AssistantController(
     }
 
     fun confirmPrivacyAndSend() {
+        previewJob?.cancel()
+        previewJob = null
         val preview = _privacyPreview.value ?: return
         _privacyPreview.value = null
         ai.setPrivacyConfirmed(true)
@@ -159,6 +166,8 @@ internal class AssistantController(
     }
 
     fun dismissPrivacyPreview() {
+        previewJob?.cancel()
+        previewJob = null
         _privacyPreview.value = null
     }
 
@@ -196,6 +205,8 @@ internal class AssistantController(
 
     fun clearConversation() {
         stopGenerating()
+        previewJob?.cancel()
+        previewJob = null
         pendingPeriodContext = null
         _privacyPreview.value = null
         _messages.value = listOf(createWelcomeMessage())
@@ -218,37 +229,50 @@ internal class AssistantController(
     }
 
     private fun openPreviewInternal(question: String?, isFirstConsent: Boolean) {
-        scope.launch {
-            val snapshot = runCatching {
-                AssistantContextBuilder.buildSnapshot(
-                    repository = repository,
-                    today = todayProvider(),
-                    dailyGoalMin = dailyGoalMinProvider(),
-                    includeAppNames = ai.includeAppNames.value,
-                    focusPeriod = pendingPeriodContext,
-                    questionHint = question
-                )
-            }.getOrNull() ?: return@launch
-            _privacyPreview.value = AssistantDataScopePreview(
-                snapshot = snapshot,
-                pendingQuestion = question,
-                isFirstConsent = isFirstConsent
-            )
+        previewJob?.cancel()
+        var selfJob: Job? = null
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            try {
+                val snapshot = runCatching {
+                    AssistantContextBuilder.buildSnapshot(
+                        repository = repository,
+                        today = todayProvider(),
+                        dailyGoalMin = dailyGoalMinProvider(),
+                        includeAppNames = ai.includeAppNames.value,
+                        focusPeriod = pendingPeriodContext,
+                        questionHint = question
+                    )
+                }.getOrNull() ?: return@launch
+                if (previewJob === selfJob) {
+                    _privacyPreview.value = AssistantDataScopePreview(
+                        snapshot = snapshot,
+                        pendingQuestion = question,
+                        isFirstConsent = isFirstConsent
+                    )
+                }
+            } finally {
+                if (previewJob === selfJob) previewJob = null
+            }
         }
+        selfJob = job
+        previewJob = job
+        job.start()
     }
 
     private fun dispatchOffline(question: String) {
         val userMsg = AssistantChatMessage(
             id = nextId.getAndIncrement(),
             role = AssistantMsgRole.USER,
-            text = question
+            text = question,
+            isOfflineLocal = true
         )
         val placeholderId = nextId.getAndIncrement()
         val loadingMsg = AssistantChatMessage(
             id = placeholderId,
             role = AssistantMsgRole.ASSISTANT,
             text = "",
-            isStreaming = true
+            isStreaming = true,
+            isOfflineLocal = true
         )
         _messages.value = _messages.value + userMsg + loadingMsg
         _busy.value = true
@@ -339,6 +363,9 @@ internal class AssistantController(
                 )
                 val allMessages = historySnapshot + AiChatMessage(AiChatRole.USER, question)
 
+                var lastUiPublishNs = 0L
+                var prevHadVisible = false
+                var prevThinking = false
                 when (val result = activeProvider.chatStream(
                     config = config,
                     systemPrompt = systemPrompt,
@@ -350,13 +377,22 @@ internal class AssistantController(
                             reasoningChunk = delta.reasoningChunk
                         )
                         val snap = accumulator.snapshot()
-                        updateMessage(placeholderId) { cur ->
-                            cur.copy(
-                                text = snap.visibleContent,
-                                reasoning = snap.reasoning.ifBlank { null },
-                                isThinking = snap.inThinkingBlock ||
-                                    (snap.visibleContent.isBlank() && snap.reasoning.isNotBlank())
-                            )
+                        val nowThinking = snap.inThinkingBlock ||
+                            (snap.visibleContent.isBlank() && snap.reasoning.isNotBlank())
+                        val nowHasVisible = snap.visibleContent.isNotEmpty()
+                        val nowNs = System.nanoTime()
+                        val immediate = (!prevHadVisible && nowHasVisible) || (nowThinking != prevThinking)
+                        if (immediate || nowNs - lastUiPublishNs >= STREAM_UI_THROTTLE_NS) {
+                            lastUiPublishNs = nowNs
+                            prevHadVisible = nowHasVisible
+                            prevThinking = nowThinking
+                            updateMessage(placeholderId) { cur ->
+                                cur.copy(
+                                    text = snap.visibleContent,
+                                    reasoning = snap.reasoning.ifBlank { null },
+                                    isThinking = nowThinking
+                                )
+                            }
                         }
                     }
                 }) {
@@ -432,12 +468,14 @@ internal class AssistantController(
     }
 
     private fun buildHistoryMessages(): List<AiChatMessage> {
+        val includeNames = ai.includeAppNames.value
         return _messages.value
             .asSequence()
             .filter {
                 it.role != AssistantMsgRole.WELCOME &&
                     !it.isStreaming &&
                     !it.isError &&
+                    (includeNames || !it.isOfflineLocal) &&
                     it.text.isNotBlank()
             }
             .map { msg ->
@@ -486,5 +524,6 @@ internal class AssistantController(
     companion object {
         private const val MAX_HISTORY_MESSAGES = 6
         private const val MAX_HISTORY_MSG_CHARS = 600
+        private const val STREAM_UI_THROTTLE_NS = 40_000_000L
     }
 }

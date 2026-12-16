@@ -168,9 +168,17 @@ internal fun AssistantChatBody(
     var inputText by rememberSaveable { mutableStateOf("") }
 
     val lastMsg = messages.lastOrNull()
-    LaunchedEffect(messages.size, lastMsg?.text?.length, lastMsg?.reasoning?.length) {
+    LaunchedEffect(messages.size) {
         if (messages.isNotEmpty()) {
             listState.animateScrollToItem(messages.lastIndex)
+        }
+    }
+    LaunchedEffect(lastMsg?.text?.length, lastMsg?.reasoning?.length) {
+        if (messages.isNotEmpty() && lastMsg?.isStreaming == true) {
+            val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            if (lastVisible >= messages.lastIndex - 1) {
+                listState.scrollToItem(messages.lastIndex)
+            }
         }
     }
 

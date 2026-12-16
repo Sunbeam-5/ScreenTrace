@@ -8,6 +8,10 @@ import com.screentrace.app.contract.PeriodSummaryCalculator
 import com.screentrace.app.contract.PeriodType
 import java.time.LocalDate
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
@@ -546,5 +550,42 @@ class OpenAiCompatibleAiProviderTest {
         val bodyAnt = reqAnt.body.readUtf8()
         assertTrue(bodyAnt.contains("\"system\":\"系统快照\""))
         assertTrue(bodyAnt.contains("\"role\":\"assistant\""))
+    }
+
+    @Test
+    fun `gemini chatStream normalizes leading assistant and merges consecutive same-role turns`() = runTest {
+        val sseGemini = """
+            data: {"candidates":[{"content":{"parts":[{"text":"规范化成功。"}]}}]}
+
+        """.trimIndent()
+        server.enqueue(MockResponse().setResponseCode(200).addHeader("Content-Type", "text/event-stream").setBody(sseGemini))
+
+        val provider = OpenAiCompatibleAiProvider(
+            client = OpenAiCompatibleAiProvider.defaultClient(),
+            allowInsecureForTest = true
+        )
+        val messyHistory = listOf(
+            AiChatMessage(AiChatRole.ASSISTANT, "被截断遗留的首条助手消息"),
+            AiChatMessage(AiChatRole.USER, "问题一"),
+            AiChatMessage(AiChatRole.USER, "补充问题一"),
+            AiChatMessage(AiChatRole.ASSISTANT, "回答一"),
+            AiChatMessage(AiChatRole.USER, "追问二")
+        )
+
+        val res = provider.chatStream(
+            AiRequestConfig(server.url("/v1beta").toString(), "gemini-2.5-flash", "AIza-norm", AiApiProtocol.GEMINI_NATIVE),
+            systemPrompt = "系统快照",
+            messages = messyHistory
+        ) {}
+        assertTrue(res is AiResult.Ok)
+
+        val bodyJson = Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
+        val contents = bodyJson["contents"]!!.jsonArray
+        assertEquals(3, contents.size)
+        assertEquals("user", contents[0].jsonObject["role"]!!.jsonPrimitive.content)
+        val mergedText = contents[0].jsonObject["parts"]!!.jsonArray[0].jsonObject["text"]!!.jsonPrimitive.content
+        assertTrue(mergedText.contains("问题一") && mergedText.contains("补充问题一"))
+        assertEquals("model", contents[1].jsonObject["role"]!!.jsonPrimitive.content)
+        assertEquals("user", contents[2].jsonObject["role"]!!.jsonPrimitive.content)
     }
 }

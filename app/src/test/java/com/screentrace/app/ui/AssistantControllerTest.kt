@@ -13,6 +13,8 @@ import com.screentrace.app.contract.ExtremesInfo
 import com.screentrace.app.contract.HourBucket
 import com.screentrace.app.contract.MetricDetail
 import com.screentrace.app.contract.MetricKind
+import com.screentrace.app.contract.PeriodSummaryCalculator
+import com.screentrace.app.contract.PeriodType
 import com.screentrace.app.contract.PullResult
 import com.screentrace.app.contract.StreakInfo
 import com.screentrace.app.contract.Summary
@@ -92,18 +94,22 @@ private class FakeChatAiProvider : AiProvider {
 }
 
 private class FakeChatRepository(private val today: LocalDate) : UsageRepository {
+    var summaryGate: CompletableDeferred<Unit>? = null
     override suspend fun hasAnyData(): Boolean = true
     override suspend fun hasDataIn(selection: DateSelection): Boolean = true
-    override suspend fun summary(selection: DateSelection): Summary = Summary(
-        selection = selection,
-        totalDays = selection.days,
-        recordedDays = selection.days,
-        hasAnyRecord = true,
-        totalScreenUnlockMin = 150,
-        averageScreenUnlockMin = 150,
-        averageUnlocks = 25,
-        longestSessionMin = 40
-    )
+    override suspend fun summary(selection: DateSelection): Summary {
+        summaryGate?.await()
+        return Summary(
+            selection = selection,
+            totalDays = selection.days,
+            recordedDays = selection.days,
+            hasAnyRecord = true,
+            totalScreenUnlockMin = 150,
+            averageScreenUnlockMin = 150,
+            averageUnlocks = 25,
+            longestSessionMin = 40
+        )
+    }
     override suspend fun dailyTrend(selection: DateSelection): List<DailyPoint> = listOf(
         DailyPoint(today, 150, recorded = true, dayQuality = DayQuality.EXACT, isToday = true)
     )
@@ -256,6 +262,99 @@ class AssistantControllerTest {
             advanceUntilIdle()
             assertFalse(controller.busy.value)
             assertFalse(controller.messages.value.last().isStreaming)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun `offline history with app names is omitted from online history when includeAppNames is false`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        try {
+            val context: Context = ApplicationProvider.getApplicationContext()
+            val prefsFile = File(context.filesDir, "asst_leak_${System.nanoTime()}.preferences_pb")
+            val store = SettingsStore(PreferenceDataStoreFactory.create(scope = backgroundScope) { prefsFile })
+            val aiScope = TestScope(dispatcher + SupervisorJob())
+            val keyStore = AssistantTestKeyStore()
+            val provider = FakeChatAiProvider()
+            val ai = AiAnalysisController(aiScope, store, keyStore, provider, onNotice = {})
+            ai.observeSettings(store)
+            advanceUntilIdle()
+
+            val controller = AssistantController(aiScope, FakeChatRepository(today), ai, provider, { today }, { 240 })
+            controller.sendMessage("今天时间都花哪了？")
+            advanceUntilIdle()
+            assertTrue(controller.messages.value.last().text.contains("微信"))
+
+            // 开启联网 AI，但保持 includeAppNames = false
+            ai.setEnabled(true)
+            ai.setPrivacyConfirmed(true)
+            ai.saveConfig("https://api.deepseek.com/v1", "deepseek-chat", "sk-test-redact", AiApiProtocol.OPENAI_COMPATIBLE, null)
+            advanceUntilIdle()
+
+            controller.sendMessage("帮我分析趋势")
+            advanceUntilIdle()
+            assertEquals(1, provider.chatCalls)
+            val sent = provider.seenHistories.single()
+            assertEquals(1, sent.size)
+            assertFalse("Offline reply leaked real app name!", sent.any { it.content.contains("微信") })
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun `dismissing preview cancels pending snapshot job and openWithPeriod interrupts active stream`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        try {
+            val context: Context = ApplicationProvider.getApplicationContext()
+            val prefsFile = File(context.filesDir, "asst_race_${System.nanoTime()}.preferences_pb")
+            val store = SettingsStore(PreferenceDataStoreFactory.create(scope = backgroundScope) { prefsFile })
+            val aiScope = TestScope(dispatcher + SupervisorJob())
+            val keyStore = AssistantTestKeyStore()
+            val provider = FakeChatAiProvider().apply {
+                blockUntil = CompletableDeferred()
+            }
+            val ai = AiAnalysisController(aiScope, store, keyStore, provider, onNotice = {})
+            ai.observeSettings(store)
+            advanceUntilIdle()
+
+            val gate = CompletableDeferred<Unit>()
+            val repo = FakeChatRepository(today).apply { summaryGate = gate }
+            val controller = AssistantController(aiScope, repo, ai, provider, { today }, { 240 })
+
+            controller.openDataScopePreview()
+            dispatcher.scheduler.runCurrent()
+            controller.dismissPrivacyPreview()
+            gate.complete(Unit)
+            advanceUntilIdle()
+            assertNull("Cancelled preview job reopened dialog!", controller.privacyPreview.value)
+
+            repo.summaryGate = null
+            ai.setEnabled(true)
+            ai.setPrivacyConfirmed(true)
+            ai.saveConfig("https://api.deepseek.com/v1", "deepseek-chat", "sk-test-race", AiApiProtocol.OPENAI_COMPATIBLE, null)
+            advanceUntilIdle()
+
+            controller.sendMessage("先问一个问题")
+            dispatcher.scheduler.runCurrent()
+            assertTrue(controller.busy.value)
+
+            provider.blockUntil = null
+            val period = PeriodSummaryCalculator.build(
+                type = PeriodType.WEEK,
+                today = today,
+                trend = listOf(DailyPoint(today, 150, recorded = true, dayQuality = DayQuality.EXACT)),
+                previousSummary = null,
+                apps = emptyList(),
+                hours = emptyList()
+            )
+            controller.openWithPeriod(period)
+            advanceUntilIdle()
+            assertEquals(2, provider.chatCalls)
+            assertTrue(controller.messages.value.any { it.text.contains("本周") && it.role == AssistantMsgRole.USER })
         } finally {
             Dispatchers.resetMain()
         }
