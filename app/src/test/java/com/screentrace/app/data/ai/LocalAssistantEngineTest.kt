@@ -252,4 +252,54 @@ class LocalAssistantEngineTest {
         assertTrue(unsupported.suggestOnlineAi)
         assertTrue(unsupported.text.contains("本机问答 · 不联网"))
     }
+
+    @Test
+    fun `reconciles raw fallback app durations to match TodayScreen screen cap`() = runTest {
+        val cappedRepo = object : UsageRepository {
+            override suspend fun hasAnyData() = true
+            override suspend fun hasDataIn(selection: DateSelection) = true
+            override suspend fun summary(selection: DateSelection) = Summary(
+                selection = selection,
+                totalDays = 1,
+                recordedDays = 1,
+                hasAnyRecord = true,
+                totalScreenUnlockMin = 150,
+                averageScreenUnlockMin = null,
+                averageUnlocks = 0,
+                longestSessionMin = 15
+            )
+            override suspend fun dailyTrend(selection: DateSelection) = emptyList<DailyPoint>()
+            override suspend fun appRanking(selection: DateSelection, limit: Int) = listOf(
+                AppUsage(today, "pkg.a", "应用A", 150, 5, AppCategory.VIDEO),
+                AppUsage(today, "pkg.b", "应用B", 150, 5, AppCategory.TOOLS)
+            ).take(limit)
+            override suspend fun hourlyDistribution(selection: DateSelection) = emptyList<HourBucket>()
+            override suspend fun monthLevels(yearMonth: YearMonth) = emptyList<CalendarLevel>()
+            override suspend fun yearLevels(anchor: LocalDate, weeks: Int, lowThresholdMin: Int) = emptyList<CalendarLevel>()
+            override suspend fun streak(anchor: LocalDate) = StreakInfo(1, 1, today)
+            override suspend fun extremes(selection: DateSelection, lowThresholdMin: Int) = ExtremesInfo(today, 150, today, 150, 0)
+            override suspend fun metricDetail(metric: MetricKind, selection: DateSelection) = MetricDetail(metric, selection, false, 0, null, null, emptyList(), emptyList(), null, null, null)
+            override suspend fun pullLatest() = PullResult(true, "OK")
+        }
+        val engine = LocalAssistantEngine(cappedRepo) { today }
+
+        val ans = engine.answer("今天时间都花哪了？", dailyGoalMin = 240)
+        assertTrue(ans.text.contains("1小时15分钟"))
+        assertFalse(ans.text.contains("2小时30分钟"))
+        assertEquals(75, ans.highlightedApps.first().minutes)
+    }
+
+    @Test
+    fun `answers period handoff prompts locally for week and year`() = runTest {
+        val repo = FakeLocalAssistantRepository(today)
+        val engine = LocalAssistantEngine(repo) { today }
+
+        val weekHandoff = engine.answer("帮我解读一下本周（12月14日–12月20日 · 未结束（截至 12月16日））的使用情况", dailyGoalMin = 240)
+        assertEquals(LocalIntent.TOTAL_USAGE, weekHandoff.intent)
+        assertTrue(weekHandoff.text.contains("本周累计亮屏"))
+
+        val yearHandoff = engine.answer("帮我解读一下本年的使用情况", dailyGoalMin = 240)
+        assertEquals(LocalIntent.TOTAL_USAGE, yearHandoff.intent)
+        assertTrue(yearHandoff.text.contains("本年累计亮屏"))
+    }
 }

@@ -1521,11 +1521,12 @@ private fun detailOf(page: AppPage): AppPage? = when (page) {
     is AppPage.UnlockDetail -> page
     is AppPage.NotificationDetail -> page
     is AppPage.Period -> page
+    is AppPage.Assistant -> page
     is AppPage.AppCategories -> page
     is AppPage.CloudSync -> page
     is AppPage.AppDetail -> page
     is AppPage.ExcludedApps -> page
-    else -> null
+    AppPage.Today, AppPage.Stats, AppPage.Calendar -> null
 }
 
 /**

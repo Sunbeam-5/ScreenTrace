@@ -6,6 +6,7 @@ import com.screentrace.app.contract.PeriodSummary
 import com.screentrace.app.contract.PeriodSummaryCalculator
 import com.screentrace.app.contract.UsageCalculator
 import com.screentrace.app.contract.UsageRepository
+import com.screentrace.app.uikit.AppBreakdownMath
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -56,8 +57,14 @@ object AssistantContextBuilder {
         val thisWeekSummary = if (repository.hasDataIn(thisWeekSel)) repository.summary(thisWeekSel) else null
         val lastWeekSummary = if (repository.hasDataIn(lastWeekSel)) repository.summary(lastWeekSel) else null
 
-        val todayApps = repository.appRanking(todaySel, limit = 8)
-        val last7Apps = repository.appRanking(last7Sel, limit = 10)
+        val todayApps = AppBreakdownMath.reconcileToScreenCap(
+            repository.appRanking(todaySel, limit = Int.MAX_VALUE),
+            todaySummary.totalScreenUnlockMin
+        ).take(8)
+        val last7Apps = AppBreakdownMath.reconcileToScreenCap(
+            repository.appRanking(last7Sel, limit = Int.MAX_VALUE),
+            last7Summary.totalScreenUnlockMin
+        ).take(10)
         val unlockToday = repository.metricDetail(MetricKind.UNLOCK, todaySel)
         val notifToday = repository.metricDetail(MetricKind.NOTIFICATION, todaySel)
 

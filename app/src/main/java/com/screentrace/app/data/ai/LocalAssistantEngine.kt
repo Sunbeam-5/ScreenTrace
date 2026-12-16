@@ -6,6 +6,7 @@ import com.screentrace.app.contract.MetricKind
 import com.screentrace.app.contract.PeriodSummaryCalculator
 import com.screentrace.app.contract.UsageCalculator
 import com.screentrace.app.contract.UsageRepository
+import com.screentrace.app.uikit.AppBreakdownMath
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
@@ -121,7 +122,7 @@ class LocalAssistantEngine(
         val previous = window.previousSelection?.let { prevSel ->
             if (repository.hasDataIn(prevSel)) repository.summary(prevSel) else null
         }
-        val apps = repository.appRanking(window.selection, limit = 3)
+        val apps = reconciledApps(window.selection, summary.totalScreenUnlockMin).take(3)
         val isSingleDay = window.selection is DateSelection.Day
         val compare = UsageCalculator.compare(summary, previous, single = isSingleDay)
 
@@ -209,7 +210,7 @@ class LocalAssistantEngine(
             )
         }
         val summary = repository.summary(window.selection)
-        val ranking = repository.appRanking(window.selection, limit = 10)
+        val ranking = reconciledApps(window.selection, summary.totalScreenUnlockMin)
         if (ranking.isEmpty()) {
             return LocalAnswer(
                 intent = LocalIntent.APP_BREAKDOWN,
@@ -255,7 +256,8 @@ class LocalAssistantEngine(
                 text = "${window.label}暂无使用记录。"
             )
         }
-        val ranking = repository.appRanking(window.selection, limit = 100)
+        val summary = repository.summary(window.selection)
+        val ranking = reconciledApps(window.selection, summary.totalScreenUnlockMin)
         val matched = ranking.firstOrNull { it.pkg == candidate.pkg }
             ?: ranking.firstOrNull { it.name.equals(candidate.name, ignoreCase = true) }
         if (matched == null || matched.minutes <= 0) {
@@ -265,7 +267,6 @@ class LocalAssistantEngine(
                 highlightedApps = listOf(AssistantAppChip(candidate.pkg, candidate.name, 0))
             )
         }
-        val summary = repository.summary(window.selection)
         val denom = summary.totalScreenUnlockMin.takeIf { it > 0 }
             ?: ranking.sumOf { it.minutes }.coerceAtLeast(1)
         val pct = (matched.minutes * 100 / denom).coerceAtLeast(0)
@@ -275,6 +276,11 @@ class LocalAssistantEngine(
             text = "${window.label}「**${matched.name}**」（${matched.categoryLabel}）累计使用 **${UsageCalculator.formatDuration(matched.minutes)}**，占同期总时长的 **$pct%**$launchPart。",
             highlightedApps = listOf(AssistantAppChip(matched.pkg, matched.name, matched.minutes))
         )
+    }
+
+    private suspend fun reconciledApps(selection: DateSelection, capMinutes: Int): List<AppUsage> {
+        val raw = repository.appRanking(selection, limit = Int.MAX_VALUE)
+        return AppBreakdownMath.reconcileToScreenCap(raw, capMinutes)
     }
 
     private suspend fun answerUnlockAndNotification(
@@ -534,6 +540,17 @@ class LocalAssistantEngine(
                     true
                 )
             }
+            lowerQuestion.contains("本年") || lowerQuestion.contains("今年") -> {
+                val yearStart = today.withDayOfYear(1)
+                val prevStart = yearStart.minusYears(1)
+                val prevEnd = minOf(today.minusYears(1), prevStart.withDayOfYear(prevStart.lengthOfYear()))
+                QueryWindow(
+                    "本年",
+                    DateSelection.Range(yearStart, today),
+                    DateSelection.Range(prevStart, prevEnd),
+                    true
+                )
+            }
             containsAny(lowerQuestion, LAST_30_DAYS_KEYWORDS) -> {
                 val start = today.minusDays(29)
                 QueryWindow("近 30 天", DateSelection.Range(start, today), DateSelection.Range(start.minusDays(30), start.minusDays(1)), true)
@@ -577,7 +594,10 @@ class LocalAssistantEngine(
         private val BREAKDOWN_KEYWORDS = listOf("花在哪", "花哪", "排行", "最多", "哪几个", "什么应用", "应用构成", "分类", "占比", "干嘛", "干了什么")
         private val BREAKDOWN_ONLY_KEYWORDS = listOf("排行", "前几", "哪几个", "应用构成", "分类占比")
         private val TREND_KEYWORDS = listOf("趋势", "对比", "变化", "多用了", "少用了", "每天", "哪天最多", "哪天最久")
-        private val TOTAL_KEYWORDS = listOf("用了多久", "使用时间", "屏幕时间", "亮屏", "时长", "怎么样", "总结", "概览", "多少时间", "几小时", "多久")
+        private val TOTAL_KEYWORDS = listOf(
+            "用了多久", "使用时间", "使用情况", "屏幕时间", "亮屏", "时长",
+            "怎么样", "总结", "概览", "解读", "周报", "月报", "年报", "情况", "多少时间", "几小时", "多久"
+        )
         private val LAST_7_DAYS_KEYWORDS = listOf("近7天", "最近7天", "近七天", "最近七天", "近一周", "最近一周", "7天")
         private val LAST_30_DAYS_KEYWORDS = listOf("近30天", "最近30天", "近三十天", "最近三十天", "30天")
 

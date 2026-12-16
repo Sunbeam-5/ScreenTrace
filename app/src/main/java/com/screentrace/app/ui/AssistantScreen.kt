@@ -15,16 +15,19 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -68,6 +71,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -165,19 +169,21 @@ internal fun AssistantChatBody(
 ) {
     val palette = LocalFreshPalette.current
     val listState = rememberLazyListState()
+    val keyboardController = LocalSoftwareKeyboardController.current
     var inputText by rememberSaveable { mutableStateOf("") }
 
     val lastMsg = messages.lastOrNull()
-    LaunchedEffect(messages.size) {
+    val bottomAnchorIndex = messages.size
+    LaunchedEffect(messages.size, lastMsg?.isStreaming) {
         if (messages.isNotEmpty()) {
-            listState.animateScrollToItem(messages.lastIndex)
+            listState.animateScrollToItem(bottomAnchorIndex)
         }
     }
     LaunchedEffect(lastMsg?.text?.length, lastMsg?.reasoning?.length) {
         if (messages.isNotEmpty() && lastMsg?.isStreaming == true) {
             val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            if (lastVisible >= messages.lastIndex - 1) {
-                listState.scrollToItem(messages.lastIndex)
+            if (lastVisible >= bottomAnchorIndex - 2) {
+                listState.scrollToItem(bottomAnchorIndex)
             }
         }
     }
@@ -206,6 +212,9 @@ internal fun AssistantChatBody(
                     )
                 }
             }
+            item(key = "bottom_anchor") {
+                Spacer(modifier = Modifier.height(1.dp))
+            }
         }
 
         Column(
@@ -213,10 +222,8 @@ internal fun AssistantChatBody(
                 .fillMaxWidth()
                 .widthIn(max = 600.dp)
                 .align(Alignment.CenterHorizontally)
-                .background(palette.background.copy(alpha = 0.94f))
-                .navigationBarsPadding()
-                .imePadding()
-                .padding(top = 8.dp, bottom = 10.dp),
+                .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
+                .padding(top = 8.dp, bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
@@ -230,8 +237,8 @@ internal fun AssistantChatBody(
                     Box(
                         modifier = Modifier
                             .clip(CircleShape)
-                            .background(palette.surface)
-                            .border(1.dp, palette.outline.copy(alpha = 0.22f), CircleShape)
+                            .background(palette.panelSurface)
+                            .border(1.dp, palette.outline.copy(alpha = 0.24f), CircleShape)
                             .clickable(enabled = !busy) { onSend(prompt) }
                             .padding(horizontal = 12.dp, vertical = 7.dp)
                     ) {
@@ -256,8 +263,8 @@ internal fun AssistantChatBody(
                         .weight(1f)
                         .heightIn(min = 44.dp, max = 120.dp)
                         .clip(RoundedCornerShape(24.dp))
-                        .background(palette.surface)
-                        .border(1.dp, palette.outline.copy(alpha = 0.24f), RoundedCornerShape(24.dp))
+                        .background(palette.panelSurface)
+                        .border(1.dp, palette.outline.copy(alpha = 0.26f), RoundedCornerShape(24.dp))
                         .padding(horizontal = 16.dp, vertical = 11.dp),
                     contentAlignment = Alignment.CenterStart
                 ) {
@@ -271,7 +278,9 @@ internal fun AssistantChatBody(
                     BasicTextField(
                         value = inputText,
                         onValueChange = { inputText = it },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .semantics { contentDescription = "问问你的屏幕记录" },
                         textStyle = FreshType.body.copy(color = palette.onSurface),
                         cursorBrush = SolidColor(palette.primary),
                         maxLines = 4,
@@ -281,6 +290,7 @@ internal fun AssistantChatBody(
                                 val trimmed = inputText.trim()
                                 if (trimmed.isNotEmpty() && !busy) {
                                     inputText = ""
+                                    keyboardController?.hide()
                                     onSend(trimmed)
                                 }
                             }
@@ -314,6 +324,7 @@ internal fun AssistantChatBody(
                                 val trimmed = inputText.trim()
                                 if (trimmed.isNotEmpty()) {
                                     inputText = ""
+                                    keyboardController?.hide()
                                     onSend(trimmed)
                                 }
                             }
@@ -384,7 +395,7 @@ internal fun AssistantTopBar(
             Text(
                 text = subtitle,
                 style = FreshType.label,
-                color = if (onlineReady) palette.primary else palette.onSurfaceVariant,
+                color = if (onlineReady) palette.primary else palette.onSurface.copy(alpha = 0.72f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -430,9 +441,9 @@ private fun TopCircleIconButton(
     val palette = LocalFreshPalette.current
     Box(
         modifier = Modifier
-            .size(38.dp)
+            .size(40.dp)
             .clip(CircleShape)
-            .background(palette.surfaceVariant)
+            .background(palette.buttonSurface)
             .semantics {
                 this.contentDescription = contentDescription
                 this.role = Role.Button
@@ -502,9 +513,7 @@ private fun AssistantBubble(
             modifier = Modifier
                 .widthIn(max = 320.dp)
                 .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 20.dp, bottomEnd = 20.dp, bottomStart = 20.dp))
-                .background(
-                    if (message.role == AssistantMsgRole.WELCOME) palette.surfaceVariant else palette.surface
-                )
+                .background(palette.panelSurface)
                 .border(
                     width = 1.dp,
                     color = palette.outline.copy(alpha = 0.16f),
@@ -691,6 +700,7 @@ private fun AssistantDataScopeDialog(
     val palette = LocalFreshPalette.current
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = palette.panelSurface,
         title = {
             Text(
                 text = if (preview.isFirstConsent) "联网回答数据范围确认" else "当前对话携带的数据范围",
