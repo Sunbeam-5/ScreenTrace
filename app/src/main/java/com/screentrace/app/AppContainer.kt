@@ -134,6 +134,12 @@ class AppContainer(context: Context) {
         com.screentrace.app.data.ai.OpenAiCompatibleAiProvider()
     }
 
+    val aiSummaryStore: com.screentrace.app.data.ai.AiSummaryStore by lazy {
+        com.screentrace.app.data.ai.FileAiSummaryStore(
+            java.io.File(appContext.filesDir, "ai_summaries.json")
+        )
+    }
+
     /** 批 8b：云同步编排（WebDAV 首个 provider；Google Drive 8b-2）。 */
     val syncManager by lazy {
         val provider = com.screentrace.app.data.sync.WebDavProvider(config = {

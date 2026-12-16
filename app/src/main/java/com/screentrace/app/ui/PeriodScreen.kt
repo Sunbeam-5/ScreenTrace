@@ -7,6 +7,7 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -43,10 +45,12 @@ import com.screentrace.app.contract.PeriodSummary
 import com.screentrace.app.contract.PeriodSummaryCalculator
 import com.screentrace.app.contract.PeriodType
 import com.screentrace.app.contract.UsageCalculator
+import com.screentrace.app.data.ai.AiAnalysisStyle
 import com.screentrace.app.data.ai.AiPromptBuilder
 import com.screentrace.app.theme.FreshType
 import com.screentrace.app.theme.LocalFreshPalette
 import com.screentrace.app.uikit.FreshCard
+import com.screentrace.app.uikit.SimpleMarkdownText
 import com.screentrace.app.theme.ScreenTimeTheme
 import com.screentrace.app.uikit.AppIcon
 import com.screentrace.app.uikit.CapsuleBarChart
@@ -83,15 +87,18 @@ fun PeriodScreen(
     onRetry: () -> Unit,
     /** 切周期 / 切页时清掉柱图浮层（Pager 常驻，组合不销毁）。 */
     resetKey: Any? = null,
-    /** 批 14b（§5.11）：AI 分析（模式 A 常驻 + 模式 B 仅开启后显示）。 */
+    /** 批 14b / AI 2.0（§5.11）：AI 分析（模式 A 常驻 + 模式 B 仅开启后显示）。 */
     aiEnabled: Boolean = false,
     aiIncludeAppNames: Boolean = false,
     aiConfigured: Boolean = false,
+    aiStyle: AiAnalysisStyle = AiAnalysisStyle.BALANCED,
+    onAiStyleChange: (AiAnalysisStyle) -> Unit = {},
     aiState: AiPeriodSummaryState? = null,
     aiPendingPreview: AiPendingPreview? = null,
     onRequestAiPreview: (PeriodSummary) -> Unit = {},
     onConfirmAiSummarize: () -> Unit = {},
     onDismissAiPreview: () -> Unit = {},
+    onCancelAiSummarize: () -> Unit = {},
     onOpenAiSettings: () -> Unit = {}
 ) {
     when {
@@ -108,8 +115,11 @@ fun PeriodScreen(
                 aiEnabled = aiEnabled,
                 aiIncludeAppNames = aiIncludeAppNames,
                 aiConfigured = aiConfigured,
+                aiStyle = aiStyle,
+                onAiStyleChange = onAiStyleChange,
                 aiState = aiState,
                 onRequestAiPreview = onRequestAiPreview,
+                onCancelAiSummarize = onCancelAiSummarize,
                 onOpenAiSettings = onOpenAiSettings
             )
         }
@@ -139,8 +149,11 @@ private fun PeriodContent(
     aiEnabled: Boolean = false,
     aiIncludeAppNames: Boolean = false,
     aiConfigured: Boolean = false,
+    aiStyle: AiAnalysisStyle = AiAnalysisStyle.BALANCED,
+    onAiStyleChange: (AiAnalysisStyle) -> Unit = {},
     aiState: AiPeriodSummaryState? = null,
     onRequestAiPreview: (PeriodSummary) -> Unit = {},
+    onCancelAiSummarize: () -> Unit = {},
     onOpenAiSettings: () -> Unit = {}
 ) {
     val palette = LocalFreshPalette.current
@@ -359,14 +372,21 @@ private fun PeriodContent(
             color = palette.onSurfaceVariant
         )
         CopySummaryButton(period = period)
-        CopyAiPromptButton(period = period, includeAppNames = aiIncludeAppNames)
+        CopyAiPromptButton(
+            period = period,
+            includeAppNames = aiIncludeAppNames,
+            style = aiStyle
+        )
     }
 
     if (aiEnabled) {
         AiSummaryCard(
             configured = aiConfigured,
+            style = aiStyle,
+            onStyleChange = onAiStyleChange,
             aiState = aiState,
             onRequestPreview = { onRequestAiPreview(period) },
+            onCancel = onCancelAiSummarize,
             onOpenSettings = onOpenAiSettings
         )
     }
@@ -450,14 +470,18 @@ private fun CopySummaryButton(period: PeriodSummary) {
     }
 }
 
-/** 批 14b（模式 A）：纯离线复制脱敏后的 AI 分析提示词，零网络权限成本，2 秒内联确认。 */
+/** 批 14b / AI 2.0（模式 A）：纯离线复制脱敏后的 AI 分析提示词，零网络成本，2 秒内联确认。 */
 @Composable
-private fun CopyAiPromptButton(period: PeriodSummary, includeAppNames: Boolean) {
+private fun CopyAiPromptButton(
+    period: PeriodSummary,
+    includeAppNames: Boolean,
+    style: AiAnalysisStyle
+) {
     val palette = LocalFreshPalette.current
     val context = LocalContext.current
-    var copied by remember(period, includeAppNames) { mutableStateOf(false) }
+    var copied by remember(period, includeAppNames, style) { mutableStateOf(false) }
     if (copied) {
-        LaunchedEffect(period, includeAppNames) {
+        LaunchedEffect(period, includeAppNames, style) {
             delay(2_000)
             copied = false
         }
@@ -468,7 +492,11 @@ private fun CopyAiPromptButton(period: PeriodSummary, includeAppNames: Boolean) 
             .clip(CircleShape)
             .background(if (copied) palette.secondaryContainer else palette.surface)
             .clickable {
-                val prompt = AiPromptBuilder.buildPrompt(period, includeAppNames = includeAppNames)
+                val prompt = AiPromptBuilder.buildPrompt(
+                    period = period,
+                    includeAppNames = includeAppNames,
+                    style = style
+                )
                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                 clipboard?.setPrimaryClip(
                     ClipData.newPlainText("屏迹 · ${period.title} AI 提示词", prompt.clipboardText)
@@ -480,34 +508,59 @@ private fun CopyAiPromptButton(period: PeriodSummary, includeAppNames: Boolean) 
         horizontalArrangement = Arrangement.Center
     ) {
         Text(
-            text = if (copied) "已复制 AI 分析提示词" else "复制 AI 分析提示词（离线）",
+            text = if (copied) "已复制 AI 提示词" else "复制 AI 提示词",
             style = FreshType.button,
             color = if (copied) palette.onSecondaryContainer else palette.primary
         )
     }
 }
 
-/** 批 14b（模式 B）：BYOK AI 点评卡片（仅在用户主动启用 AI 分析开关后显示）。 */
+/** 批 14b / AI 2.0（模式 B）：流式 Markdown + 视角切换 + 可折叠思考过程 + 本地缓存。 */
 @Composable
 private fun AiSummaryCard(
     configured: Boolean,
+    style: AiAnalysisStyle,
+    onStyleChange: (AiAnalysisStyle) -> Unit,
     aiState: AiPeriodSummaryState?,
     onRequestPreview: () -> Unit,
+    onCancel: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
     val palette = LocalFreshPalette.current
-    FreshCard(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    val context = LocalContext.current
+    var showReasoning by remember(aiState?.generatedAtMs) { mutableStateOf(false) }
+    var copiedBody by remember(aiState?.content) { mutableStateOf(false) }
+    if (copiedBody) {
+        LaunchedEffect(aiState?.content) {
+            delay(2_000)
+            copiedBody = false
+        }
+    }
+
+    FreshCard(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(text = "AI 点评", style = FreshType.sectionTitle, color = palette.onSurface)
-            if (aiState?.content != null) {
-                Text(
-                    text = "AI 生成，仅供参考",
+            when {
+                aiState?.loading == true -> Text(
+                    text = "停止",
+                    style = FreshType.label.copy(fontWeight = FontWeight.SemiBold),
+                    color = palette.error,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(palette.surfaceVariant)
+                        .clickable { onCancel() }
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                )
+                !aiState?.content.isNullOrBlank() -> Text(
+                    text = aiState?.model?.takeIf { it.isNotBlank() } ?: "AI 仅供参考",
                     style = FreshType.label,
                     color = palette.onSecondaryContainer,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .clip(CircleShape)
                         .background(palette.secondaryContainer)
@@ -515,25 +568,89 @@ private fun AiSummaryCard(
                 )
             }
         }
+
         if (!configured) {
             Text(
-                text = "尚未配置 HTTPS 接口、模型名称或 API Key，请前往设置完成后使用。",
+                text = "配置模型与 API Key 后，即可生成周期复盘。",
                 style = FreshType.body,
                 color = palette.onSurfaceVariant
             )
             com.screentrace.app.uikit.SecondaryButton(
-                text = "去设置 AI 分析",
+                text = "前往配置",
                 onClick = onOpenSettings,
                 modifier = Modifier.fillMaxWidth()
             )
         } else {
-            aiState?.content?.let { content ->
+            // 分析视角胶囊条
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                AiAnalysisStyle.entries.forEach { candidate ->
+                    val selected = candidate == style
+                    Text(
+                        text = candidate.label,
+                        style = FreshType.label.copy(
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                        ),
+                        color = if (selected) palette.onSecondaryContainer else palette.onSurfaceVariant,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(
+                                if (selected) palette.secondaryContainer else palette.surfaceVariant
+                            )
+                            .clickable(enabled = aiState?.loading != true) { onStyleChange(candidate) }
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    )
+                }
+            }
+
+            if (aiState?.loading == true && aiState.content.isNullOrBlank()) {
                 Text(
-                    text = content,
+                    text = if (aiState.thinking) "正在思考…" else "正在连接模型…",
                     style = FreshType.body,
-                    color = palette.onSurface
+                    color = palette.onSurfaceVariant
                 )
             }
+
+            aiState?.content?.takeIf { it.isNotBlank() }?.let { content ->
+                SimpleMarkdownText(markdown = content)
+            }
+
+            aiState?.reasoning?.takeIf { it.isNotBlank() }?.let { reasoningText ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(palette.surfaceVariant.copy(alpha = 0.55f))
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { showReasoning = !showReasoning },
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (showReasoning) "收起思考过程 ▴" else "查看思考过程 ▾",
+                            style = FreshType.label.copy(fontWeight = FontWeight.SemiBold),
+                            color = palette.onSurfaceVariant
+                        )
+                    }
+                    if (showReasoning) {
+                        Text(
+                            text = reasoningText,
+                            style = FreshType.label,
+                            color = palette.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
             aiState?.error?.let { err ->
                 Text(
                     text = err,
@@ -541,21 +658,58 @@ private fun AiSummaryCard(
                     color = palette.error
                 )
             }
-            com.screentrace.app.uikit.SecondaryButton(
-                text = when {
-                    aiState?.loading == true -> "正在生成点评…"
-                    aiState?.content != null || aiState?.error != null -> "重新生成 AI 点评"
-                    else -> "生成 AI 点评"
-                },
-                enabled = aiState?.loading != true,
-                onClick = onRequestPreview,
-                modifier = Modifier.fillMaxWidth()
-            )
+
+            if (!aiState?.content.isNullOrBlank() && aiState?.loading != true) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val styleBadge = AiAnalysisStyle.fromId(aiState?.styleId).label
+                    Text(
+                        text = styleBadge,
+                        style = FreshType.label,
+                        color = palette.onSurfaceVariant
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(
+                            text = if (copiedBody) "已复制" else "复制结果",
+                            style = FreshType.label.copy(fontWeight = FontWeight.SemiBold),
+                            color = palette.primary,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable {
+                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                    clipboard?.setPrimaryClip(
+                                        ClipData.newPlainText("屏迹 AI 点评", aiState?.content.orEmpty())
+                                    )
+                                    copiedBody = true
+                                }
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                        Text(
+                            text = "重生成",
+                            style = FreshType.label.copy(fontWeight = FontWeight.SemiBold),
+                            color = palette.primary,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable { onRequestPreview() }
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            } else if (aiState?.loading != true) {
+                com.screentrace.app.uikit.SecondaryButton(
+                    text = "生成 AI 点评",
+                    onClick = onRequestPreview,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
         }
     }
 }
 
-/** 批 14b（§7-28）：发送前强制展示完整脱敏 payload，用户确认后才发起一次请求。 */
+/** 批 14b / AI 2.0（§7-28）：发送前强制展示完整脱敏 payload，用户确认后才发起一次请求。 */
 @Composable
 private fun AiPayloadPreviewDialog(
     preview: AiPendingPreview,
@@ -570,7 +724,7 @@ private fun AiPayloadPreviewDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "以下为即将发送到你配置的接口的全部统计内容（仅聚合统计，不含事件明细、时间戳与包名）。",
+                    text = "以下为即将发送的全部聚合统计（含分类构成，不含包名与事件明细）。",
                     style = FreshType.label,
                     color = palette.onSurfaceVariant
                 )

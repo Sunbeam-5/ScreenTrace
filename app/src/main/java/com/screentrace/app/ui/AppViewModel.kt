@@ -103,9 +103,10 @@ class AppViewModel(
         sync?.let { mapOf(SyncBackend.WEBDAV to it) } ?: emptyMap(),
     /** Phase 2（P1-3）：冷启动数据库维护协调器；当维护实际改写库数据时自动刷新界面。 */
     private val startupMaintenance: com.screentrace.app.data.StartupMaintenance? = null,
-    /** 批 14b（§5.11）：AI API Key 凭据与 OpenAI 兼容接口适配器（单测可注入假实现）。 */
+    /** 批 14b（§5.11）：AI API Key 凭据与多协议接口适配器（单测可注入假实现）。 */
     private val aiKeyStore: com.screentrace.app.data.ai.AiKeyStore? = null,
-    private val aiProvider: com.screentrace.app.data.ai.AiProvider? = null
+    private val aiProvider: com.screentrace.app.data.ai.AiProvider? = null,
+    private val aiSummaryStore: com.screentrace.app.data.ai.AiSummaryStore? = null
 ) : ViewModel() {
 
     data class PendingWallpaperPick(
@@ -313,6 +314,8 @@ class AppViewModel(
         settings = settings,
         keyStore = aiKeyStore,
         provider = aiProvider,
+        summaryStore = aiSummaryStore,
+        dailyGoalMinProvider = { _dailyGoalMin.value },
         onNotice = ::showNotice
     )
 
@@ -358,12 +361,20 @@ class AppViewModel(
     val wallpaperMessage: State<String?> get() = wallpaper.wallpaperMessage
 
     val aiEnabled: State<Boolean> get() = ai.enabled
+    val aiActivePreset: State<com.screentrace.app.data.ai.AiProviderPreset> get() = ai.activePreset
+    val aiProtocol: State<com.screentrace.app.data.ai.AiApiProtocol> get() = ai.protocol
     val aiBaseUrl: State<String> get() = ai.baseUrl
     val aiModel: State<String> get() = ai.model
     val aiIncludeAppNames: State<Boolean> get() = ai.includeAppNames
+    val aiAnalysisStyle: State<com.screentrace.app.data.ai.AiAnalysisStyle> get() = ai.analysisStyle
+    val aiCustomInstruction: State<String> get() = ai.customInstruction
     val aiApiKeySaved: State<Boolean> get() = ai.apiKeySaved
+    val aiSavedPresetIds: State<Set<String>> get() = ai.savedPresetIds
     val aiTesting: State<Boolean> get() = ai.testing
     val aiTestStatus: State<Pair<Boolean, String>?> get() = ai.testStatus
+    val aiFetchingModels: State<Boolean> get() = ai.fetchingModels
+    val aiFetchedModels: State<List<String>> get() = ai.fetchedModels
+    val aiFetchModelsError: State<String?> get() = ai.fetchModelsError
     val aiPeriodStates: State<Map<com.screentrace.app.contract.PeriodRange, AiPeriodSummaryState>>
         get() = ai.periodStates
     val aiPendingPreview: State<AiPendingPreview?> get() = ai.pendingPreview
@@ -534,24 +545,44 @@ class AppViewModel(
         ai.observeSettings(store)
     }
 
-    // ---- AI 分析（批 14b）----
+    // ---- AI 分析（批 14b / AI 2.0）----
 
     fun setAiEnabled(enabled: Boolean) = ai.setEnabled(enabled)
 
     fun setAiIncludeAppNames(include: Boolean) = ai.setIncludeAppNames(include)
 
+    fun selectAiPreset(preset: com.screentrace.app.data.ai.AiProviderPreset) = ai.selectPreset(preset)
+
+    fun setAiAnalysisStyle(style: com.screentrace.app.data.ai.AiAnalysisStyle) = ai.setAnalysisStyle(style)
+
     fun saveAiConfig(baseUrl: String, model: String, apiKey: String?): Boolean =
         ai.saveConfig(baseUrl, model, apiKey)
+
+    fun saveAiConfig(
+        baseUrl: String,
+        model: String,
+        apiKey: String?,
+        protocol: com.screentrace.app.data.ai.AiApiProtocol,
+        customInstruction: String?
+    ): Boolean = ai.saveConfig(baseUrl, model, apiKey, protocol, customInstruction)
 
     fun clearAiApiKey() = ai.clearApiKey()
 
     fun testAiConnection() = ai.testConnection()
+
+    fun fetchAiModels(
+        baseUrl: String = ai.baseUrl.value,
+        apiKey: String? = null,
+        protocol: com.screentrace.app.data.ai.AiApiProtocol = ai.protocol.value
+    ) = ai.fetchModels(baseUrl, apiKey, protocol)
 
     fun requestAiPreview(period: PeriodSummary): Boolean = ai.requestPreview(period)
 
     fun dismissAiPreview() = ai.dismissPreview()
 
     fun confirmAiSummarize() = ai.confirmSummarize()
+
+    fun cancelAiSummarize(range: com.screentrace.app.contract.PeriodRange) = ai.cancelSummarize(range)
 
     fun openAiSettings() {
         openSettings()
@@ -1544,6 +1575,7 @@ class AppViewModel(
                     LoadState(data = null, empty = EmptyReason.NO_EVENT_DATA)
                 } else {
                     periodCache[type] = period
+                    ai.bindCachedSummary(period.range)
                     LoadState(data = period)
                 }
             } catch (e: CancellationException) {

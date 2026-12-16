@@ -95,4 +95,31 @@ class AiResponseSanitizerTest {
         assertFalse(result.hadUnclosedReasoning)
         assertFalse(result.reasoningOnlyFallback)
     }
+
+    @Test
+    fun `stream accumulator buffers split think tags across chunks and extracts reasoning cleanly`() {
+        val acc = AiStreamAccumulator()
+        val chunks = listOf(
+            "前言：",
+            "<thi",
+            "nk>内部推",
+            "演步骤</thi",
+            "nk>\n### 核心观察\n- 日均稳定。"
+        )
+        val seenVisible = mutableListOf<String>()
+        chunks.forEach { chunk ->
+            acc.append(contentChunk = chunk)
+            val snap = acc.snapshot()
+            seenVisible += snap.visibleContent
+            assertFalse("Split tag leaked into visibleContent: '${snap.visibleContent}'", snap.visibleContent.contains("<thi"))
+            assertFalse("Internal thought leaked into visibleContent: '${snap.visibleContent}'", snap.visibleContent.contains("内部推演"))
+        }
+
+        // 流式中间时刻可见思考状态与思考内容
+        acc.append(contentChunk = "")
+        val final = acc.finish()
+        assertEquals("前言：\n### 核心观察\n- 日均稳定。", final.text)
+        assertEquals("内部推演步骤", final.reasoning)
+        assertFalse(final.reasoningOnlyFallback)
+    }
 }

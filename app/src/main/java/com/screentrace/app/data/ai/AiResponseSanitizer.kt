@@ -4,17 +4,26 @@ data class AiSanitizeResult(
     val text: String,
     val reasoningOnlyFallback: Boolean,
     val hadStrippedReasoning: Boolean,
-    val hadUnclosedReasoning: Boolean
+    val hadUnclosedReasoning: Boolean,
+    val reasoning: String? = null
+)
+
+data class AiStreamSnapshot(
+    val visibleContent: String,
+    val reasoning: String,
+    val inThinkingBlock: Boolean
 )
 
 /**
- * 批 14b（A4 + P2-4）：AI 响应清洗纯函数。
+ * 批 14b / AI 2.0：AI 响应清洗与流式增量分离器。
  *
  * 覆盖场景：
  * - `<think>` / `<thinking>` / `<thought>` / `<reasoning>` / `<analysis>` 大小写不敏感、多段、嵌套标签；
- * - `max_tokens` 截断等导致的未闭合推理块（从开标签到结尾安全剥离，不泄露半截思维链）；
- * - 孤立闭合标签及常见模型控制符（`<|im_end|>`、`<|endoftext|>`、`<|eot_id|>`、`<｜end▁of▁sentence｜>` 等）；
- * - 当模型仅返回 `reasoning_content`（或正文全是未闭合/闭合推理块）导致可读正文为空时，标明 [reasoningOnlyFallback]。
+ * - 提取标签内思考过程与外置 `reasoning_content` 合并到 [AiSanitizeResult.reasoning]（供界面折叠查看），正文保持完全干净；
+ * - `max_tokens` 截断等导致的未闭合推理块安全剥离；
+ * - 模型控制符清除；
+ * - [AiStreamAccumulator] 在 SSE 流式场景下同步分离正文与思考流，并对跨 chunk 拆断的开闭标签做尾部暂存，
+ *   确保实时 UI 绝不闪现半截 `<think>` 标签。
  */
 object AiResponseSanitizer {
 
@@ -31,16 +40,85 @@ object AiResponseSanitizer {
 
     private val EXCESS_NEWLINES_PATTERN = Regex("""\n{3,}""")
 
+    private val PARTIAL_TAG_PREFIXES = listOf(
+        "<think", "<thinking", "<thought", "<reasoning", "<analysis",
+        "</think", "</thinking", "</thought", "</reasoning", "</analysis",
+        "<|", "<｜"
+    )
+
     fun sanitize(rawContent: String?, rawReasoningContent: String? = null): AiSanitizeResult {
         val input = rawContent.orEmpty()
-        val out = StringBuilder(input.length)
+        val parsed = parseStructured(input, holdTrailingPartialTag = false)
+        val stripped = cleanBodyText(parsed.body)
+        val inlineReasoning = cleanBodyText(parsed.inlineReasoning)
+        val externalReasoning = cleanBodyText(rawReasoningContent.orEmpty())
+        val mergedReasoning = mergeReasoning(externalReasoning, inlineReasoning).ifEmpty { null }
+
+        if (stripped.isNotEmpty()) {
+            return AiSanitizeResult(
+                text = stripped,
+                reasoningOnlyFallback = false,
+                hadStrippedReasoning = parsed.hadStrippedReasoning,
+                hadUnclosedReasoning = parsed.inThinkingBlock,
+                reasoning = mergedReasoning
+            )
+        }
+
+        val hasReasoningOnly = !rawReasoningContent.isNullOrBlank() ||
+            parsed.hadStrippedReasoning ||
+            parsed.inThinkingBlock
+        return AiSanitizeResult(
+            text = "",
+            reasoningOnlyFallback = hasReasoningOnly,
+            hadStrippedReasoning = parsed.hadStrippedReasoning,
+            hadUnclosedReasoning = parsed.inThinkingBlock,
+            reasoning = mergedReasoning
+        )
+    }
+
+    internal fun parseStreamingSnapshot(
+        rawContent: String,
+        rawReasoningContent: String
+    ): AiStreamSnapshot {
+        val parsed = parseStructured(rawContent, holdTrailingPartialTag = true)
+        val visible = cleanStreamVisible(parsed.body)
+        val inlineReasoning = cleanStreamVisible(parsed.inlineReasoning)
+        val externalReasoning = cleanStreamVisible(rawReasoningContent)
+        val merged = mergeReasoning(externalReasoning, inlineReasoning)
+        return AiStreamSnapshot(
+            visibleContent = visible,
+            reasoning = merged,
+            inThinkingBlock = parsed.inThinkingBlock
+        )
+    }
+
+    private data class ParsedContent(
+        val body: String,
+        val inlineReasoning: String,
+        val hadStrippedReasoning: Boolean,
+        val inThinkingBlock: Boolean
+    )
+
+    private fun parseStructured(input: String, holdTrailingPartialTag: Boolean): ParsedContent {
+        val effectiveInput = if (holdTrailingPartialTag) {
+            trimTrailingPartialTag(input)
+        } else {
+            input
+        }
+
+        val bodyOut = StringBuilder(effectiveInput.length)
+        val reasoningOut = StringBuilder()
         val stack = ArrayDeque<String>()
         var cursor = 0
         var hadStrippedReasoning = false
 
-        for (match in REASONING_TAG_PATTERN.findAll(input)) {
-            if (stack.isEmpty() && match.range.first > cursor) {
-                out.append(input, cursor, match.range.first)
+        for (match in REASONING_TAG_PATTERN.findAll(effectiveInput)) {
+            if (match.range.first > cursor) {
+                if (stack.isEmpty()) {
+                    bodyOut.append(effectiveInput, cursor, match.range.first)
+                } else {
+                    reasoningOut.append(effectiveInput, cursor, match.range.first)
+                }
             }
             val isClosing = match.groupValues[1] == "/"
             val tagName = match.groupValues[2].lowercase()
@@ -53,40 +131,86 @@ object AiResponseSanitizer {
                     while (stack.size > matchIndex) {
                         stack.removeLast()
                     }
+                    if (stack.isEmpty() && reasoningOut.isNotEmpty()) {
+                        reasoningOut.append('\n')
+                    }
                 }
             }
             cursor = match.range.last + 1
         }
 
-        val hadUnclosedReasoning = stack.isNotEmpty()
-        if (!hadUnclosedReasoning && cursor < input.length) {
-            out.append(input, cursor, input.length)
+        val unclosed = stack.isNotEmpty()
+        if (cursor < effectiveInput.length) {
+            if (unclosed) {
+                reasoningOut.append(effectiveInput, cursor, effectiveInput.length)
+            } else {
+                bodyOut.append(effectiveInput, cursor, effectiveInput.length)
+            }
         }
 
-        val stripped = out.toString()
-            .replace("\r\n", "\n")
-            .replace("\r", "\n")
-            .replace(CONTROL_TOKEN_PATTERN, "")
-            .replace(EXCESS_NEWLINES_PATTERN, "\n\n")
-            .trim()
-
-        if (stripped.isNotEmpty()) {
-            return AiSanitizeResult(
-                text = stripped,
-                reasoningOnlyFallback = false,
-                hadStrippedReasoning = hadStrippedReasoning,
-                hadUnclosedReasoning = hadUnclosedReasoning
-            )
-        }
-
-        val hasReasoningOnly = !rawReasoningContent.isNullOrBlank() ||
-            hadStrippedReasoning ||
-            hadUnclosedReasoning
-        return AiSanitizeResult(
-            text = "",
-            reasoningOnlyFallback = hasReasoningOnly,
+        return ParsedContent(
+            body = bodyOut.toString(),
+            inlineReasoning = reasoningOut.toString(),
             hadStrippedReasoning = hadStrippedReasoning,
-            hadUnclosedReasoning = hadUnclosedReasoning
+            inThinkingBlock = unclosed
         )
     }
+
+    private fun trimTrailingPartialTag(input: String): String {
+        val lastLt = input.lastIndexOf('<')
+        if (lastLt < 0) return input
+        val tail = input.substring(lastLt)
+        if ('>' in tail || '\n' in tail || tail.length > 48) return input
+        val lowerTail = tail.lowercase()
+        val looksLikeTagPrefix = lowerTail == "<" ||
+            lowerTail == "</" ||
+            PARTIAL_TAG_PREFIXES.any { prefix ->
+                prefix.startsWith(lowerTail) || lowerTail.startsWith(prefix)
+            }
+        return if (looksLikeTagPrefix) input.substring(0, lastLt) else input
+    }
+
+    private fun cleanBodyText(raw: String): String = raw
+        .replace("\r\n", "\n")
+        .replace("\r", "\n")
+        .replace(CONTROL_TOKEN_PATTERN, "")
+        .replace(EXCESS_NEWLINES_PATTERN, "\n\n")
+        .trim()
+
+    private fun cleanStreamVisible(raw: String): String = raw
+        .replace("\r\n", "\n")
+        .replace("\r", "\n")
+        .replace(CONTROL_TOKEN_PATTERN, "")
+        .replace(EXCESS_NEWLINES_PATTERN, "\n\n")
+        .trimStart()
+
+    private fun mergeReasoning(external: String, inline: String): String = when {
+        external.isEmpty() -> inline
+        inline.isEmpty() -> external
+        external == inline -> external
+        else -> "$external\n\n$inline"
+    }
+}
+
+/**
+ * 流式 SSE 增量累积器：实时分离正文与思考过程，安全缓冲跨 chunk 拆断的 `<think>`/`</think>` 标签。
+ */
+class AiStreamAccumulator {
+    private val contentBuffer = StringBuilder()
+    private val reasoningBuffer = StringBuilder()
+
+    fun append(contentChunk: String = "", reasoningChunk: String = "") {
+        if (contentChunk.isNotEmpty()) contentBuffer.append(contentChunk)
+        if (reasoningChunk.isNotEmpty()) reasoningBuffer.append(reasoningChunk)
+    }
+
+    fun snapshot(): AiStreamSnapshot = AiResponseSanitizer.parseStreamingSnapshot(
+        rawContent = contentBuffer.toString(),
+        rawReasoningContent = reasoningBuffer.toString()
+    )
+
+    fun finish(): AiSanitizeResult = AiResponseSanitizer.sanitize(
+        rawContent = contentBuffer.toString(),
+        rawReasoningContent = reasoningBuffer.toString()
+    )
 }

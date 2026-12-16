@@ -62,3 +62,39 @@ fun resolveChatCompletionsUrl(baseUrl: String): String? {
         "$normalized/chat/completions"
     }
 }
+
+/** 规范化 Anthropic Messages API 端点。 */
+fun resolveAnthropicMessagesUrl(baseUrl: String): String? {
+    val url = baseUrl.trim().toHttpUrlOrNull() ?: return null
+    val normalized = url.toString().trimEnd('/')
+    return if (normalized.endsWith("/messages", ignoreCase = true)) {
+        normalized
+    } else {
+        "$normalized/messages"
+    }
+}
+
+/** 规范化 Google Gemini 原生端点（API Key 一律走 `x-goog-api-key` 请求头，绝不拼入 URL）。 */
+fun resolveGeminiGenerateUrl(baseUrl: String, model: String, stream: Boolean): String? {
+    val url = baseUrl.trim().toHttpUrlOrNull() ?: return null
+    val cleanModel = model.trim().removePrefix("models/").trim('/')
+    if (cleanModel.isEmpty()) return null
+    val normalized = url.toString().trimEnd('/')
+    val action = if (stream) "streamGenerateContent?alt=sse" else "generateContent"
+    return "$normalized/models/$cleanModel:$action"
+}
+
+/** 按协议规范化模型列表接口 URL（`GET /models`）。 */
+fun resolveModelsUrl(baseUrl: String, protocol: AiApiProtocol = AiApiProtocol.OPENAI_COMPATIBLE): String? {
+    val url = baseUrl.trim().toHttpUrlOrNull() ?: return null
+    val normalized = url.toString().trimEnd('/')
+    val root = when (protocol) {
+        AiApiProtocol.OPENAI_COMPATIBLE -> normalized.removeSuffixIgnoreCase("/chat/completions")
+        AiApiProtocol.ANTHROPIC_NATIVE -> normalized.removeSuffixIgnoreCase("/messages")
+        AiApiProtocol.GEMINI_NATIVE -> normalized
+    }
+    return if (root.endsWith("/models", ignoreCase = true)) root else "$root/models"
+}
+
+private fun String.removeSuffixIgnoreCase(suffix: String): String =
+    if (endsWith(suffix, ignoreCase = true)) substring(0, length - suffix.length) else this

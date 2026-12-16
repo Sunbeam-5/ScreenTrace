@@ -6,12 +6,23 @@ import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 
 /**
- * 批 14b（§5.11）：AI API Key 持久化接口，便于单测注入内存实现而不触发 AndroidKeyStore。
+ * 批 14b / AI 2.0（§5.11）：AI API Key 持久化接口，支持多服务商配置档按 [profileId] 隔离存储，
+ * 同时兼容历史单一密钥接口与单测内存假实现。
  */
 interface AiKeyStore {
     var apiKey: String?
     fun hasApiKey(): Boolean
     fun clear()
+
+    fun getApiKey(profileId: String): String? = apiKey
+    fun setApiKey(profileId: String, value: String?) {
+        apiKey = value
+    }
+    fun hasApiKey(profileId: String): Boolean = !getApiKey(profileId).isNullOrBlank()
+    fun clear(profileId: String) {
+        setApiKey(profileId, null)
+    }
+    fun savedProfileIds(): Set<String> = emptySet()
 }
 
 /**
@@ -48,7 +59,61 @@ class AiCredentials(context: Context) : AiKeyStore {
         prefs.edit().clear().apply()
     }
 
+    override fun getApiKey(profileId: String): String? {
+        val scoped = prefs.getString(profileKey(profileId), null)?.takeIf { it.isNotBlank() }
+        if (scoped != null) return scoped
+        return if (shouldUseLegacyFallback(profileId)) apiKey else null
+    }
+
+    override fun setApiKey(profileId: String, value: String?) {
+        val clean = value?.trim()
+        val key = profileKey(profileId)
+        val editor = prefs.edit()
+        if (clean.isNullOrEmpty()) {
+            editor.remove(key)
+            if (profileId == AiProviderPreset.CUSTOM.id) {
+                editor.remove(KEY_API_KEY)
+            }
+        } else {
+            editor.putString(key, clean)
+        }
+        editor.apply()
+    }
+
+    override fun hasApiKey(profileId: String): Boolean = !getApiKey(profileId).isNullOrBlank()
+
+    override fun clear(profileId: String) {
+        val editor = prefs.edit()
+        editor.remove(profileKey(profileId))
+        if (shouldUseLegacyFallback(profileId)) {
+            editor.remove(KEY_API_KEY)
+        }
+        editor.apply()
+    }
+
+    override fun savedProfileIds(): Set<String> {
+        val out = LinkedHashSet<String>()
+        prefs.all.forEach { (k, v) ->
+            if (k.startsWith(KEY_PREFIX) && v is String && v.isNotBlank()) {
+                out.add(k.removePrefix(KEY_PREFIX))
+            }
+        }
+        if (hasApiKey()) {
+            AiProviderPreset.entries.firstOrNull { shouldUseLegacyFallback(it.id) }?.let { out.add(it.id) }
+        }
+        return out
+    }
+
+    private fun shouldUseLegacyFallback(profileId: String): Boolean {
+        if (!hasApiKey()) return false
+        val hasScopedKeys = prefs.all.keys.any { it.startsWith(KEY_PREFIX) }
+        return !hasScopedKeys || profileId == AiProviderPreset.CUSTOM.id
+    }
+
+    private fun profileKey(profileId: String): String = "$KEY_PREFIX${profileId.trim().lowercase()}"
+
     private companion object {
         const val KEY_API_KEY = "ai_api_key"
+        const val KEY_PREFIX = "ai_api_key_"
     }
 }

@@ -603,6 +603,22 @@ class SettingsStore(
         it[AI_MODEL] = model.trim()
     }
 
+    val aiActivePreset: Flow<String> = dataStore.data.map { it[AI_ACTIVE_PRESET].orEmpty() }
+    suspend fun setAiActivePreset(presetId: String) =
+        dataStore.edit { it[AI_ACTIVE_PRESET] = presetId.trim() }
+
+    val aiProfilesJson: Flow<String> = dataStore.data.map { it[AI_PROFILES_JSON].orEmpty() }
+    suspend fun setAiProfilesJson(json: String) =
+        dataStore.edit { it[AI_PROFILES_JSON] = json }
+
+    val aiAnalysisStyle: Flow<String> = dataStore.data.map { it[AI_ANALYSIS_STYLE] ?: "balanced" }
+    suspend fun setAiAnalysisStyle(styleId: String) =
+        dataStore.edit { it[AI_ANALYSIS_STYLE] = styleId.trim() }
+
+    val aiCustomInstruction: Flow<String> = dataStore.data.map { it[AI_CUSTOM_INSTRUCTION].orEmpty() }
+    suspend fun setAiCustomInstruction(text: String) =
+        dataStore.edit { it[AI_CUSTOM_INSTRUCTION] = text.trim() }
+
     companion object {
         /** §5.8 设置默认值：每日目标 240 分钟（与 AppViewModel.DEFAULT_GOAL_MIN 一致）。 */
         const val DEFAULT_GOAL_MIN = 240
@@ -657,6 +673,10 @@ class SettingsStore(
         private val AI_BASE_URL = stringPreferencesKey("ai_base_url")
         private val AI_MODEL = stringPreferencesKey("ai_model")
         private val AI_INCLUDE_APP_NAMES = booleanPreferencesKey("ai_include_app_names")
+        private val AI_ACTIVE_PRESET = stringPreferencesKey("ai_active_preset")
+        private val AI_PROFILES_JSON = stringPreferencesKey("ai_profiles_json")
+        private val AI_ANALYSIS_STYLE = stringPreferencesKey("ai_analysis_style")
+        private val AI_CUSTOM_INSTRUCTION = stringPreferencesKey("ai_custom_instruction")
     }
 }
 

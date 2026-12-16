@@ -283,4 +283,148 @@ class OpenAiCompatibleAiProviderTest {
         assertTrue(oversizedRes is AiResult.Error)
         assertTrue((oversizedRes as AiResult.Error).message.contains("过大"))
     }
+
+    @Test
+    fun `openai summarizeStream emits SSE deltas merges reasoning and fetches sorted models`() = runTest {
+        val sseBody = """
+            data: {"choices":[{"delta":{"reasoning_content":"先算均值，"}}]}
+
+            data: {"choices":[{"delta":{"reasoning_content":"再看夜间。","content":"<thi"}}]}
+
+            data: {"choices":[{"delta":{"content":"nk>内部标签</think>### 核心观察\n"}}]}
+
+            data: {"choices":[{"delta":{"content":"- 日均稳定。"}}]}
+
+            data: [DONE]
+
+        """.trimIndent()
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .addHeader("Content-Type", "text/event-stream")
+                .setBody(sseBody)
+        )
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody("""{"data":[{"id":"gpt-4o"},{"id":"deepseek-chat"},{"id":"gpt-4o"}]}""")
+        )
+        val provider = OpenAiCompatibleAiProvider(
+            client = OpenAiCompatibleAiProvider.defaultClient(),
+            allowInsecureForTest = true
+        )
+        val config = AiRequestConfig(server.url("/v1").toString(), "deepseek-reasoner", "sk-sse-123")
+
+        val deltas = mutableListOf<AiStreamDelta>()
+        val streamRes = provider.summarizeStream(config, samplePayload()) { deltas += it }
+        assertTrue(streamRes is AiResult.Ok)
+        val outcome = (streamRes as AiResult.Ok).value
+        assertEquals("### 核心观察\n- 日均稳定。", outcome.content)
+        assertTrue(outcome.reasoning?.contains("先算均值，再看夜间。") == true)
+        assertTrue(deltas.size >= 4)
+
+        val modelsRes = provider.fetchModels(config)
+        assertTrue(modelsRes is AiResult.Ok)
+        assertEquals(listOf("deepseek-chat", "gpt-4o"), (modelsRes as AiResult.Ok).value)
+        val req2 = server.takeRequest()
+        val reqModels = server.takeRequest()
+        assertEquals("/v1/chat/completions", req2.path)
+        assertEquals("/v1/models", reqModels.path)
+    }
+
+    @Test
+    fun `gemini native uses x-goog-api-key header without url query leak and supports SSE and models`() = runTest {
+        val sseBody = """
+            data: {"candidates":[{"content":{"parts":[{"text":"整理思路中","thought":true}]}}]}
+
+            data: {"candidates":[{"content":{"parts":[{"text":"### Gemini 观察\n"}]}}]}
+
+            data: {"candidates":[{"content":{"parts":[{"text":"- 夜间占比偏高。"}]}}]}
+
+        """.trimIndent()
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .addHeader("Content-Type", "text/event-stream")
+                .setBody(sseBody)
+        )
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody(
+                    """
+                    {
+                      "models": [
+                        {"name": "models/gemini-2.5-flash", "supportedGenerationMethods": ["generateContent"]},
+                        {"name": "models/embedding-001", "supportedGenerationMethods": ["embedContent"]}
+                      ]
+                    }
+                    """.trimIndent()
+                )
+        )
+        val provider = OpenAiCompatibleAiProvider(
+            client = OpenAiCompatibleAiProvider.defaultClient(),
+            allowInsecureForTest = true
+        )
+        val config = AiRequestConfig(
+            baseUrl = server.url("/v1beta").toString(),
+            model = "gemini-2.5-flash",
+            apiKey = "AIza-secret-gemini",
+            protocol = AiApiProtocol.GEMINI_NATIVE
+        )
+
+        val res = provider.summarizeStream(config, samplePayload()) {}
+        assertTrue(res is AiResult.Ok)
+        val outcome = (res as AiResult.Ok).value
+        assertEquals("### Gemini 观察\n- 夜间占比偏高。", outcome.content)
+        assertEquals("整理思路中", outcome.reasoning)
+
+        val reqStream = server.takeRequest()
+        assertEquals("/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse", reqStream.path)
+        assertEquals("AIza-secret-gemini", reqStream.getHeader("x-goog-api-key"))
+        assertFalse("API key must never appear in URL!", reqStream.path.orEmpty().contains("AIza-secret-gemini"))
+
+        val modelsRes = provider.fetchModels(config)
+        assertTrue(modelsRes is AiResult.Ok)
+        assertEquals(listOf("gemini-2.5-flash"), (modelsRes as AiResult.Ok).value)
+        val reqModels = server.takeRequest()
+        assertEquals("AIza-secret-gemini", reqModels.getHeader("x-goog-api-key"))
+    }
+
+    @Test
+    fun `anthropic native sends x-api-key and parses content_block_delta streaming`() = runTest {
+        val sseBody = """
+            data: {"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"分析思考"}}
+
+            data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"### Claude 点评\n- 表现稳健。"}}
+
+        """.trimIndent()
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .addHeader("Content-Type", "text/event-stream")
+                .setBody(sseBody)
+        )
+        val provider = OpenAiCompatibleAiProvider(
+            client = OpenAiCompatibleAiProvider.defaultClient(),
+            allowInsecureForTest = true
+        )
+        val config = AiRequestConfig(
+            baseUrl = server.url("/v1").toString(),
+            model = "claude-3-5-haiku-latest",
+            apiKey = "sk-ant-secret",
+            protocol = AiApiProtocol.ANTHROPIC_NATIVE
+        )
+
+        val res = provider.summarizeStream(config, samplePayload()) {}
+        assertTrue(res is AiResult.Ok)
+        val outcome = (res as AiResult.Ok).value
+        assertEquals("### Claude 点评\n- 表现稳健。", outcome.content)
+        assertEquals("分析思考", outcome.reasoning)
+
+        val req = server.takeRequest()
+        assertEquals("/v1/messages", req.path)
+        assertEquals("sk-ant-secret", req.getHeader("x-api-key"))
+        assertEquals("2023-06-01", req.getHeader("anthropic-version"))
+    }
 }

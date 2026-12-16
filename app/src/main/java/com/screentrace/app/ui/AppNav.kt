@@ -185,7 +185,8 @@ fun AppNav(
                     },
                     startupMaintenance = container.startupMaintenance,
                     aiKeyStore = container.aiCredentials,
-                    aiProvider = container.aiProvider
+                    aiProvider = container.aiProvider,
+                    aiSummaryStore = container.aiSummaryStore
                 )
             } else {
                 AppViewModel(EmptyUsageRepository())
@@ -313,12 +314,20 @@ fun AppNav(
     val syncLastOk by viewModel.syncLastOk
     val syncLastMessage by viewModel.syncLastMessage
     val aiEnabled by viewModel.aiEnabled
+    val aiActivePreset by viewModel.aiActivePreset
+    val aiProtocol by viewModel.aiProtocol
     val aiBaseUrl by viewModel.aiBaseUrl
     val aiModel by viewModel.aiModel
     val aiIncludeAppNames by viewModel.aiIncludeAppNames
+    val aiAnalysisStyle by viewModel.aiAnalysisStyle
+    val aiCustomInstruction by viewModel.aiCustomInstruction
     val aiApiKeySaved by viewModel.aiApiKeySaved
+    val aiSavedPresetIds by viewModel.aiSavedPresetIds
     val aiTesting by viewModel.aiTesting
     val aiTestStatus by viewModel.aiTestStatus
+    val aiFetchingModels by viewModel.aiFetchingModels
+    val aiFetchedModels by viewModel.aiFetchedModels
+    val aiFetchModelsError by viewModel.aiFetchModelsError
     val aiPeriodStates by viewModel.aiPeriodStates
     val aiPendingPreview by viewModel.aiPendingPreview
     val aiConfigured = viewModel.aiConfigured
@@ -1126,17 +1135,26 @@ fun AppNav(
                                     onReminderTimeChange = viewModel::setReminderTime,
                                     aiEnabled = aiEnabled,
                                     onAiEnabledChange = viewModel::setAiEnabled,
+                                    aiActivePreset = aiActivePreset,
+                                    onSelectAiPreset = viewModel::selectAiPreset,
+                                    aiProtocol = aiProtocol,
                                     aiBaseUrl = aiBaseUrl,
                                     aiModel = aiModel,
+                                    aiCustomInstruction = aiCustomInstruction,
                                     aiIncludeAppNames = aiIncludeAppNames,
                                     onAiIncludeAppNamesChange = viewModel::setAiIncludeAppNames,
                                     aiApiKeySaved = aiApiKeySaved,
+                                    aiSavedPresetIds = aiSavedPresetIds,
                                     aiConfigured = aiConfigured,
                                     aiTesting = aiTesting,
                                     aiTestStatus = aiTestStatus,
+                                    aiFetchingModels = aiFetchingModels,
+                                    aiFetchedModels = aiFetchedModels,
+                                    aiFetchModelsError = aiFetchModelsError,
                                     onSaveAiConfig = viewModel::saveAiConfig,
                                     onClearAiApiKey = viewModel::clearAiApiKey,
-                                    onTestAiConnection = viewModel::testAiConnection
+                                    onTestAiConnection = viewModel::testAiConnection,
+                                    onFetchAiModels = viewModel::fetchAiModels
                                 )
                                 is AppPage.CloudSync -> CloudSyncScreen(
                                     webdavUrl = webdavUrl,
@@ -1212,11 +1230,16 @@ fun AppNav(
                                     aiEnabled = aiEnabled,
                                     aiIncludeAppNames = aiIncludeAppNames,
                                     aiConfigured = aiConfigured,
+                                    aiStyle = aiAnalysisStyle,
+                                    onAiStyleChange = viewModel::setAiAnalysisStyle,
                                     aiState = periodState.data?.let { aiPeriodStates[it.range] },
                                     aiPendingPreview = aiPendingPreview,
                                     onRequestAiPreview = { period -> viewModel.requestAiPreview(period) },
                                     onConfirmAiSummarize = viewModel::confirmAiSummarize,
                                     onDismissAiPreview = viewModel::dismissAiPreview,
+                                    onCancelAiSummarize = {
+                                        periodState.data?.range?.let(viewModel::cancelAiSummarize)
+                                    },
                                     onOpenAiSettings = viewModel::openAiSettings
                                 )
                                 else -> NotificationDetailScreen(

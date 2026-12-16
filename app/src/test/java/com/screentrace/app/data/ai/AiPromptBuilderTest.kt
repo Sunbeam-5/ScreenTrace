@@ -117,4 +117,26 @@ class AiPromptBuilderTest {
         assertFalse(payload.userPrompt.contains("微信"))
         assertTrue(payload.userPrompt.contains("应用 #2"))
     }
+
+    @Test
+    fun `includes structured category mix daily breakdown goal and style focus while staying privacy safe`() {
+        val period = samplePeriod()
+        val payload = AiPromptBuilder.buildPrompt(
+            period = period,
+            includeAppNames = false,
+            style = AiAnalysisStyle.SLEEP,
+            dailyGoalMin = 180,
+            customInstruction = "重点观察睡前半小时"
+        )
+
+        assertTrue(payload.systemPrompt.contains("作息熬夜"))
+        assertTrue(payload.systemPrompt.contains("重点观察睡前半小时"))
+        assertTrue(payload.userPrompt.contains("Top 应用分类构成："))
+        assertTrue(payload.userPrompt.contains("社交沟通"))
+        assertTrue(payload.userPrompt.contains("每日目标：3小时"))
+        assertTrue(payload.userPrompt.contains("本周逐日分布："))
+        assertTrue(payload.userPrompt.contains("打开 22 次"))
+        assertFalse(payload.userPrompt.contains("微信"))
+        assertFalse(payload.userPrompt.contains("com.tencent.mm"))
+    }
 }
