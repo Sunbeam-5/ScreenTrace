@@ -78,10 +78,17 @@ fun resolveAnthropicMessagesUrl(baseUrl: String): String? {
 fun resolveGeminiGenerateUrl(baseUrl: String, model: String, stream: Boolean): String? {
     val url = baseUrl.trim().toHttpUrlOrNull() ?: return null
     val cleanModel = model.trim().removePrefix("models/").trim('/')
-    if (cleanModel.isEmpty()) return null
-    val normalized = url.toString().trimEnd('/')
-    val action = if (stream) "streamGenerateContent?alt=sse" else "generateContent"
-    return "$normalized/models/$cleanModel:$action"
+    if (cleanModel.isEmpty() || !cleanModel.all { it in '\u0021'..'\u007E' && it != '?' && it != '#' && it != '/' }) {
+        return null
+    }
+    val action = if (stream) "streamGenerateContent" else "generateContent"
+    val builder = url.newBuilder()
+        .addPathSegment("models")
+        .addPathSegment("$cleanModel:$action")
+    if (stream) {
+        builder.addQueryParameter("alt", "sse")
+    }
+    return builder.build().toString()
 }
 
 /** 按协议规范化模型列表接口 URL（`GET /models`）。 */

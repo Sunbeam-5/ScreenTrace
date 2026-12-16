@@ -1052,6 +1052,7 @@ class AppViewModel(
         val today = todayProvider()
         val localId = runCatching { settings?.getOrCreateDeviceId() }.getOrNull()
         val isLocal = localId != null && DeviceIds.safe(deviceId) == DeviceIds.safe(localId)
+        ai.setDeviceScope(if (isLocal) "" else DeviceIds.safe(deviceId))
         var dateNote = ""
         if (isLocal) {
             _todaySelection.value = DateSelection.today(today)

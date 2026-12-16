@@ -1,6 +1,10 @@
 package com.screentrace.app.data.ai
 
 import com.screentrace.app.contract.PeriodRange
+import com.screentrace.app.contract.PeriodType
+import java.time.LocalDate
+import java.time.YearMonth
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -26,8 +30,29 @@ data class AiCachedSummary(
     val generatedAtMs: Long = 0L
 )
 
-fun aiSummaryCacheKey(range: PeriodRange): String =
-    "${range.type.name}_${range.start}_${range.dataEnd}"
+fun aiSummaryCacheKey(range: PeriodRange, deviceScope: String = ""): String {
+    val cleanScope = deviceScope.trim()
+    val rangePart = "${range.type.name}_${range.start}_${range.dataEnd}"
+    return if (cleanScope.isEmpty()) rangePart else "$cleanScope|$rangePart"
+}
+
+/** 从缓存键解析 `(deviceScope, PeriodRange)`，兼容无前缀本机旧键与 `"scope|TYPE_start_end"` 设备键。 */
+fun parseSummaryCacheKey(key: String): Pair<String, PeriodRange>? {
+    val sep = key.indexOf('|')
+    val scope = if (sep >= 0) key.substring(0, sep) else ""
+    val rangePart = if (sep >= 0) key.substring(sep + 1) else key
+    val parts = rangePart.split('_')
+    if (parts.size != 3) return null
+    val type = runCatching { PeriodType.valueOf(parts[0]) }.getOrNull() ?: return null
+    val start = runCatching { LocalDate.parse(parts[1]) }.getOrNull() ?: return null
+    val dataEnd = runCatching { LocalDate.parse(parts[2]) }.getOrNull() ?: return null
+    val end = when (type) {
+        PeriodType.WEEK -> start.plusDays(6)
+        PeriodType.MONTH -> YearMonth.from(start).atEndOfMonth()
+        PeriodType.YEAR -> start.withDayOfYear(start.lengthOfYear())
+    }
+    return scope to PeriodRange(type = type, start = start, end = end, dataEnd = dataEnd)
+}
 
 interface AiSummaryStore {
     suspend fun loadAll(): Map<String, AiCachedSummary>
@@ -42,19 +67,20 @@ interface AiSummaryStore {
  */
 class FileAiSummaryStore(
     private val file: File,
-    private val maxEntries: Int = DEFAULT_MAX_ENTRIES
+    private val maxEntries: Int = DEFAULT_MAX_ENTRIES,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) : AiSummaryStore {
 
     private val mutex = Mutex()
 
     override suspend fun loadAll(): Map<String, AiCachedSummary> = mutex.withLock {
-        withContext(Dispatchers.IO) { readLocked() }
+        withContext(ioDispatcher) { readLocked() }
     }
 
     override suspend fun put(entry: AiCachedSummary) {
         if (entry.content.isBlank()) return
         mutex.withLock {
-            withContext(Dispatchers.IO) {
+            withContext(ioDispatcher) {
                 val current = readLocked().toMutableMap()
                 current[entry.rangeKey] = entry
                 val trimmed = current.values
@@ -68,7 +94,7 @@ class FileAiSummaryStore(
 
     override suspend fun remove(rangeKey: String) {
         mutex.withLock {
-            withContext(Dispatchers.IO) {
+            withContext(ioDispatcher) {
                 val current = readLocked().toMutableMap()
                 if (current.remove(rangeKey) != null) {
                     writeLocked(current)
@@ -79,7 +105,7 @@ class FileAiSummaryStore(
 
     override suspend fun clear() {
         mutex.withLock {
-            withContext(Dispatchers.IO) {
+            withContext(ioDispatcher) {
                 runCatching {
                     if (file.exists()) file.delete()
                 }

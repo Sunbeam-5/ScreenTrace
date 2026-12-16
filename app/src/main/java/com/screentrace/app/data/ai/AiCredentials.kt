@@ -23,6 +23,7 @@ interface AiKeyStore {
         setApiKey(profileId, null)
     }
     fun savedProfileIds(): Set<String> = emptySet()
+    fun migrateLegacyKeyTo(profileId: String): Boolean = false
 }
 
 /**
@@ -71,7 +72,7 @@ class AiCredentials(context: Context) : AiKeyStore {
         val editor = prefs.edit()
         if (clean.isNullOrEmpty()) {
             editor.remove(key)
-            if (profileId == AiProviderPreset.CUSTOM.id) {
+            if (shouldUseLegacyFallback(profileId)) {
                 editor.remove(KEY_API_KEY)
             }
         } else {
@@ -99,16 +100,26 @@ class AiCredentials(context: Context) : AiKeyStore {
             }
         }
         if (hasApiKey()) {
-            AiProviderPreset.entries.firstOrNull { shouldUseLegacyFallback(it.id) }?.let { out.add(it.id) }
+            out.add(AiProviderPreset.CUSTOM.id)
         }
         return out
     }
 
-    private fun shouldUseLegacyFallback(profileId: String): Boolean {
-        if (!hasApiKey()) return false
-        val hasScopedKeys = prefs.all.keys.any { it.startsWith(KEY_PREFIX) }
-        return !hasScopedKeys || profileId == AiProviderPreset.CUSTOM.id
+    override fun migrateLegacyKeyTo(profileId: String): Boolean {
+        val legacy = apiKey ?: return false
+        val targetKey = profileKey(profileId)
+        val existing = prefs.getString(targetKey, null)?.takeIf { it.isNotBlank() }
+        val editor = prefs.edit()
+        if (existing == null) {
+            editor.putString(targetKey, legacy)
+        }
+        editor.remove(KEY_API_KEY)
+        editor.apply()
+        return existing == null
     }
+
+    private fun shouldUseLegacyFallback(profileId: String): Boolean =
+        hasApiKey() && profileId == AiProviderPreset.CUSTOM.id
 
     private fun profileKey(profileId: String): String = "$KEY_PREFIX${profileId.trim().lowercase()}"
 

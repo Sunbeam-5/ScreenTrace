@@ -93,6 +93,8 @@ fun PeriodScreen(
     aiConfigured: Boolean = false,
     aiStyle: AiAnalysisStyle = AiAnalysisStyle.BALANCED,
     onAiStyleChange: (AiAnalysisStyle) -> Unit = {},
+    dailyGoalMin: Int? = null,
+    aiCustomInstruction: String = "",
     aiState: AiPeriodSummaryState? = null,
     aiPendingPreview: AiPendingPreview? = null,
     onRequestAiPreview: (PeriodSummary) -> Unit = {},
@@ -117,6 +119,8 @@ fun PeriodScreen(
                 aiConfigured = aiConfigured,
                 aiStyle = aiStyle,
                 onAiStyleChange = onAiStyleChange,
+                dailyGoalMin = dailyGoalMin,
+                aiCustomInstruction = aiCustomInstruction,
                 aiState = aiState,
                 onRequestAiPreview = onRequestAiPreview,
                 onCancelAiSummarize = onCancelAiSummarize,
@@ -151,6 +155,8 @@ private fun PeriodContent(
     aiConfigured: Boolean = false,
     aiStyle: AiAnalysisStyle = AiAnalysisStyle.BALANCED,
     onAiStyleChange: (AiAnalysisStyle) -> Unit = {},
+    dailyGoalMin: Int? = null,
+    aiCustomInstruction: String = "",
     aiState: AiPeriodSummaryState? = null,
     onRequestAiPreview: (PeriodSummary) -> Unit = {},
     onCancelAiSummarize: () -> Unit = {},
@@ -375,7 +381,9 @@ private fun PeriodContent(
         CopyAiPromptButton(
             period = period,
             includeAppNames = aiIncludeAppNames,
-            style = aiStyle
+            style = aiStyle,
+            dailyGoalMin = dailyGoalMin,
+            customInstruction = aiCustomInstruction
         )
     }
 
@@ -475,13 +483,15 @@ private fun CopySummaryButton(period: PeriodSummary) {
 private fun CopyAiPromptButton(
     period: PeriodSummary,
     includeAppNames: Boolean,
-    style: AiAnalysisStyle
+    style: AiAnalysisStyle,
+    dailyGoalMin: Int?,
+    customInstruction: String
 ) {
     val palette = LocalFreshPalette.current
     val context = LocalContext.current
-    var copied by remember(period, includeAppNames, style) { mutableStateOf(false) }
+    var copied by remember(period, includeAppNames, style, dailyGoalMin, customInstruction) { mutableStateOf(false) }
     if (copied) {
-        LaunchedEffect(period, includeAppNames, style) {
+        LaunchedEffect(period, includeAppNames, style, dailyGoalMin, customInstruction) {
             delay(2_000)
             copied = false
         }
@@ -495,7 +505,9 @@ private fun CopyAiPromptButton(
                 val prompt = AiPromptBuilder.buildPrompt(
                     period = period,
                     includeAppNames = includeAppNames,
-                    style = style
+                    style = style,
+                    dailyGoalMin = dailyGoalMin,
+                    customInstruction = customInstruction
                 )
                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                 clipboard?.setPrimaryClip(

@@ -31,16 +31,17 @@ import com.screentrace.app.theme.FreshType
 import com.screentrace.app.theme.LocalFreshPalette
 
 private sealed interface MdBlock {
-    data class Heading(val level: Int, val text: String) : MdBlock
-    data class Bullet(val marker: String, val text: String) : MdBlock
-    data class Quote(val text: String) : MdBlock
-    data class Paragraph(val text: String) : MdBlock
+    data class Heading(val level: Int, val text: AnnotatedString) : MdBlock
+    data class Bullet(val marker: String, val text: AnnotatedString) : MdBlock
+    data class Quote(val text: AnnotatedString) : MdBlock
+    data class Paragraph(val text: AnnotatedString) : MdBlock
     data object Divider : MdBlock
 }
 
 /**
  * 轻量纯 Compose Markdown 渲染器（零外部依赖，适配 Fresh 主题与大字体缩放）。
- * 支持 `# / ## / ###` 标题、`- / * / 1.` 列表、`>` 引用、`---` 分割线以及行内粗体/斜体/行内代码。
+ * 支持 `#`～`####` 标题、`- / * / 1.` 列表、`>` 引用、`---` 分割线以及行内粗体/斜体/行内代码；
+ * 行内富文本在 `remember(markdown, palette)` 中预构建，避免重组重复解析。
  */
 @Composable
 fun SimpleMarkdownText(
@@ -48,7 +49,15 @@ fun SimpleMarkdownText(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalFreshPalette.current
-    val blocks = remember(markdown) { parseMarkdownBlocks(markdown) }
+    val blocks = remember(markdown, palette) {
+        parseMarkdownBlocks(
+            raw = markdown,
+            strongColor = palette.onSurface,
+            codeBg = palette.surfaceVariant,
+            quoteCodeBg = palette.surface,
+            codeColor = palette.primary
+        )
+    }
     val baseBodyStyle = remember(palette.onSurface) {
         FreshType.body.copy(lineHeight = 22.sp, color = palette.onSurface)
     }
@@ -62,15 +71,11 @@ fun SimpleMarkdownText(
                 is MdBlock.Heading -> {
                     val style = when (block.level) {
                         1, 2 -> FreshType.sectionTitle.copy(fontSize = 16.sp, color = palette.onSurface)
-                        else -> FreshType.body.copy(fontWeight = FontWeight.Bold, fontSize = 15.sp, color = palette.onSurface)
+                        3 -> FreshType.body.copy(fontWeight = FontWeight.Bold, fontSize = 15.sp, color = palette.onSurface)
+                        else -> FreshType.body.copy(fontWeight = FontWeight.Bold, fontSize = 14.sp, color = palette.onSurface)
                     }
                     Text(
-                        text = buildInlineMarkdown(
-                            text = block.text,
-                            strongColor = palette.onSurface,
-                            codeBg = palette.surfaceVariant,
-                            codeColor = palette.primary
-                        ),
+                        text = block.text,
                         style = style,
                         modifier = Modifier.padding(top = 2.dp)
                     )
@@ -86,12 +91,7 @@ fun SimpleMarkdownText(
                             color = palette.primary
                         )
                         Text(
-                            text = buildInlineMarkdown(
-                                text = block.text,
-                                strongColor = palette.onSurface,
-                                codeBg = palette.surfaceVariant,
-                                codeColor = palette.primary
-                            ),
+                            text = block.text,
                             style = baseBodyStyle,
                             modifier = Modifier.weight(1f)
                         )
@@ -115,12 +115,7 @@ fun SimpleMarkdownText(
                                 .background(palette.primary.copy(alpha = 0.65f))
                         )
                         Text(
-                            text = buildInlineMarkdown(
-                                text = block.text,
-                                strongColor = palette.onSurface,
-                                codeBg = palette.surface,
-                                codeColor = palette.primary
-                            ),
+                            text = block.text,
                             style = FreshType.body.copy(lineHeight = 21.sp, color = palette.onSurfaceVariant),
                             modifier = Modifier.weight(1f)
                         )
@@ -128,12 +123,7 @@ fun SimpleMarkdownText(
                 }
                 is MdBlock.Paragraph -> {
                     Text(
-                        text = buildInlineMarkdown(
-                            text = block.text,
-                            strongColor = palette.onSurface,
-                            codeBg = palette.surfaceVariant,
-                            codeColor = palette.primary
-                        ),
+                        text = block.text,
                         style = baseBodyStyle
                     )
                 }
@@ -153,15 +143,24 @@ fun SimpleMarkdownText(
 private val ORDERED_LIST_REGEX = Regex("""^(\d{1,2})\.\s+(.+)$""")
 private val DIVIDER_REGEX = Regex("""^(-{3,}|\*{3,}|_{3,})$""")
 
-private fun parseMarkdownBlocks(raw: String): List<MdBlock> {
+private fun parseMarkdownBlocks(
+    raw: String,
+    strongColor: Color,
+    codeBg: Color,
+    quoteCodeBg: Color,
+    codeColor: Color
+): List<MdBlock> {
     val lines = raw.replace("\r\n", "\n").replace("\r", "\n").lines()
     val blocks = ArrayList<MdBlock>()
     val paraBuf = StringBuilder()
 
+    fun inline(text: String, bg: Color = codeBg): AnnotatedString =
+        buildInlineMarkdown(text, strongColor = strongColor, codeBg = bg, codeColor = codeColor)
+
     fun flushParagraph() {
         val text = paraBuf.toString().trim()
         if (text.isNotEmpty()) {
-            blocks.add(MdBlock.Paragraph(text))
+            blocks.add(MdBlock.Paragraph(inline(text)))
         }
         paraBuf.setLength(0)
     }
@@ -178,6 +177,7 @@ private fun parseMarkdownBlocks(raw: String): List<MdBlock> {
             continue
         }
         val headingLevel = when {
+            trimmed.startsWith("#### ") -> 4
             trimmed.startsWith("### ") -> 3
             trimmed.startsWith("## ") -> 2
             trimmed.startsWith("# ") -> 1
@@ -185,23 +185,23 @@ private fun parseMarkdownBlocks(raw: String): List<MdBlock> {
         }
         if (headingLevel > 0) {
             flushParagraph()
-            blocks.add(MdBlock.Heading(headingLevel, trimmed.substring(headingLevel + 1).trim()))
+            blocks.add(MdBlock.Heading(headingLevel, inline(trimmed.substring(headingLevel + 1).trim())))
             continue
         }
         if (trimmed.startsWith("- ") || trimmed.startsWith("* ") || trimmed.startsWith("• ")) {
             flushParagraph()
-            blocks.add(MdBlock.Bullet("•", trimmed.substring(2).trim()))
+            blocks.add(MdBlock.Bullet("•", inline(trimmed.substring(2).trim())))
             continue
         }
         val ordMatch = ORDERED_LIST_REGEX.matchEntire(trimmed)
         if (ordMatch != null) {
             flushParagraph()
-            blocks.add(MdBlock.Bullet("${ordMatch.groupValues[1]}.", ordMatch.groupValues[2].trim()))
+            blocks.add(MdBlock.Bullet("${ordMatch.groupValues[1]}.", inline(ordMatch.groupValues[2].trim())))
             continue
         }
         if (trimmed.startsWith(">")) {
             flushParagraph()
-            blocks.add(MdBlock.Quote(trimmed.removePrefix(">").trim()))
+            blocks.add(MdBlock.Quote(inline(trimmed.removePrefix(">").trim(), bg = quoteCodeBg)))
             continue
         }
 

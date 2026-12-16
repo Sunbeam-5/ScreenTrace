@@ -1232,6 +1232,8 @@ fun AppNav(
                                     aiConfigured = aiConfigured,
                                     aiStyle = aiAnalysisStyle,
                                     onAiStyleChange = viewModel::setAiAnalysisStyle,
+                                    dailyGoalMin = dailyGoalMin,
+                                    aiCustomInstruction = aiCustomInstruction,
                                     aiState = periodState.data?.let { aiPeriodStates[it.range] },
                                     aiPendingPreview = aiPendingPreview,
                                     onRequestAiPreview = { period -> viewModel.requestAiPreview(period) },

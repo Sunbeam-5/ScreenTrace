@@ -62,7 +62,7 @@ interface AiProvider {
     suspend fun summarizeStream(
         config: AiRequestConfig,
         prompt: AiPromptPayload,
-        onDelta: (AiStreamDelta) -> Unit
+        onDelta: suspend (AiStreamDelta) -> Unit
     ): AiResult<AiSummaryOutcome> = when (val result = summarize(config, prompt)) {
         is AiResult.Ok -> AiResult.Ok(AiSummaryOutcome(content = result.value))
         is AiResult.Error -> result
@@ -104,58 +104,62 @@ class OpenAiCompatibleAiProvider internal constructor(
         val trimmedModel = config.model.trim()
         val trimmedKey = config.apiKey.trim()
 
-        val request = when (config.protocol) {
-            AiApiProtocol.OPENAI_COMPATIBLE -> {
-                val targetUrl = resolveChatCompletionsUrl(trimmedUrl)
-                    ?: return AiResult.Error("接口地址格式无效，请检查后重试")
-                val body = buildJsonObject {
-                    put("model", trimmedModel)
-                    put(
-                        "messages",
-                        buildJsonArray {
-                            addJsonObject {
-                                put("role", "user")
-                                put("content", "Reply with OK.")
+        val request = runCatching {
+            when (config.protocol) {
+                AiApiProtocol.OPENAI_COMPATIBLE -> {
+                    val targetUrl = resolveChatCompletionsUrl(trimmedUrl)
+                        ?: return AiResult.Error("接口地址格式无效，请检查后重试")
+                    val body = buildJsonObject {
+                        put("model", trimmedModel)
+                        put(
+                            "messages",
+                            buildJsonArray {
+                                addJsonObject {
+                                    put("role", "user")
+                                    put("content", "Reply with OK.")
+                                }
                             }
-                        }
-                    )
-                }.toString()
-                buildAuthorizedPost(targetUrl, config.protocol, trimmedKey, body)
-            }
-            AiApiProtocol.GEMINI_NATIVE -> {
-                val targetUrl = resolveGeminiGenerateUrl(trimmedUrl, trimmedModel, stream = false)
-                    ?: return AiResult.Error("接口地址或模型名称无效，请检查后重试")
-                val body = buildJsonObject {
-                    put(
-                        "contents",
-                        buildJsonArray {
-                            addJsonObject {
-                                put("role", "user")
-                                put("parts", buildJsonArray { addJsonObject { put("text", "Reply with OK.") } })
+                        )
+                    }.toString()
+                    buildAuthorizedPost(targetUrl, config.protocol, trimmedKey, body)
+                }
+                AiApiProtocol.GEMINI_NATIVE -> {
+                    val targetUrl = resolveGeminiGenerateUrl(trimmedUrl, trimmedModel, stream = false)
+                        ?: return AiResult.Error("接口地址或模型名称无效，请检查后重试")
+                    val body = buildJsonObject {
+                        put(
+                            "contents",
+                            buildJsonArray {
+                                addJsonObject {
+                                    put("role", "user")
+                                    put("parts", buildJsonArray { addJsonObject { put("text", "Reply with OK.") } })
+                                }
                             }
-                        }
-                    )
-                }.toString()
-                buildAuthorizedPost(targetUrl, config.protocol, trimmedKey, body)
-            }
-            AiApiProtocol.ANTHROPIC_NATIVE -> {
-                val targetUrl = resolveAnthropicMessagesUrl(trimmedUrl)
-                    ?: return AiResult.Error("接口地址格式无效，请检查后重试")
-                val body = buildJsonObject {
-                    put("model", trimmedModel)
-                    put("max_tokens", 16)
-                    put(
-                        "messages",
-                        buildJsonArray {
-                            addJsonObject {
-                                put("role", "user")
-                                put("content", "Reply with OK.")
+                        )
+                    }.toString()
+                    buildAuthorizedPost(targetUrl, config.protocol, trimmedKey, body)
+                }
+                AiApiProtocol.ANTHROPIC_NATIVE -> {
+                    val targetUrl = resolveAnthropicMessagesUrl(trimmedUrl)
+                        ?: return AiResult.Error("接口地址格式无效，请检查后重试")
+                    val body = buildJsonObject {
+                        put("model", trimmedModel)
+                        put("max_tokens", 16)
+                        put(
+                            "messages",
+                            buildJsonArray {
+                                addJsonObject {
+                                    put("role", "user")
+                                    put("content", "Reply with OK.")
+                                }
                             }
-                        }
-                    )
-                }.toString()
-                buildAuthorizedPost(targetUrl, config.protocol, trimmedKey, body)
+                        )
+                    }.toString()
+                    buildAuthorizedPost(targetUrl, config.protocol, trimmedKey, body)
+                }
             }
+        }.getOrElse { t ->
+            return AiResult.Error(mapRequestBuildError(t, trimmedKey))
         }
 
         return executeBlocking(request, trimmedKey) { rawBody ->
@@ -182,9 +186,13 @@ class OpenAiCompatibleAiProvider internal constructor(
         val targetUrl = resolveModelsUrl(trimmedUrl, config.protocol)
             ?: return AiResult.Error("接口地址格式无效，请检查后重试")
 
-        val reqBuilder = Request.Builder().url(targetUrl).get()
-        applyAuthHeaders(reqBuilder, config.protocol, trimmedKey)
-        val request = reqBuilder.build()
+        val request = runCatching {
+            val reqBuilder = Request.Builder().url(targetUrl).get()
+            applyAuthHeaders(reqBuilder, config.protocol, trimmedKey)
+            reqBuilder.build()
+        }.getOrElse { t ->
+            return AiResult.Error(mapRequestBuildError(t, trimmedKey))
+        }
 
         return executeBlocking(request, trimmedKey) { rawBody ->
             parseModelsList(config.protocol, rawBody)
@@ -198,14 +206,18 @@ class OpenAiCompatibleAiProvider internal constructor(
         val trimmedUrl = config.baseUrl.trim()
         val trimmedModel = config.model.trim()
         val trimmedKey = config.apiKey.trim()
-        val request = buildGenerateRequest(
-            protocol = config.protocol,
-            baseUrl = trimmedUrl,
-            model = trimmedModel,
-            apiKey = trimmedKey,
-            prompt = prompt,
-            stream = false
-        ) ?: return AiResult.Error("接口地址或模型名称无效，请检查后重试")
+        val request = runCatching {
+            buildGenerateRequest(
+                protocol = config.protocol,
+                baseUrl = trimmedUrl,
+                model = trimmedModel,
+                apiKey = trimmedKey,
+                prompt = prompt,
+                stream = false
+            )
+        }.getOrElse { t ->
+            return AiResult.Error(mapRequestBuildError(t, trimmedKey))
+        } ?: return AiResult.Error("接口地址或模型名称无效，请检查后重试")
 
         return executeBlocking(request, trimmedKey) { rawBody ->
             when (val res = parseNonStreamingResponse(config.protocol, rawBody, trimmedKey, isConnectionTest = false)) {
@@ -218,7 +230,7 @@ class OpenAiCompatibleAiProvider internal constructor(
     override suspend fun summarizeStream(
         config: AiRequestConfig,
         prompt: AiPromptPayload,
-        onDelta: (AiStreamDelta) -> Unit
+        onDelta: suspend (AiStreamDelta) -> Unit
     ): AiResult<AiSummaryOutcome> {
         val validation = validateConfig(config, requireModel = true)
         if (validation != null) return validation
@@ -226,14 +238,18 @@ class OpenAiCompatibleAiProvider internal constructor(
         val trimmedUrl = config.baseUrl.trim()
         val trimmedModel = config.model.trim()
         val trimmedKey = config.apiKey.trim()
-        val request = buildGenerateRequest(
-            protocol = config.protocol,
-            baseUrl = trimmedUrl,
-            model = trimmedModel,
-            apiKey = trimmedKey,
-            prompt = prompt,
-            stream = true
-        ) ?: return AiResult.Error("接口地址或模型名称无效，请检查后重试")
+        val request = runCatching {
+            buildGenerateRequest(
+                protocol = config.protocol,
+                baseUrl = trimmedUrl,
+                model = trimmedModel,
+                apiKey = trimmedKey,
+                prompt = prompt,
+                stream = true
+            )
+        }.getOrElse { t ->
+            return AiResult.Error(mapRequestBuildError(t, trimmedKey))
+        } ?: return AiResult.Error("接口地址或模型名称无效，请检查后重试")
 
         return withContext(Dispatchers.IO) {
             val call = streamingClient.newCall(request)
@@ -308,6 +324,9 @@ class OpenAiCompatibleAiProvider internal constructor(
         if (trimmedUrl.isEmpty()) return AiResult.Error("请填写接口地址（Base URL）")
         if (requireModel && trimmedModel.isEmpty()) return AiResult.Error("请填写模型名称")
         if (trimmedKey.isEmpty()) return AiResult.Error("请填写 API Key")
+        if (!trimmedKey.all { it in '\u0021'..'\u007E' }) {
+            return AiResult.Error("API Key 包含非法字符或空白，请重新粘贴")
+        }
 
         if (!allowInsecureForTest) {
             val assessment = assessAiEndpointSecurity(trimmedUrl)
@@ -503,17 +522,40 @@ class OpenAiCompatibleAiProvider internal constructor(
         }
     }
 
-    private fun readSseStream(
+    private sealed interface BoundedLine {
+        data class Text(val value: String) : BoundedLine
+        data object Eof : BoundedLine
+        data object Overflow : BoundedLine
+    }
+
+    private fun readBoundedUtf8Line(source: BufferedSource, maxBytes: Long): BoundedLine {
+        if (maxBytes <= 0L) {
+            return if (source.exhausted()) BoundedLine.Eof else BoundedLine.Overflow
+        }
+        val newlineIdx = source.indexOf('\n'.code.toByte(), 0L, maxBytes)
+        if (newlineIdx >= 0L) {
+            val line = source.readByteString(newlineIdx).utf8().trimEnd('\r')
+            source.skip(1L)
+            return BoundedLine.Text(line)
+        }
+        if (source.request(maxBytes + 1L)) {
+            return BoundedLine.Overflow
+        }
+        val tail = source.readUtf8().trimEnd('\r')
+        return if (tail.isEmpty()) BoundedLine.Eof else BoundedLine.Text(tail)
+    }
+
+    private suspend fun readSseStream(
         protocol: AiApiProtocol,
         source: BufferedSource,
         apiKey: String,
-        onDelta: (AiStreamDelta) -> Unit
+        onDelta: suspend (AiStreamDelta) -> Unit
     ): AiResult<AiSummaryOutcome> {
         val accumulator = AiStreamAccumulator()
         var totalBytes = 0L
         val eventData = StringBuilder()
 
-        fun flushEvent(): AiResult.Error? {
+        suspend fun flushEvent(): AiResult.Error? {
             if (eventData.isEmpty()) return null
             val payload = eventData.toString().trim()
             eventData.setLength(0)
@@ -536,28 +578,37 @@ class OpenAiCompatibleAiProvider internal constructor(
             return null
         }
 
-        while (!source.exhausted()) {
-            val line = source.readUtf8Line() ?: break
-            totalBytes += line.length + 1
-            if (totalBytes > MAX_STREAM_BYTES) {
-                return AiResult.Error("流式返回内容过长（超过 2 MB），已安全中止")
-            }
-            if (line.isEmpty()) {
-                val err = flushEvent()
-                if (err != null) return err
-            } else if (line.startsWith("data:")) {
-                val chunk = line.removePrefix("data:").trimStart()
-                if (chunk == "[DONE]") {
-                    eventData.setLength(0)
-                    break
+        while (true) {
+            val remaining = MAX_STREAM_BYTES - totalBytes
+            when (val bounded = readBoundedUtf8Line(source, remaining)) {
+                BoundedLine.Overflow -> {
+                    return AiResult.Error("流式返回内容过长（超过 2 MB），已安全中止")
                 }
-                if (eventData.isNotEmpty()) eventData.append('\n')
-                eventData.append(chunk)
-            } else if (eventData.isEmpty() && line.trimStart().startsWith("{")) {
-                // Handle NDJSON / fallback single-line JSON chunks
-                eventData.append(line.trim())
-                val err = flushEvent()
-                if (err != null) return err
+                BoundedLine.Eof -> break
+                is BoundedLine.Text -> {
+                    val line = bounded.value
+                    totalBytes += line.toByteArray(Charsets.UTF_8).size + 1L
+                    if (totalBytes > MAX_STREAM_BYTES) {
+                        return AiResult.Error("流式返回内容过长（超过 2 MB），已安全中止")
+                    }
+                    if (line.isEmpty()) {
+                        val err = flushEvent()
+                        if (err != null) return err
+                    } else if (line.startsWith("data:")) {
+                        val chunk = line.removePrefix("data:").trimStart()
+                        if (chunk == "[DONE]") {
+                            eventData.setLength(0)
+                            break
+                        }
+                        if (eventData.isNotEmpty()) eventData.append('\n')
+                        eventData.append(chunk)
+                    } else if (eventData.isEmpty() && line.trimStart().startsWith("{")) {
+                        // Handle NDJSON / fallback single-line JSON chunks
+                        eventData.append(line.trim())
+                        val err = flushEvent()
+                        if (err != null) return err
+                    }
+                }
             }
         }
         val tailErr = flushEvent()
@@ -729,6 +780,11 @@ class OpenAiCompatibleAiProvider internal constructor(
         429 -> "请求过于频繁或额度不足（429），请稍后重试"
         in 500..599 -> "服务端暂时不可用（HTTP $code），请稍后重试"
         else -> "请求失败（HTTP $code），请检查配置后重试"
+    }
+
+    private fun mapRequestBuildError(t: Throwable, apiKey: String): String {
+        val detail = scrubSecret(t.message.orEmpty(), apiKey).trim()
+        return if (detail.isEmpty()) "请求配置格式无效，请检查后重试" else "请求配置无效：$detail"
     }
 
     private fun mapNetworkError(t: Throwable, apiKey: String): String = when (t) {

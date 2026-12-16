@@ -427,4 +427,58 @@ class OpenAiCompatibleAiProviderTest {
         assertEquals("sk-ant-secret", req.getHeader("x-api-key"))
         assertEquals("2023-06-01", req.getHeader("anthropic-version"))
     }
+
+    @Test
+    fun `rejects non-ascii keys and invalid gemini model names before okhttp header or url builder throws`() = runTest {
+        val provider = OpenAiCompatibleAiProvider(
+            client = OpenAiCompatibleAiProvider.defaultClient(),
+            allowInsecureForTest = true
+        )
+        val badKey = "sk-key\u200B-中文"
+        val badGeminiRes = provider.summarizeStream(
+            AiRequestConfig(
+                baseUrl = server.url("/v1beta").toString(),
+                model = "gemini-2.5-flash",
+                apiKey = badKey,
+                protocol = AiApiProtocol.GEMINI_NATIVE
+            ),
+            samplePayload()
+        ) {}
+        assertTrue(badGeminiRes is AiResult.Error)
+        assertFalse((badGeminiRes as AiResult.Error).message.contains(badKey))
+        assertTrue(badGeminiRes.message.contains("非法字符"))
+
+        val badModelRes = provider.testConnection(
+            AiRequestConfig(
+                baseUrl = server.url("/v1beta").toString(),
+                model = "gemini-2.5?key=evil",
+                apiKey = "AIza-clean-key-999",
+                protocol = AiApiProtocol.GEMINI_NATIVE
+            )
+        )
+        assertTrue(badModelRes is AiResult.Error)
+        assertFalse((badModelRes as AiResult.Error).message.contains("AIza-clean-key-999"))
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun `bounded sse line reader aborts oversized single line without newline before OOM`() = runTest {
+        val hugeSingleLine = "data: " + "x".repeat(OpenAiCompatibleAiProvider.MAX_STREAM_BYTES.toInt() + 128)
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .addHeader("Content-Type", "text/event-stream")
+                .setBody(hugeSingleLine)
+        )
+        val provider = OpenAiCompatibleAiProvider(
+            client = OpenAiCompatibleAiProvider.defaultClient(),
+            allowInsecureForTest = true
+        )
+        val config = AiRequestConfig(server.url("/v1").toString(), "deepseek-chat", "sk-stream-limit")
+
+        val res = provider.summarizeStream(config, samplePayload()) {}
+        assertTrue(res is AiResult.Error)
+        assertTrue((res as AiResult.Error).message.contains("超过 2 MB"))
+        assertFalse(res.message.contains("sk-stream-limit"))
+    }
 }

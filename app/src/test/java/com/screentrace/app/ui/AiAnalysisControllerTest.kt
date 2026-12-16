@@ -59,17 +59,41 @@ private class FakeAiKeyStore(initialKey: String? = null) : AiKeyStore {
         scoped.clear()
     }
 
-    override fun getApiKey(profileId: String): String? = scoped[profileId] ?: apiKey
+    override fun getApiKey(profileId: String): String? =
+        scoped[profileId] ?: if (profileId == AiProviderPreset.CUSTOM.id) apiKey else null
+
     override fun setApiKey(profileId: String, value: String?) {
         val clean = value?.trim()
-        if (clean.isNullOrEmpty()) scoped.remove(profileId) else scoped[profileId] = clean
+        if (clean.isNullOrEmpty()) {
+            scoped.remove(profileId)
+            if (profileId == AiProviderPreset.CUSTOM.id) apiKey = null
+        } else {
+            scoped[profileId] = clean
+        }
     }
+
     override fun hasApiKey(profileId: String): Boolean = !getApiKey(profileId).isNullOrBlank()
+
     override fun clear(profileId: String) {
         scoped.remove(profileId)
-        if (scoped.isEmpty()) apiKey = null
+        if (profileId == AiProviderPreset.CUSTOM.id) apiKey = null
     }
-    override fun savedProfileIds(): Set<String> = scoped.keys.toSet()
+
+    override fun savedProfileIds(): Set<String> {
+        val ids = LinkedHashSet(scoped.keys)
+        if (!apiKey.isNullOrBlank()) ids.add(AiProviderPreset.CUSTOM.id)
+        return ids
+    }
+
+    override fun migrateLegacyKeyTo(profileId: String): Boolean {
+        val legacy = apiKey?.trim()?.takeIf { it.isNotEmpty() } ?: return false
+        val hadExisting = !scoped[profileId].isNullOrBlank()
+        if (!hadExisting) {
+            scoped[profileId] = legacy
+        }
+        apiKey = null
+        return !hadExisting
+    }
 }
 
 private class FakeAiProvider(
@@ -105,7 +129,7 @@ private class FakeAiProvider(
     override suspend fun summarizeStream(
         config: AiRequestConfig,
         prompt: AiPromptPayload,
-        onDelta: (AiStreamDelta) -> Unit
+        onDelta: suspend (AiStreamDelta) -> Unit
     ): AiResult<AiSummaryOutcome> {
         summarizeCalls++
         lastConfig = config
@@ -271,7 +295,7 @@ class AiAnalysisControllerTest {
         )
         val keyStore = FakeAiKeyStore()
         val provider = FakeAiProvider()
-        val summaryStore = FileAiSummaryStore(cacheFile)
+        val summaryStore = FileAiSummaryStore(cacheFile, ioDispatcher = dispatcher)
         val (vmStore1, vm1) = buildVm(store, keyStore, provider, summaryStore)
         val period = samplePeriod(PeriodType.WEEK)
         try {
@@ -329,7 +353,7 @@ class AiAnalysisControllerTest {
         }
 
         // 重建 ViewModel，验证历史点评从 FileAiSummaryStore 秒回填
-        val (vmStore2, vm2) = buildVm(store, keyStore, provider, FileAiSummaryStore(cacheFile))
+        val (vmStore2, vm2) = buildVm(store, keyStore, provider, FileAiSummaryStore(cacheFile, ioDispatcher = dispatcher))
         try {
             runTest(dispatcher) {
                 advanceUntilIdle()
@@ -375,7 +399,7 @@ class AiAnalysisControllerTest {
     fun `confirmSummarize handles immediate dispatch safely and saveAiConfig rejects plaintext http`() {
         val dispatcher = UnconfinedTestDispatcher()
         Dispatchers.setMain(dispatcher)
-        val keyStore = FakeAiKeyStore("sk-valid")
+        val keyStore = FakeAiKeyStore().apply { setApiKey(AiProviderPreset.DEEPSEEK.id, "sk-valid") }
         val provider = FakeAiProvider()
         val (vmStore, vm) = buildVm(null, keyStore, provider)
         try {
@@ -404,6 +428,74 @@ class AiAnalysisControllerTest {
         } finally {
             vmStore.clear()
             Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun `legacy single key migrates deterministically and never leaks across presets or device scopes`() {
+        val dispatcher = StandardTestDispatcher()
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefsFile = File.createTempFile("ai-legacy-mig-", ".preferences_pb", context.cacheDir)
+        val cacheFile = File.createTempFile("ai-device-cache-", ".json", context.cacheDir).apply { delete() }
+        Dispatchers.setMain(dispatcher)
+        val store = SettingsStore(
+            dataStore = PreferenceDataStoreFactory.create { prefsFile },
+            defaultDeviceName = "LocalPhone"
+        )
+        val keyStore = FakeAiKeyStore(initialKey = "sk-legacy-openai-only")
+        val provider = FakeAiProvider()
+        val summaryStore = FileAiSummaryStore(cacheFile)
+        val period = samplePeriod(PeriodType.WEEK)
+
+        // 先模拟 Phase 3 升级前仅写过旧版 URL + Model + 单密钥
+        kotlinx.coroutines.runBlocking {
+            store.setAiEnabled(true)
+            store.setAiConfig("https://api.openai.com/v1", "gpt-4o-mini")
+        }
+
+        val (vmStore, vm) = buildVm(store, keyStore, provider, summaryStore)
+        try {
+            runTest(dispatcher) {
+                advanceUntilIdle()
+                // P1-1：自动归位到 OpenAI 并消费掉旧密钥，不再保留悬空旧键
+                assertEquals(AiProviderPreset.OPENAI, vm.aiActivePreset.value)
+                assertTrue(vm.aiApiKeySaved.value)
+                assertNull(keyStore.apiKey)
+                assertEquals("sk-legacy-openai-only", keyStore.getApiKey(AiProviderPreset.OPENAI.id))
+
+                // 切到 DeepSeek / Gemini，绝不显示已保存也不发走 OpenAI 密钥
+                vm.selectAiPreset(AiProviderPreset.DEEPSEEK)
+                advanceUntilIdle()
+                assertFalse(vm.aiApiKeySaved.value)
+                assertFalse(vm.aiConfigured)
+                vm.testAiConnection()
+                advanceUntilIdle()
+                assertEquals(0, provider.testCalls)
+
+                vm.selectAiPreset(AiProviderPreset.OPENAI)
+                advanceUntilIdle()
+                assertTrue(vm.aiApiKeySaved.value)
+
+                // P2-1：本机生成的点评在切换到远端设备后不得串台展示
+                assertTrue(vm.requestAiPreview(period))
+                vm.confirmAiSummarize()
+                advanceUntilIdle()
+                assertEquals("1. 作息规律。\n2. 夜间使用较少。", vm.aiPeriodStates.value[period.range]?.content)
+
+                kotlinx.coroutines.runBlocking { store.setCurrentDeviceId("remote-device-99") }
+                advanceUntilIdle()
+                assertNull(vm.aiPeriodStates.value[period.range])
+
+                // 切回本机，本机点评恢复展示
+                kotlinx.coroutines.runBlocking { store.setCurrentDeviceId("") }
+                advanceUntilIdle()
+                assertEquals("1. 作息规律。\n2. 夜间使用较少。", vm.aiPeriodStates.value[period.range]?.content)
+            }
+        } finally {
+            vmStore.clear()
+            Dispatchers.resetMain()
+            prefsFile.delete()
+            cacheFile.delete()
         }
     }
 }

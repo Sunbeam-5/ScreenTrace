@@ -84,6 +84,9 @@ class AiSummaryCacheTest {
                 dataEnd = LocalDate.of(2026, 12, 16)
             )
             assertEquals("WEEK_2026-12-14_2026-12-16", aiSummaryCacheKey(range))
+            assertEquals("dev-2|WEEK_2026-12-14_2026-12-16", aiSummaryCacheKey(range, "dev-2"))
+            assertEquals("" to range, parseSummaryCacheKey("WEEK_2026-12-14_2026-12-16"))
+            assertEquals("dev-2" to range, parseSummaryCacheKey("dev-2|WEEK_2026-12-14_2026-12-16"))
         } finally {
             dir.deleteRecursively()
         }

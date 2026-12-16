@@ -4,7 +4,6 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import com.screentrace.app.contract.PeriodRange
 import com.screentrace.app.contract.PeriodSummary
-import com.screentrace.app.contract.PeriodType
 import com.screentrace.app.data.ai.AiAnalysisStyle
 import com.screentrace.app.data.ai.AiApiProtocol
 import com.screentrace.app.data.ai.AiCachedSummary
@@ -23,17 +22,21 @@ import com.screentrace.app.data.ai.aiSummaryCacheKey
 import com.screentrace.app.data.ai.assessAiEndpointSecurity
 import com.screentrace.app.data.ai.decodeProfilesJson
 import com.screentrace.app.data.ai.encodeProfilesJson
+import com.screentrace.app.data.ai.parseSummaryCacheKey
+import com.screentrace.app.data.prefs.DeviceIds
 import com.screentrace.app.data.prefs.SettingsStore
+import kotlin.coroutines.ContinuationInterceptor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import java.time.LocalDate
-import java.time.YearMonth
+import kotlinx.coroutines.withContext
 
 data class AiPeriodSummaryState(
     val loading: Boolean = false,
@@ -129,8 +132,9 @@ internal class AiAnalysisController(
 
     private var profilesMap: Map<String, AiProfileConfig> = emptyMap()
     private var cachedByRangeKey: Map<String, AiCachedSummary> = emptyMap()
+    private var currentDeviceScope: String = ""
 
-    private val inFlightByRange = mutableMapOf<PeriodRange, Job>()
+    private val inFlightByRange = mutableMapOf<Pair<String, PeriodRange>, Job>()
     private var enabledInFlightWrites = 0
     private var includeInFlightWrites = 0
     private var styleInFlightWrites = 0
@@ -149,7 +153,13 @@ internal class AiAnalysisController(
 
     fun observeSettings(store: SettingsStore) {
         refreshApiKeySaved()
-        loadCachedSummaries()
+        scope.launch {
+            runCatching {
+                store.currentDeviceId.collect { raw ->
+                    setDeviceScope(raw)
+                }
+            }
+        }
         scope.launch {
             runCatching {
                 store.aiEnabled.collect {
@@ -205,6 +215,10 @@ internal class AiAnalysisController(
             else -> AiProviderPreset.DEEPSEEK
         }
         _activePreset.value = preset
+        // P1-1：老版本（单密钥）一次性确定性迁移到匹配的预设，防止切换到其他预设时串用老密钥
+        if (snap.legacyUrl.isNotBlank() && snap.profilesJson.isBlank()) {
+            keyStore?.migrateLegacyKeyTo(preset.id)
+        }
         val savedProfile = profilesMap[preset.id]
         when {
             savedProfile != null -> {
@@ -226,9 +240,17 @@ internal class AiAnalysisController(
         refreshApiKeySaved()
     }
 
+    fun setDeviceScope(rawScope: String) {
+        val clean = if (rawScope.isBlank()) "" else DeviceIds.safe(rawScope)
+        if (clean == currentDeviceScope) return
+        currentDeviceScope = clean
+        _pendingPreview.value = null
+        rebuildPeriodStatesForCurrentScope(keepActiveInFlight = true)
+    }
+
     fun bindCachedSummary(range: PeriodRange) {
         if (_periodStates.value[range] != null) return
-        val cached = cachedByRangeKey[aiSummaryCacheKey(range)] ?: return
+        val cached = cachedByRangeKey[aiSummaryCacheKey(range, currentDeviceScope)] ?: return
         updatePeriodState(range, cached.toState())
     }
 
@@ -238,15 +260,31 @@ internal class AiAnalysisController(
             val loaded = runCatching { store.loadAll() }.getOrElse { emptyMap() }
             if (loaded.isEmpty()) return@launch
             cachedByRangeKey = loaded
-            val restored = LinkedHashMap(_periodStates.value)
-            loaded.forEach { (key, entry) ->
-                val range = parseRangeKey(key) ?: return@forEach
-                if (restored[range] == null) {
-                    restored[range] = entry.toState()
+            rebuildPeriodStatesForCurrentScope(keepActiveInFlight = true, mergeWithExisting = true)
+        }
+    }
+
+    private fun rebuildPeriodStatesForCurrentScope(
+        keepActiveInFlight: Boolean,
+        mergeWithExisting: Boolean = false
+    ) {
+        val next = LinkedHashMap<PeriodRange, AiPeriodSummaryState>()
+        if (mergeWithExisting) {
+            next.putAll(_periodStates.value)
+        } else if (keepActiveInFlight) {
+            _periodStates.value.forEach { (range, st) ->
+                if (st.loading && inFlightByRange[currentDeviceScope to range]?.isActive == true) {
+                    next[range] = st
                 }
             }
-            _periodStates.value = restored
         }
+        cachedByRangeKey.forEach { (key, entry) ->
+            val (scopeId, range) = parseSummaryCacheKey(key) ?: return@forEach
+            if (scopeId == currentDeviceScope && next[range] == null) {
+                next[range] = entry.toState()
+            }
+        }
+        _periodStates.value = next
     }
 
     fun selectPreset(preset: AiProviderPreset) {
@@ -539,7 +577,9 @@ internal class AiAnalysisController(
         val config = currentRequestConfigOrNotify(noticeIfMissing = true) ?: return
         val aiProvider = provider ?: return
         val range = pending.period.range
-        if (inFlightByRange[range]?.isActive == true) return
+        val requestScope = currentDeviceScope
+        val flightKey = requestScope to range
+        if (inFlightByRange[flightKey]?.isActive == true) return
 
         val style = _analysisStyle.value
         val prev = _periodStates.value[range]
@@ -565,31 +605,36 @@ internal class AiAnalysisController(
 
         var selfJob: Job? = null
         val job = scope.launch(start = CoroutineStart.LAZY) {
+            val uiDispatcher = currentCoroutineContext()[ContinuationInterceptor] ?: Dispatchers.Main.immediate
             try {
                 val result = aiProvider.summarizeStream(config, pending.payload) { delta ->
-                    accumulator.append(delta.contentChunk, delta.reasoningChunk)
-                    val snap = accumulator.snapshot()
-                    val now = nowMsProvider()
-                    val firstBody = !hadContent && snap.visibleContent.isNotEmpty()
-                    val thinkingChanged = lastThinking != snap.inThinkingBlock
-                    if (firstBody || thinkingChanged || now - lastEmitMs >= STREAM_UI_THROTTLE_MS) {
-                        lastEmitMs = now
-                        hadContent = hadContent || snap.visibleContent.isNotEmpty()
-                        lastThinking = snap.inThinkingBlock
-                        updatePeriodState(
-                            range,
-                            AiPeriodSummaryState(
-                                loading = true,
-                                streaming = true,
-                                thinking = snap.inThinkingBlock && snap.visibleContent.isEmpty(),
-                                content = snap.visibleContent.ifEmpty { null },
-                                reasoning = snap.reasoning.ifEmpty { null },
-                                error = null,
-                                model = config.model,
-                                styleId = style.id,
-                                generatedAtMs = prev?.generatedAtMs
-                            )
-                        )
+                    withContext(uiDispatcher) {
+                        accumulator.append(delta.contentChunk, delta.reasoningChunk)
+                        val snap = accumulator.snapshot()
+                        val now = nowMsProvider()
+                        val firstBody = !hadContent && snap.visibleContent.isNotEmpty()
+                        val thinkingChanged = lastThinking != snap.inThinkingBlock
+                        if (firstBody || thinkingChanged || now - lastEmitMs >= STREAM_UI_THROTTLE_MS) {
+                            lastEmitMs = now
+                            hadContent = hadContent || snap.visibleContent.isNotEmpty()
+                            lastThinking = snap.inThinkingBlock
+                            if (currentDeviceScope == requestScope) {
+                                updatePeriodState(
+                                    range,
+                                    AiPeriodSummaryState(
+                                        loading = true,
+                                        streaming = true,
+                                        thinking = snap.inThinkingBlock && snap.visibleContent.isEmpty(),
+                                        content = snap.visibleContent.ifEmpty { null },
+                                        reasoning = snap.reasoning.ifEmpty { null },
+                                        error = null,
+                                        model = config.model,
+                                        styleId = style.id,
+                                        generatedAtMs = prev?.generatedAtMs
+                                    )
+                                )
+                            }
+                        }
                     }
                 }
                 when (result) {
@@ -607,8 +652,10 @@ internal class AiAnalysisController(
                             styleId = style.id,
                             generatedAtMs = generatedAt
                         )
-                        updatePeriodState(range, finalState)
-                        val cacheKey = aiSummaryCacheKey(range)
+                        if (currentDeviceScope == requestScope) {
+                            updatePeriodState(range, finalState)
+                        }
+                        val cacheKey = aiSummaryCacheKey(range, requestScope)
                         val cachedEntry = AiCachedSummary(
                             rangeKey = cacheKey,
                             content = outcome.content,
@@ -623,82 +670,88 @@ internal class AiAnalysisController(
                         }
                     }
                     is AiResult.Error -> {
-                        updatePeriodState(
-                            range,
+                        if (currentDeviceScope == requestScope) {
+                            updatePeriodState(
+                                range,
+                                AiPeriodSummaryState(
+                                    loading = false,
+                                    streaming = false,
+                                    thinking = false,
+                                    content = prev?.content,
+                                    reasoning = prev?.reasoning,
+                                    error = result.message,
+                                    model = prev?.model,
+                                    styleId = prev?.styleId,
+                                    generatedAtMs = prev?.generatedAtMs
+                                )
+                            )
+                        }
+                    }
+                }
+            } catch (ce: CancellationException) {
+                if (currentDeviceScope == requestScope) {
+                    val snap = accumulator.snapshot()
+                    val partial = snap.visibleContent.trim().ifEmpty { null }
+                    updatePeriodState(
+                        range,
+                        if (partial != null) {
+                            AiPeriodSummaryState(
+                                loading = false,
+                                streaming = false,
+                                thinking = false,
+                                content = partial,
+                                reasoning = snap.reasoning.trim().ifEmpty { null },
+                                error = null,
+                                model = config.model,
+                                styleId = style.id,
+                                generatedAtMs = prev?.generatedAtMs
+                            )
+                        } else {
                             AiPeriodSummaryState(
                                 loading = false,
                                 streaming = false,
                                 thinking = false,
                                 content = prev?.content,
                                 reasoning = prev?.reasoning,
-                                error = result.message,
+                                error = prev?.error,
                                 model = prev?.model,
                                 styleId = prev?.styleId,
                                 generatedAtMs = prev?.generatedAtMs
                             )
-                        )
-                    }
+                        }
+                    )
                 }
-            } catch (ce: CancellationException) {
-                val snap = accumulator.snapshot()
-                val partial = snap.visibleContent.trim().ifEmpty { null }
-                updatePeriodState(
-                    range,
-                    if (partial != null) {
-                        AiPeriodSummaryState(
-                            loading = false,
-                            streaming = false,
-                            thinking = false,
-                            content = partial,
-                            reasoning = snap.reasoning.trim().ifEmpty { null },
-                            error = null,
-                            model = config.model,
-                            styleId = style.id,
-                            generatedAtMs = prev?.generatedAtMs
-                        )
-                    } else {
+                throw ce
+            } catch (t: Throwable) {
+                if (currentDeviceScope == requestScope) {
+                    updatePeriodState(
+                        range,
                         AiPeriodSummaryState(
                             loading = false,
                             streaming = false,
                             thinking = false,
                             content = prev?.content,
                             reasoning = prev?.reasoning,
-                            error = prev?.error,
+                            error = t.message?.takeIf { it.isNotBlank() } ?: "AI 分析失败，请稍后重试",
                             model = prev?.model,
                             styleId = prev?.styleId,
                             generatedAtMs = prev?.generatedAtMs
                         )
-                    }
-                )
-                throw ce
-            } catch (t: Throwable) {
-                updatePeriodState(
-                    range,
-                    AiPeriodSummaryState(
-                        loading = false,
-                        streaming = false,
-                        thinking = false,
-                        content = prev?.content,
-                        reasoning = prev?.reasoning,
-                        error = t.message?.takeIf { it.isNotBlank() } ?: "AI 分析失败，请稍后重试",
-                        model = prev?.model,
-                        styleId = prev?.styleId,
-                        generatedAtMs = prev?.generatedAtMs
                     )
-                )
+                }
             } finally {
-                if (inFlightByRange[range] === selfJob) {
-                    inFlightByRange.remove(range)
+                if (inFlightByRange[flightKey] === selfJob) {
+                    inFlightByRange.remove(flightKey)
                 }
             }
         }
         selfJob = job
-        inFlightByRange[range] = job
+        inFlightByRange[flightKey] = job
         job.start()
     }
 
     fun cancelSummarize(range: PeriodRange) {
-        inFlightByRange[range]?.cancel()
+        inFlightByRange[currentDeviceScope to range]?.cancel()
     }
 
     fun clearPeriodError(range: PeriodRange) {
@@ -756,20 +809,6 @@ internal class AiAnalysisController(
         styleId = styleId,
         generatedAtMs = generatedAtMs.takeIf { it > 0L }
     )
-
-    private fun parseRangeKey(key: String): PeriodRange? {
-        val parts = key.split('_')
-        if (parts.size != 3) return null
-        val type = runCatching { PeriodType.valueOf(parts[0]) }.getOrNull() ?: return null
-        val start = runCatching { LocalDate.parse(parts[1]) }.getOrNull() ?: return null
-        val dataEnd = runCatching { LocalDate.parse(parts[2]) }.getOrNull() ?: return null
-        val end = when (type) {
-            PeriodType.WEEK -> start.plusDays(6)
-            PeriodType.MONTH -> YearMonth.from(start).atEndOfMonth()
-            PeriodType.YEAR -> start.withDayOfYear(start.lengthOfYear())
-        }
-        return PeriodRange(type = type, start = start, end = end, dataEnd = dataEnd)
-    }
 
     companion object {
         private const val STREAM_UI_THROTTLE_MS = 40L
