@@ -82,7 +82,10 @@ fun CapsuleBarChart(
 ) {
     val palette = LocalFreshPalette.current
     if (points.isEmpty()) {
-        EmptyState(title = "暂无趋势数据", modifier = modifier)
+        EmptyState(
+            title = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.chart_trend_empty),
+            modifier = modifier
+        )
         return
     }
 
@@ -337,15 +340,15 @@ private fun TrendDetailPanel(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "${weekdayLabel(point.date)} · ${point.date.monthValue}月${point.date.dayOfMonth}日",
+                text = com.screentrace.app.ui.localizedDateWithWeekday(point.date),
                 style = FreshType.bodySmall,
                 color = palette.onSurface
             )
             Text(
                 text = if (point.recorded) {
-                    UsageCalculator.formatDuration(point.minutes)
+                    com.screentrace.app.ui.localizedDuration(point.minutes)
                 } else {
-                    "无记录"
+                    androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.chart_no_record)
                 },
                 style = FreshType.numberSection,
                 color = palette.onSurface
@@ -353,13 +356,16 @@ private fun TrendDetailPanel(
         }
         when {
             !point.recorded || point.minutes <= 0 -> Text(
-                text = if (point.recorded) "这天没有使用记录" else "当天未采集到数据",
+                text = androidx.compose.ui.res.stringResource(
+                    if (point.recorded) com.screentrace.app.R.string.chart_day_no_usage
+                    else com.screentrace.app.R.string.chart_day_not_collected
+                ),
                 style = FreshType.label,
                 color = palette.onSurfaceVariant
             )
             !showDayApps -> Unit
             apps.isEmpty() -> Text(
-                text = "（该日无应用明细）",
+                text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.chart_day_no_apps),
                 style = FreshType.label,
                 color = palette.onSurfaceVariant
             )

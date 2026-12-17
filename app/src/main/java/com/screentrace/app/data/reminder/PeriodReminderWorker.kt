@@ -18,10 +18,11 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.screentrace.app.MainActivity
+import com.screentrace.app.R
 import com.screentrace.app.ScreenTraceApp
 import com.screentrace.app.contract.DateSelection
 import com.screentrace.app.contract.PeriodType
-import com.screentrace.app.contract.UsageCalculator
+import com.screentrace.app.data.prefs.AppLocale
 import com.screentrace.app.data.prefs.SettingsStore
 import java.time.LocalDateTime
 import java.util.concurrent.TimeUnit
@@ -160,14 +161,15 @@ object PeriodReminderScheduler {
     fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-        if (nm.getNotificationChannel(CHANNEL_ID) != null) return
+        val localized = AppLocale.wrap(context)
         val channel = NotificationChannel(
             CHANNEL_ID,
-            "周期总结提醒",
+            localized.getString(R.string.notif_period_channel_name),
             NotificationManager.IMPORTANCE_DEFAULT
         ).apply {
-            description = "每周一与每月 1 日提醒查看上一完整周期的屏幕使用总结"
+            description = localized.getString(R.string.notif_period_channel_desc)
         }
+        // createNotificationChannel 对已存在渠道会原地更新名称与描述，切语言后同步生效
         nm.createNotificationChannel(channel)
     }
 
@@ -177,6 +179,7 @@ object PeriodReminderScheduler {
         val nm = NotificationManagerCompat.from(context)
         if (!nm.areNotificationsEnabled()) return false
         ensureChannel(context)
+        val localized = AppLocale.wrap(context)
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
@@ -187,9 +190,9 @@ object PeriodReminderScheduler {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(com.screentrace.app.R.drawable.ic_stat_screentrace)
-            .setContentTitle("屏迹提醒测试")
-            .setContentText("通知通道正常，周/月总结与掉线提醒都会按设定送达。")
+            .setSmallIcon(R.drawable.ic_stat_screentrace)
+            .setContentTitle(localized.getString(R.string.notif_period_test_title))
+            .setContentText(localized.getString(R.string.notif_period_test_body))
             .setContentIntent(pi)
             .setAutoCancel(true)
             .build()
@@ -275,17 +278,19 @@ class PeriodReminderWorker(
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+        val language = AppLocale.readSaved(context)
+        val localized = AppLocale.wrap(context, language)
         val title = when (due.periodType) {
-            PeriodType.WEEK -> "上周使用总结已生成"
-            PeriodType.MONTH -> "上月使用总结已生成"
-            PeriodType.YEAR -> "周期总结已生成"
+            PeriodType.WEEK -> localized.getString(R.string.notif_period_week_title)
+            PeriodType.MONTH -> localized.getString(R.string.notif_period_month_title)
+            PeriodType.YEAR -> localized.getString(R.string.notif_period_year_title)
         }
-        val rangeText = "${due.startDate.monthValue}月${due.startDate.dayOfMonth}日–" +
-            "${due.endDate.monthValue}月${due.endDate.dayOfMonth}日"
-        val body = "$rangeText · 日均 ${UsageCalculator.formatDuration(avgMinutes)}"
+        val rangeText = AppLocale.formatDateRange(due.startDate, due.endDate, language)
+        val durationText = AppLocale.formatDuration(avgMinutes, language)
+        val body = localized.getString(R.string.notif_period_body, rangeText, durationText)
 
         val notification = NotificationCompat.Builder(context, PeriodReminderScheduler.CHANNEL_ID)
-            .setSmallIcon(com.screentrace.app.R.drawable.ic_stat_screentrace)
+            .setSmallIcon(R.drawable.ic_stat_screentrace)
             .setContentTitle(title)
             .setContentText(body)
             .setContentIntent(pi)

@@ -30,11 +30,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.screentrace.app.R
 import com.screentrace.app.data.prefs.PullFrequency
 import com.screentrace.app.data.pull.PullChannel
 import com.screentrace.app.data.pull.ProviderStatus
@@ -42,6 +44,7 @@ import com.screentrace.app.data.pull.ShizukuAuth
 import com.screentrace.app.theme.FreshType
 import com.screentrace.app.theme.LocalFreshPalette
 import com.screentrace.app.theme.ThemeVariant
+import com.screentrace.app.ui.localizedLabel
 import com.screentrace.app.uikit.PrimaryButton
 import com.screentrace.app.uikit.SecondaryButton
 import kotlin.math.roundToInt
@@ -126,7 +129,9 @@ fun OnboardingScreen(
 
         // 主按钮每屏只有一个（§5.5）：最后一步是「开始使用」，其余是「下一步」
         PrimaryButton(
-            text = if (step == STEP_COUNT - 1) "开始使用" else "下一步",
+            text = stringResource(
+                if (step == STEP_COUNT - 1) R.string.onboarding_start else R.string.onboarding_next
+            ),
             onClick = {
                 if (step == STEP_COUNT - 1) onFinish() else step++
             },
@@ -134,13 +139,13 @@ fun OnboardingScreen(
         )
         if (step < STEP_COUNT - 1) {
             SecondaryButton(
-                text = "稍后在设置中配置",
+                text = stringResource(R.string.onboarding_later),
                 onClick = { step++ },
                 modifier = Modifier.fillMaxWidth()
             )
         }
         SecondaryButton(
-            text = "跳过向导",
+            text = stringResource(R.string.onboarding_skip),
             onClick = onFinish,
             modifier = Modifier.fillMaxWidth()
         )
@@ -183,11 +188,15 @@ private fun WelcomeStep(
 ) {
     val palette = LocalFreshPalette.current
     StepTitle(
-        title = "欢迎使用屏迹",
-        subtitle = "统计屏幕使用时间、解锁次数与通知打扰，全部数据留在本机。"
+        title = stringResource(R.string.onboarding_welcome_title),
+        subtitle = stringResource(R.string.onboarding_welcome_subtitle)
     )
     StepCard {
-        Text(text = "选一个界面风格", style = FreshType.body, color = palette.onSurface)
+        Text(
+            text = stringResource(R.string.onboarding_choose_theme),
+            style = FreshType.body,
+            color = palette.onSurface
+        )
         ThemeVariant.entries.chunked(3).forEach { row ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -195,7 +204,7 @@ private fun WelcomeStep(
             ) {
                 row.forEach { variant ->
                     OnboardingChoice(
-                        label = variant.label,
+                        label = variant.localizedLabel(),
                         selected = variant == themeVariant,
                         onClick = { onThemeVariantChange(variant) },
                         modifier = Modifier.weight(1f)
@@ -210,7 +219,11 @@ private fun WelcomeStep(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(text = "深色模式", style = FreshType.body, color = palette.onSurface)
+            Text(
+                text = stringResource(R.string.onboarding_dark_mode),
+                style = FreshType.body,
+                color = palette.onSurface
+            )
             androidx.compose.material3.Switch(
                 checked = darkTheme,
                 onCheckedChange = onDarkThemeChange
@@ -225,39 +238,39 @@ private fun WelcomeStep(
 private fun ShizukuStep(status: ProviderStatus?, onRefresh: () -> Unit) {
     val palette = LocalFreshPalette.current
     StepTitle(
-        title = "授权读取使用记录",
-        subtitle = "屏迹通过 Shizuku 以只读方式执行系统查询，不会修改任何系统设置。"
+        title = stringResource(R.string.onboarding_shizuku_title),
+        subtitle = stringResource(R.string.onboarding_shizuku_subtitle)
     )
     StepCard {
         Text(
-            text = when (status) {
-                ProviderStatus.AVAILABLE -> "已授权，可以直接开始"
-                ProviderStatus.NOT_INSTALLED -> "没有检测到 Shizuku"
-                ProviderStatus.PERMISSION_DENIED -> "Shizuku 在运行，但还没给屏迹授权"
-                ProviderStatus.TEMPORARILY_UNAVAILABLE, null -> "暂时检测不到 Shizuku 服务"
-                ProviderStatus.USAGE_ACCESS_DENIED -> "未授权"
-            },
+            text = stringResource(
+                when (status) {
+                    ProviderStatus.AVAILABLE -> R.string.onboarding_shizuku_ok
+                    ProviderStatus.NOT_INSTALLED -> R.string.onboarding_shizuku_not_installed
+                    ProviderStatus.PERMISSION_DENIED -> R.string.onboarding_shizuku_denied
+                    ProviderStatus.TEMPORARILY_UNAVAILABLE, null -> R.string.onboarding_shizuku_unavailable
+                    ProviderStatus.USAGE_ACCESS_DENIED -> R.string.onboarding_shizuku_usage_denied
+                }
+            ),
             style = FreshType.body,
             color = if (status == ProviderStatus.AVAILABLE) palette.primary else palette.onSurface
         )
         Text(
-            text = when (status) {
-                ProviderStatus.AVAILABLE ->
-                    "拉取到的数据会存入本机数据库，只有你主动导出时才会写文件。"
-                ProviderStatus.NOT_INSTALLED ->
-                    "请先安装并启动 Shizuku（需要一次 ADB 或无线调试激活），回来点「重新检测」。"
-                else ->
-                    "在 Shizuku 里点「允许」即可；拒绝也没关系，App 会退到系统「使用情况访问」通道，" +
-                        "只是拿不到解锁与通知明细。"
-            },
+            text = stringResource(
+                when (status) {
+                    ProviderStatus.AVAILABLE -> R.string.onboarding_shizuku_desc_ok
+                    ProviderStatus.NOT_INSTALLED -> R.string.onboarding_shizuku_desc_not_installed
+                    else -> R.string.onboarding_shizuku_desc_other
+                }
+            ),
             style = FreshType.label,
             color = palette.onSurfaceVariant
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            SecondaryButton(text = "重新检测", onClick = onRefresh)
+            SecondaryButton(text = stringResource(R.string.onboarding_recheck), onClick = onRefresh)
             if (status != ProviderStatus.AVAILABLE) {
                 SecondaryButton(
-                    text = "请求授权",
+                    text = stringResource(R.string.onboarding_request_auth),
                     onClick = {
                         ShizukuAuth.request()
                         onRefresh()
@@ -279,15 +292,15 @@ private fun GoalStep(
 ) {
     val palette = LocalFreshPalette.current
     StepTitle(
-        title = "设一个每日目标",
-        subtitle = "今日页的圆环按这个目标显示进度，随时可以在设置里改。"
+        title = stringResource(R.string.onboarding_goal_title),
+        subtitle = stringResource(R.string.onboarding_goal_subtitle)
     )
     StepCard {
         var draftHours by remember(dailyGoalMin) {
             mutableFloatStateOf((dailyGoalMin / 60f).coerceIn(1f, 16f))
         }
         Text(
-            text = "${draftHours.roundToInt()} 小时 / 天",
+            text = stringResource(R.string.onboarding_goal_hours_day, draftHours.roundToInt()),
             style = FreshType.metricNumber,
             color = palette.onSurface
         )
@@ -298,11 +311,15 @@ private fun GoalStep(
             valueRange = 1f..16f,
             steps = 14
         )
-        Text(text = "后台拉取频率", style = FreshType.body, color = palette.onSurface)
+        Text(
+            text = stringResource(R.string.onboarding_pull_freq),
+            style = FreshType.body,
+            color = palette.onSurface
+        )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PullFrequency.entries.forEach { frequency ->
                 OnboardingChoice(
-                    label = frequency.label,
+                    label = frequency.localizedLabel(),
                     selected = frequency == pullFrequency,
                     onClick = { onPullFrequencyChange(frequency) },
                     modifier = Modifier.weight(1f)
@@ -310,7 +327,7 @@ private fun GoalStep(
             }
         }
         Text(
-            text = "系统只保留约 9–10 天记录，默认每天拉一次；关机多的人可以调密一些。",
+            text = stringResource(R.string.onboarding_pull_hint),
             style = FreshType.label,
             color = palette.onSurfaceVariant
         )
@@ -324,34 +341,32 @@ private fun SyncStep() {
     val palette = LocalFreshPalette.current
     var showPrivacyPolicy by remember { mutableStateOf(false) }
     StepTitle(
-        title = "备份、云端同步与隐私",
-        subtitle = "默认纯离线存在本机；需要跨设备保存时，可随时开启本地备份或 HTTPS WebDAV 加密同步。"
+        title = stringResource(R.string.onboarding_sync_title),
+        subtitle = stringResource(R.string.onboarding_sync_subtitle)
     )
     StepCard {
         Text(
-            text = "本地备份与导出",
+            text = stringResource(R.string.onboarding_local_backup_title),
             style = FreshType.body,
             color = palette.onSurface
         )
         Text(
-            text = "在「设置 → 备份与云端」中支持完整 JSON 备份恢复与 CSV/HTML 导出，" +
-                "换机或卸载前可一键留档。",
+            text = stringResource(R.string.onboarding_local_backup_desc),
             style = FreshType.label,
             color = palette.onSurfaceVariant
         )
         Text(
-            text = "WebDAV 云端同步（可选加密）",
+            text = stringResource(R.string.onboarding_cloud_sync_title),
             style = FreshType.body,
             color = palette.onSurface
         )
         Text(
-            text = "支持坚果云等主流 HTTPS WebDAV 网盘，并可设置端到端加密口令；" +
-                "不配置时屏迹不会发起任何网络请求。",
+            text = stringResource(R.string.onboarding_cloud_sync_desc),
             style = FreshType.label,
             color = palette.onSurfaceVariant
         )
         SecondaryButton(
-            text = "查看隐私政策",
+            text = stringResource(R.string.onboarding_view_privacy),
             onClick = { showPrivacyPolicy = true },
             modifier = Modifier.fillMaxWidth()
         )

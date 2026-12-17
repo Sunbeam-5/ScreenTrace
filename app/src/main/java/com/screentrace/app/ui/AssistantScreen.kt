@@ -298,9 +298,10 @@ internal fun AssistantChatBody(
                         .padding(horizontal = 16.dp, vertical = 11.dp),
                     contentAlignment = Alignment.CenterStart
                 ) {
+                    val inputHint = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.assistant_input_placeholder)
                     if (inputText.isEmpty()) {
                         Text(
-                            text = "问问你的屏幕记录…",
+                            text = inputHint,
                             style = FreshType.body,
                             color = palette.onSurfaceVariant
                         )
@@ -310,7 +311,7 @@ internal fun AssistantChatBody(
                         onValueChange = { inputText = it },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .semantics { contentDescription = "问问你的屏幕记录" },
+                            .semantics { contentDescription = inputHint },
                         textStyle = FreshType.body.copy(color = palette.onSurface),
                         cursorBrush = SolidColor(palette.primary),
                         maxLines = 4,
@@ -338,13 +339,15 @@ internal fun AssistantChatBody(
                     busy || canSend -> palette.onPrimary
                     else -> palette.onSurfaceVariant
                 }
+                val sendCd = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.assistant_send_cd)
+                val stopCd = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.assistant_stop_cd)
                 Box(
                     modifier = Modifier
                         .size(44.dp)
                         .clip(CircleShape)
                         .background(buttonColor)
                         .semantics {
-                            contentDescription = if (busy) "停止生成" else "发送"
+                            contentDescription = if (busy) stopCd else sendCd
                             role = Role.Button
                         }
                         .clickable(enabled = busy || canSend) {
@@ -404,7 +407,10 @@ internal fun AssistantTopBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        TopCircleIconButton(contentDescription = "返回", onClick = onBack) {
+        TopCircleIconButton(
+            contentDescription = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.action_back),
+            onClick = onBack
+        ) {
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                 contentDescription = null,
@@ -418,7 +424,7 @@ internal fun AssistantTopBar(
             verticalArrangement = Arrangement.spacedBy(1.dp)
         ) {
             Text(
-                text = "助手",
+                text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.assistant_short_title),
                 style = FreshType.pageTitle,
                 color = palette.onSurface
             )
@@ -431,7 +437,10 @@ internal fun AssistantTopBar(
             )
         }
 
-        TopCircleIconButton(contentDescription = "查看发送的数据范围", onClick = onOpenDataScope) {
+        TopCircleIconButton(
+            contentDescription = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.assistant_scope_cd),
+            onClick = onOpenDataScope
+        ) {
             Icon(
                 imageVector = Icons.Default.Info,
                 contentDescription = null,
@@ -441,7 +450,10 @@ internal fun AssistantTopBar(
         }
 
         if (hasConversation) {
-            TopCircleIconButton(contentDescription = "清空对话", onClick = onClear) {
+            TopCircleIconButton(
+                contentDescription = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.assistant_clear_cd),
+                onClick = onClear
+            ) {
                 Icon(
                     imageVector = Icons.Default.Refresh,
                     contentDescription = null,
@@ -451,7 +463,10 @@ internal fun AssistantTopBar(
             }
         }
 
-        TopCircleIconButton(contentDescription = "AI 设置", onClick = onOpenAiSettings) {
+        TopCircleIconButton(
+            contentDescription = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.assistant_ai_settings_cd),
+            onClick = onOpenAiSettings
+        ) {
             Icon(
                 imageVector = Icons.Default.Settings,
                 contentDescription = null,
@@ -558,7 +573,10 @@ private fun AssistantBubble(
 
             if (message.isStreaming && message.text.isBlank()) {
                 Text(
-                    text = if (message.isThinking) "正在整理思路…" else "正在查阅屏幕记录…",
+                    text = androidx.compose.ui.res.stringResource(
+                        if (message.isThinking) com.screentrace.app.R.string.assistant_thinking_hint
+                        else com.screentrace.app.R.string.assistant_reading_hint
+                    ),
                     style = FreshType.label,
                     color = palette.onSurfaceVariant
                 )
@@ -579,7 +597,13 @@ private fun AssistantBubble(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = if (message.isThinking && message.isStreaming) "思考中…" else "思考过程",
+                            text = androidx.compose.ui.res.stringResource(
+                                if (message.isThinking && message.isStreaming) {
+                                    com.screentrace.app.R.string.assistant_thinking_label
+                                } else {
+                                    com.screentrace.app.R.string.assistant_reasoning_label
+                                }
+                            ),
                             style = FreshType.label.copy(fontWeight = FontWeight.Medium),
                             color = palette.onSurfaceVariant,
                             modifier = Modifier.weight(1f)
@@ -625,32 +649,38 @@ private fun AssistantBubble(
                 ) {
                     if (message.suggestOnlineAi) {
                         InlineActionPill(
-                            text = "去配置 AI",
+                            text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.assistant_go_config_ai),
                             highlighted = true,
                             onClick = onOpenAiSettings
                         )
                         InlineActionPill(
-                            text = if (copiedOfflinePrompt) "已复制 Prompt" else "复制脱敏 Prompt",
+                            text = androidx.compose.ui.res.stringResource(
+                                if (copiedOfflinePrompt) com.screentrace.app.R.string.assistant_copied_prompt
+                                else com.screentrace.app.R.string.assistant_copy_prompt
+                            ),
                             highlighted = false,
                             onClick = {
                                 scope.launch {
-                                    val q = message.sourceQuestion ?: "总结我最近的屏幕使用情况"
+                                    val q = message.sourceQuestion ?: "Summarize my recent screen time"
                                     val prompt = onBuildOfflinePrompt(q)
                                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                    clipboard?.setPrimaryClip(ClipData.newPlainText("屏迹 · 脱敏统计数据", prompt))
+                                    clipboard?.setPrimaryClip(ClipData.newPlainText("ScreenTrace Prompt", prompt))
                                     copiedOfflinePrompt = true
                                 }
                             }
                         )
                     } else if (!message.isError && message.text.isNotBlank()) {
                         InlineActionPill(
-                            text = if (copiedReply) "已复制" else "复制",
+                            text = androidx.compose.ui.res.stringResource(
+                                if (copiedReply) com.screentrace.app.R.string.assistant_copied
+                                else com.screentrace.app.R.string.assistant_copy
+                            ),
                             highlighted = false,
                             onClick = {
                                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                clipboard?.setPrimaryClip(ClipData.newPlainText("屏迹助手回复", message.text))
+                                clipboard?.setPrimaryClip(ClipData.newPlainText("ScreenTrace Assistant", message.text))
                                 copiedReply = true
-                                onNotice("已复制回复内容")
+                                onNotice(context.getString(com.screentrace.app.R.string.assistant_copied_notice))
                             }
                         )
                     }

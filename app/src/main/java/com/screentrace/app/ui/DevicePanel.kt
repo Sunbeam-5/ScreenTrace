@@ -127,23 +127,24 @@ fun DevicePanel(
                 verticalArrangement = Arrangement.spacedBy(1.dp)
             ) {
                 Text(
-                    text = "切换设备",
+                    text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.device_panel_title),
                     style = FreshType.sectionTitle,
                     color = palette.onSurface
                 )
                 Text(
-                    text = "云端多设备备份与合并",
+                    text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.device_panel_subtitle),
                     style = FreshType.label,
                     color = palette.onSurfaceVariant
                 )
             }
+            val refreshCd = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.device_panel_refresh_cd)
             Box(
                 modifier = Modifier
                     .size(36.dp)
                     .clip(CircleShape)
                     .background(palette.surfaceVariant)
                     .semantics {
-                        contentDescription = "刷新云端设备列表"
+                        contentDescription = refreshCd
                         role = Role.Button
                     }
                     .clickable(enabled = !busy) {
@@ -171,13 +172,14 @@ fun DevicePanel(
                     modifier = Modifier.size(18.dp)
                 )
             }
+            val closeCd = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.device_panel_close_cd)
             Box(
                 modifier = Modifier
                     .size(36.dp)
                     .clip(CircleShape)
                     .background(palette.surfaceVariant)
                     .semantics {
-                        contentDescription = "关闭设备面板"
+                        contentDescription = closeCd
                         role = Role.Button
                     }
                     .clickable(onClick = onClose),
@@ -242,7 +244,7 @@ fun DevicePanel(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = "正在读取云端设备列表…",
+                    text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.device_panel_loading),
                     style = FreshType.label,
                     color = palette.onSurfaceVariant
                 )
@@ -255,7 +257,7 @@ fun DevicePanel(
                     .padding(horizontal = 14.dp, vertical = 12.dp)
             ) {
                 Text(
-                    text = "读取失败：$error",
+                    text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.sync_read_failed, error.orEmpty()),
                     style = FreshType.label,
                     color = palette.error
                 )
@@ -269,7 +271,7 @@ fun DevicePanel(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = "远端暂无其它设备的备份",
+                    text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.device_panel_empty),
                     style = FreshType.label,
                     color = palette.onSurfaceVariant
                 )
@@ -338,24 +340,27 @@ fun DevicePanel(
                                     )
                                     if (device.isLocal) {
                                         DeviceBadgePill(
-                                            text = "本机",
+                                            text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.device_local_short),
                                             containerColor = palette.chipSurface,
                                             contentColor = palette.chipOn
                                         )
                                     }
                                     if (isCurrent) {
                                         DeviceBadgePill(
-                                            text = "当前",
+                                            text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.device_badge_current),
                                             containerColor = palette.primary,
                                             contentColor = palette.onPrimary
                                         )
                                     }
                                 }
                                 Text(
-                                    text = buildString {
-                                        if (!device.isLegacy && device.model == null) append("机型未知 · ")
-                                        append("${device.fileCount} 份备份 · ${device.latestName ?: "尚未上传"}")
-                                    },
+                                    text = (if (!device.isLegacy && device.model == null) {
+                                        androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.sync_model_unknown)
+                                    } else "") + androidx.compose.ui.res.stringResource(
+                                        com.screentrace.app.R.string.sync_backup_count_fmt,
+                                        device.fileCount,
+                                        device.latestName ?: androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.sync_not_uploaded_yet)
+                                    ),
                                     style = FreshType.label,
                                     color = palette.onSurfaceVariant,
                                     maxLines = 1,

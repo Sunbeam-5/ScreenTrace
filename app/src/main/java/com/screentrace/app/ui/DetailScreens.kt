@@ -26,11 +26,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.screentrace.app.R
 import com.screentrace.app.contract.DateSelection
 import com.screentrace.app.contract.MetricAppCount
 import com.screentrace.app.contract.MetricDetail
@@ -129,21 +131,23 @@ private fun DetailStateHost(
         // 「该时段没有记录」（听起来像「这段真的 0 次」），同一指标两个说法（§7-16）。
         detail != null -> when {
             !detail.hasEventSource -> {
-                val (missingTitle, missingDesc) = detailMissingEventCopy(detail.metric)
                 EmptyState(
-                    title = missingTitle,
-                    description = missingDesc
+                    title = stringResource(R.string.detail_missing_event_title),
+                    description = stringResource(
+                        if (detail.metric == MetricKind.NOTIFICATION) {
+                            R.string.detail_missing_notif_desc
+                        } else {
+                            R.string.detail_missing_unlock_desc
+                        }
+                    )
                 )
             }
 
-            // 批 6g：转场交给 AppNav 的二级页覆盖层（右侧滑入 + 交叉淡入），
-            // 这里不再套一层 PageEnter——两层淡入叠起来会让内容"慢慢浮上来"，比导航还慢。
             MetricTable.hasAnyRecordedPoint(detail) -> content(detail)
 
-            // 事件源在，只是所选区间落在窗口外 / 当天拉取有缺口
             else -> EmptyState(
-                title = "该时段没有记录",
-                description = "所选时段在事件累积窗口之外，或当天拉取存在缺口"
+                title = stringResource(R.string.detail_no_record_title),
+                description = stringResource(R.string.detail_no_record_desc)
             )
         }
 
@@ -165,19 +169,16 @@ private fun UnlockSummary(detail: MetricDetail) {
     val single = detail.selection is DateSelection.Day
     // 区间态主数字用日均（§5.7 摘要区：区间显示「日均 + 区间合计」）
     val main = if (single) detail.total else (detail.dailyAverage ?: 0)
-    NumberEnter { SummaryNumber(value = "$main", unit = "次") }
-    Text(text = "解锁次数", style = FreshType.label, color = palette.onSurfaceVariant)
+    NumberEnter { SummaryNumber(value = "$main", unit = stringResource(R.string.unit_times)) }
+    Text(text = stringResource(R.string.today_unlocks_single), style = FreshType.label, color = palette.onSurfaceVariant)
     Text(
         text = MetricTable.summaryCaption(detail),
         style = FreshType.body,
         color = palette.onSurfaceVariant
     )
-    // 「拿不到事件」与「真的是 0」必须区分（§7-16）。**走到这里的 `total == 0` 已经是
-    // 真实的 0**：没有事件源的情况在 DetailStateHost 就被拦成「暂无解锁事件」了，
-    // 所以这里只需要说明「这段时间确实没解锁」，不能再拿机型说事（评审 P1-1）。
     if (detail.total == 0) {
         Text(
-            text = "本次区间内没有解锁记录（事件源正常，这段时间确实没有解锁）。",
+            text = stringResource(R.string.detail_unlock_zero_note),
             style = FreshType.label,
             color = palette.onSurfaceVariant
         )
@@ -188,11 +189,11 @@ private fun UnlockSummary(detail: MetricDetail) {
 private fun UnlockInsights(detail: MetricDetail) {
     val palette = LocalFreshPalette.current
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        InsightRow("最高频时段", MetricTable.peakHourText(detail.peakHour))
-        InsightRow("每小时平均", MetricTable.hourlyAverageText(detail.hourlyAverage))
-        InsightRow("最活跃日期", MetricTable.busiestDateText(detail.busiestDate))
+        InsightRow(stringResource(R.string.detail_unlock_peak_hour), MetricTable.peakHourText(detail.peakHour))
+        InsightRow(stringResource(R.string.detail_unlock_hourly_avg), MetricTable.hourlyAverageText(detail.hourlyAverage))
+        InsightRow(stringResource(R.string.detail_unlock_busiest_day), MetricTable.busiestDateText(detail.busiestDate))
         Text(
-            text = "解锁事件无法可靠归因到具体应用，因此这里不提供应用排行。",
+            text = stringResource(R.string.detail_unlock_no_app_note),
             style = FreshType.label,
             color = palette.onSurfaceVariant
         )
@@ -234,7 +235,7 @@ private fun NotificationSummary(
         horizontalArrangement = Arrangement.spacedBy(24.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            NumberEnter { SummaryNumber(value = "${counts?.interruptions ?: rawDetail.total}", unit = "次") }
+            NumberEnter { SummaryNumber(value = "${counts?.interruptions ?: rawDetail.total}", unit = stringResource(R.string.unit_times)) }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -246,14 +247,14 @@ private fun NotificationSummary(
                         .background(palette.chart1)
                 )
                 Text(
-                    text = if (!bySeen) "打扰（当前图表）" else "打扰",
+                    text = stringResource(if (!bySeen) R.string.detail_notif_interrupt_active else R.string.detail_notif_interrupt),
                     style = FreshType.label,
                     color = if (!bySeen) palette.onSurface else palette.onSurfaceVariant
                 )
             }
         }
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            NumberEnter { SummaryNumber(value = "${counts?.seen ?: 0}", unit = "次") }
+            NumberEnter { SummaryNumber(value = "${counts?.seen ?: 0}", unit = stringResource(R.string.unit_times)) }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -265,7 +266,7 @@ private fun NotificationSummary(
                         .background(palette.chart2)
                 )
                 Text(
-                    text = if (bySeen) "已查看（当前图表）" else "已查看",
+                    text = stringResource(if (bySeen) R.string.detail_notif_seen_active else R.string.detail_notif_seen),
                     style = FreshType.label,
                     color = if (bySeen) palette.onSurface else palette.onSurfaceVariant
                 )
@@ -273,7 +274,7 @@ private fun NotificationSummary(
         }
     }
     SegmentedControl(
-        items = listOf("打扰", "已查看"),
+        items = listOf(stringResource(R.string.detail_notif_interrupt), stringResource(R.string.detail_notif_seen)),
         selectedIndex = if (bySeen) 1 else 0,
         onSelect = { onSelectBySeen(it == 1) }
     )
@@ -296,7 +297,7 @@ private fun NotificationRanking(
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (sorted.isEmpty()) {
-            EmptyState(title = "该时段没有通知记录")
+            EmptyState(title = stringResource(R.string.detail_notif_empty))
         } else {
             sorted.forEach { app ->
                 NotificationAppRow(
@@ -307,7 +308,7 @@ private fun NotificationRanking(
                 )
             }
             Text(
-                text = "统计口径：系统 UsageStats 的通知打扰 / 已查看事件，不申请通知监听权限。",
+                text = stringResource(R.string.detail_notif_note),
                 style = FreshType.label,
                 color = palette.onSurfaceVariant
             )
@@ -362,7 +363,7 @@ private fun NotificationAppRow(
                 }
             }
         }
-        Text(text = "$count 次", style = FreshType.label, color = palette.onSurfaceVariant)
+        Text(text = stringResource(R.string.widget_count_times, count), style = FreshType.label, color = palette.onSurfaceVariant)
     }
 }
 

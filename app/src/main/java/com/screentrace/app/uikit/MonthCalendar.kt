@@ -20,12 +20,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.screentrace.app.R
 import com.screentrace.app.contract.CalendarLevel
 import com.screentrace.app.contract.UsageCalculator
 import com.screentrace.app.theme.FreshType
@@ -203,11 +205,12 @@ private fun monthCellDescription(cell: CalendarLevel): String {
 @Composable
 fun MonthCalendarLegend(modifier: Modifier = Modifier) {
     val palette = LocalFreshPalette.current
+    val legendCd = stringResource(R.string.calendar_legend_cd)
     Row(
-        modifier = modifier.clearAndSetSemantics { contentDescription = "月历色阶图例：由浅到深表示当日使用时长相对目标逐步增加" }.fillMaxWidth(),
+        modifier = modifier.clearAndSetSemantics { contentDescription = legendCd }.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(text = "少", style = FreshType.label, color = palette.onSurfaceVariant)
+        Text(text = stringResource(R.string.calendar_legend_less), style = FreshType.label, color = palette.onSurfaceVariant)
         Row(
             modifier = Modifier.padding(horizontal = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -222,7 +225,7 @@ fun MonthCalendarLegend(modifier: Modifier = Modifier) {
                 )
             }
         }
-        Text(text = "多", style = FreshType.label, color = palette.onSurfaceVariant)
+        Text(text = stringResource(R.string.calendar_legend_more), style = FreshType.label, color = palette.onSurfaceVariant)
         Spacer(modifier = Modifier.weight(1f))
         Box(
             modifier = Modifier
@@ -230,7 +233,7 @@ fun MonthCalendarLegend(modifier: Modifier = Modifier) {
                 .border(2.dp, palette.primary, CircleShape)
         )
         Text(
-            text = "今天",
+            text = stringResource(R.string.action_today),
             style = FreshType.label,
             color = palette.onSurfaceVariant,
             modifier = Modifier.padding(start = 6.dp)
@@ -240,18 +243,27 @@ fun MonthCalendarLegend(modifier: Modifier = Modifier) {
 
 @Composable
 fun MonthCalendarHeader(
-    labels: List<String> = listOf("一", "二", "三", "四", "五", "六", "日"),
+    labels: List<String>? = null,
     modifier: Modifier = Modifier,
     cellSize: Dp = 38.dp,
     gap: Dp = 4.dp
 ) {
     val palette = LocalFreshPalette.current
+    val resolvedLabels = labels ?: listOf(
+        stringResource(R.string.weekday_mon_short),
+        stringResource(R.string.weekday_tue_short),
+        stringResource(R.string.weekday_wed_short),
+        stringResource(R.string.weekday_thu_short),
+        stringResource(R.string.weekday_fri_short),
+        stringResource(R.string.weekday_sat_short),
+        stringResource(R.string.weekday_sun_short)
+    )
     // 星期表头与日期列同宽同间距，且用同一个居中 Arrangement 保证列对齐
     Row(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(gap, Alignment.CenterHorizontally)
     ) {
-        labels.forEach { label ->
+        resolvedLabels.forEach { label ->
             Box(
                 modifier = Modifier.size(width = cellSize, height = cellSize),
                 contentAlignment = Alignment.Center

@@ -67,7 +67,10 @@ internal class AssistantController(
     private val ai: AiAnalysisController,
     private val provider: AiProvider?,
     private val todayProvider: () -> LocalDate = { LocalDate.now() },
-    private val dailyGoalMinProvider: () -> Int? = { null }
+    private val dailyGoalMinProvider: () -> Int? = { null },
+    private val appLanguageProvider: () -> com.screentrace.app.data.prefs.AppLanguage = {
+        com.screentrace.app.data.prefs.AppLanguage.ZH_CN
+    }
 ) {
     private val nextId = AtomicLong(1L)
     private val localEngine = LocalAssistantEngine(repository, todayProvider)
@@ -87,17 +90,23 @@ internal class AssistantController(
 
     fun isOnlineReady(): Boolean = ai.isOnlineReady() && provider != null
 
-    fun modeSubtitle(): String = if (isOnlineReady()) {
-        val modelName = ai.model.value.trim().ifEmpty { ai.activePreset.value.defaultModel }
-        "$modelName · 联网回答"
-    } else {
-        "本机问答 · 不联网"
+    fun modeSubtitle(): String {
+        val en = appLanguageProvider().isEnglish()
+        return if (isOnlineReady()) {
+            val modelName = ai.model.value.trim().ifEmpty { ai.activePreset.value.defaultModel }
+            if (en) "$modelName · Online" else "$modelName · 联网回答"
+        } else {
+            if (en) "On-device · Offline" else "本机问答 · 不联网"
+        }
     }
 
-    fun quickPrompts(): List<String> = if (isOnlineReady()) {
-        ONLINE_QUICK_PROMPTS
-    } else {
-        OFFLINE_QUICK_PROMPTS
+    fun quickPrompts(): List<String> {
+        val en = appLanguageProvider().isEnglish()
+        return if (isOnlineReady()) {
+            if (en) EN_ONLINE_QUICK_PROMPTS else ONLINE_QUICK_PROMPTS
+        } else {
+            if (en) EN_OFFLINE_QUICK_PROMPTS else OFFLINE_QUICK_PROMPTS
+        }
     }
 
     fun hasUserConversation(): Boolean =
@@ -487,8 +496,23 @@ internal class AssistantController(
 
     private fun createWelcomeMessage(): AssistantChatMessage {
         val online = isOnlineReady()
+        val en = appLanguageProvider().isEnglish()
         val modelName = ai.model.value.trim().ifEmpty { ai.activePreset.value.defaultModel }
-        val text = if (online) {
+        val text = if (en) {
+            if (online) {
+                "Hi, I'm **ScreenTrace Assistant**, connected to **$modelName** (Online).\n\n" +
+                    "Each question includes a compact anonymized usage snapshot (inspectable in the top-right info icon). Try asking:\n" +
+                    "- \"How does this week compare to last week?\"\n" +
+                    "- \"Which night did I stay up latest?\"\n" +
+                    "- \"How can I cut screen time tomorrow?\""
+            } else {
+                "Hi, I'm **ScreenTrace Assistant**, currently in **On-device · Offline** mode. All answers are queried locally with zero network requests.\n\n" +
+                    "Tap a quick prompt below, or ask directly:\n" +
+                    "- \"How much screen time today?\"\n" +
+                    "- \"How much of my daily goal is left?\"\n" +
+                    "- \"Where did my time go?\""
+            }
+        } else if (online) {
             "你好，我是**屏迹助手**，当前已接入 **$modelName**（联网回答）。\n\n" +
                 "我会随问题自动附带一份精简脱敏的使用快照（可在右上角查看范围），你可以直接问：\n" +
                 "- 「这周比上周多用了多少？」\n" +
@@ -536,6 +560,30 @@ internal class AssistantController(
             "解锁和通知多吗？",
             "给我一个明日减屏计划",
             "本月使用节奏怎么样？"
+        )
+
+        internal val EN_OFFLINE_QUICK_PROMPTS: List<String> = listOf(
+            "How much today?",
+            "Goal remaining?",
+            "Where did my time go?",
+            "How much yesterday?",
+            "How's this week's trend?",
+            "Much late-night usage?",
+            "Unlocks & notifications?",
+            "How much this month?",
+            "How much last week?"
+        )
+
+        internal val EN_ONLINE_QUICK_PROMPTS: List<String> = listOf(
+            "This week vs last week?",
+            "Which night was latest?",
+            "How can I save time?",
+            "How much today?",
+            "Goal remaining?",
+            "Where did my time go?",
+            "Unlocks & notifications?",
+            "Plan to cut screen time",
+            "How's my monthly pace?"
         )
     }
 }

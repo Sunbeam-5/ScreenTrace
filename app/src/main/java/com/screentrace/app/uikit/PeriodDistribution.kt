@@ -25,12 +25,15 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.screentrace.app.ui.AccessibilityDescriptions
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.screentrace.app.R
 import com.screentrace.app.contract.UsageCalculator
 import com.screentrace.app.theme.FreshType
 import com.screentrace.app.theme.LocalFreshPalette
 import com.screentrace.app.theme.ScreenTimeTheme
+import com.screentrace.app.ui.localizedDuration
 
 /**
  * CR-07 §5.2「时段分布」卡：36dp 四段色带 + 2×2 图例网格。
@@ -43,9 +46,10 @@ import com.screentrace.app.theme.ScreenTimeTheme
 fun PeriodDistribution(
     periods: List<Int>,
     modifier: Modifier = Modifier,
-    subtitle: String = "日均"
+    subtitle: String? = null
 ) {
     val palette = LocalFreshPalette.current
+    val resolvedSubtitle = subtitle ?: stringResource(R.string.period_dist_daily_avg)
     val values = (0 until 4).map { periods.getOrElse(it) { 0 }.coerceAtLeast(0) }
     val labels = listOf("06–12", "12–18", "18–22", "22–06")
     val colors = listOf(palette.chart1, palette.chart2, palette.chart3, palette.chart4)
@@ -67,12 +71,12 @@ fun PeriodDistribution(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(text = "时段分布", style = FreshType.sectionTitle, color = palette.onSurface)
-            Text(text = subtitle, style = FreshType.bodySmall, color = palette.onSurfaceVariant)
+            Text(text = stringResource(R.string.period_dist_title), style = FreshType.sectionTitle, color = palette.onSurface)
+            Text(text = resolvedSubtitle, style = FreshType.bodySmall, color = palette.onSurfaceVariant)
         }
 
         if (values.sum() <= 0) {
-            EmptyState(title = "暂无时段数据")
+            EmptyState(title = stringResource(R.string.period_dist_empty))
         } else {
             // 首末段外侧 18dp、内侧 8dp；段间距 3dp
             val periodSummary = AccessibilityDescriptions.periodDistributionSummary(values, percents)

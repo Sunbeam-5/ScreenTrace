@@ -13,7 +13,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.screentrace.app.R
 import com.screentrace.app.theme.FreshType
 import com.screentrace.app.theme.LocalFreshPalette
 import com.screentrace.app.uikit.PrimaryButton
@@ -54,7 +56,7 @@ fun DeviceActionRow(
                 modifier = Modifier.fillMaxWidth()
             )
             SecondaryButton(
-                text = "合并到本机",
+                text = stringResource(R.string.device_merge_btn),
                 onClick = onMerge,
                 enabled = mergeEnabled,
                 modifier = Modifier.fillMaxWidth()
@@ -72,7 +74,7 @@ fun DeviceActionRow(
                 modifier = Modifier.weight(1f)
             )
             SecondaryButton(
-                text = "合并到本机",
+                text = stringResource(R.string.device_merge_btn),
                 onClick = onMerge,
                 enabled = mergeEnabled,
                 modifier = Modifier.weight(1f)
@@ -117,37 +119,29 @@ fun MergeConfirmSheet(
                 .navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Text(text = "合并到本机", style = FreshType.sectionTitle, color = palette.onSurface)
+            Text(text = stringResource(R.string.device_merge_btn), style = FreshType.sectionTitle, color = palette.onSurface)
             Text(
-                text = "把「$deviceLabel」的最新备份并入本机数据：",
+                text = stringResource(R.string.device_merge_intro, deviceLabel),
                 style = FreshType.body,
                 color = palette.onSurface
             )
             Text(
-                text = "· 按「累加」口径合并：两台设备同一天的使用量相加，不是取较大值\n" +
-                    "· 该设备自己的数据「单独保留」，不会被动到；本机数据里会同时含有两台设备\n" +
-                    "· 重复合并只并入「新日期」，同一天不会翻倍\n" +
-                    "· 会自动识别「同一台机器」的旧备份：重叠的日期以本机为准、不累加\n" +
-                    "· 合并完成后会「自动上传一次」，让云端备份立刻含旧数据",
+                text = stringResource(R.string.device_merge_bullets),
                 style = FreshType.label,
                 color = palette.onSurfaceVariant
             )
-            // CR-21 补记 / CR-22 ②：累加口径的边界——来源若是**同一台机器自己导出的旧文件**
-            // （升级前根目录旧备份常见），重叠日期会按累加口径翻倍；现在 App 会自动识别
-            // 并把重叠日期改成「以本机为准」，但仍要说清楚，避免用户误判。
             Text(
-                text = "注意：若这份备份来自「同一台机器自己导出的旧文件」，" +
-                    "重叠的日期不会累加（以本机为准）——请确认来源是另一台设备。",
+                text = stringResource(R.string.device_merge_note),
                 style = FreshType.label,
                 color = palette.onSurfaceVariant
             )
             PrimaryButton(
-                text = "确认合并",
+                text = stringResource(R.string.device_merge_confirm),
                 onClick = onConfirm,
                 modifier = Modifier.fillMaxWidth()
             )
             SecondaryButton(
-                text = "取消",
+                text = stringResource(R.string.action_cancel),
                 onClick = onDismiss,
                 modifier = Modifier.fillMaxWidth()
             )

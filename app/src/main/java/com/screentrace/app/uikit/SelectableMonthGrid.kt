@@ -140,13 +140,20 @@ fun SelectableMonthGrid(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
+            val prevMonthCd = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.month_prev_cd)
+            val nextMonthCd = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.month_next_cd)
+            val monthLabel = com.screentrace.app.ui.localizedYearMonth(displayedMonth)
+            val backCurrentCd = androidx.compose.ui.res.stringResource(
+                com.screentrace.app.R.string.month_back_current_cd,
+                monthLabel
+            )
             Box(
                 modifier = Modifier
                     .size(40.dp)
                     .clip(CircleShape)
                     .semantics {
                         role = Role.Button
-                        contentDescription = "上个月"
+                        contentDescription = prevMonthCd
                     }
                     .clickable {
                         performTickHaptic(view)
@@ -170,7 +177,7 @@ fun SelectableMonthGrid(
                             Modifier
                                 .semantics {
                                     role = Role.Button
-                                    contentDescription = "${displayedMonth.year}年${displayedMonth.monthValue}月，点击回到本月"
+                                    contentDescription = backCurrentCd
                                 }
                                 .clickable {
                                     performTickHaptic(view)
@@ -185,13 +192,13 @@ fun SelectableMonthGrid(
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
-                    text = "${displayedMonth.year}年${displayedMonth.monthValue}月",
+                    text = monthLabel,
                     style = FreshType.sectionTitle,
                     color = palette.onSurface
                 )
                 if (displayedMonth != currentMonth) {
                     Text(
-                        text = "回本月",
+                        text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.month_back_current),
                         style = FreshType.label,
                         color = palette.primary
                     )
@@ -207,7 +214,7 @@ fun SelectableMonthGrid(
                             Modifier
                                 .semantics {
                                     role = Role.Button
-                                    contentDescription = "下个月"
+                                    contentDescription = nextMonthCd
                                 }
                                 .clickable {
                                     performTickHaptic(view)

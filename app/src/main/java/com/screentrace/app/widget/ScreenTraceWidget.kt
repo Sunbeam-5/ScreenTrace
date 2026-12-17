@@ -38,15 +38,19 @@ import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.screentrace.app.MainActivity
+import com.screentrace.app.R
 import com.screentrace.app.ScreenTraceApp
 import com.screentrace.app.contract.DateSelection
 import com.screentrace.app.contract.MetricKind
+import com.screentrace.app.contract.UsageCalculator
+import com.screentrace.app.data.prefs.AppLocale
 import com.screentrace.app.theme.ThemeVariant
 import kotlinx.coroutines.flow.first
 
 private data class WidgetUiState(
     val snapshot: WidgetSnapshot,
-    val colors: WidgetColors
+    val colors: WidgetColors,
+    val strings: WidgetStrings
 )
 
 /**
@@ -67,14 +71,34 @@ class ScreenTraceWidget : GlanceAppWidget() {
         provideContent {
             WidgetContent(
                 snapshot = state.snapshot,
-                colors = state.colors
+                colors = state.colors,
+                strings = state.strings
             )
         }
     }
 
     private suspend fun loadWidgetState(context: Context): WidgetUiState {
+        val language = AppLocale.readSaved(context)
+        val localized = AppLocale.wrap(context, language)
+        val strings = WidgetStrings(
+            headerToday = localized.getString(R.string.widget_header_today),
+            chartContentDescription = localized.getString(R.string.widget_chart_cd),
+            emptyCaption = localized.getString(R.string.widget_empty_caption),
+            noGoal = localized.getString(R.string.widget_no_goal),
+            formatOverGoal = { min ->
+                localized.getString(R.string.widget_over_goal, AppLocale.formatDuration(min, language))
+            },
+            formatGoal = { min ->
+                localized.getString(R.string.widget_goal, UsageCalculator.formatClock(min))
+            },
+            unlocksLabel = localized.getString(R.string.widget_unlocks_label),
+            notificationsLabel = localized.getString(R.string.widget_notifications_label),
+            formatCount = { count -> localized.getString(R.string.widget_count_times, count) },
+            formatDayNight = { day, night -> localized.getString(R.string.widget_day_night_ratio, day, night) },
+            dayNightEmpty = localized.getString(R.string.widget_day_night_empty)
+        )
         val app = context.applicationContext as? ScreenTraceApp
-            ?: return WidgetUiState(emptySnapshot(), defaultColors())
+            ?: return WidgetUiState(emptySnapshot(strings), defaultColors(), strings)
         val colors = runCatching {
             val s = app.container.settings
             val variant = s.themeVariant.first()
@@ -113,31 +137,34 @@ class ScreenTraceWidget : GlanceAppWidget() {
                 unlockDetail = unlock,
                 notificationDetail = notification,
                 dailyGoalMin = goalMin,
-                hourlyBuckets = hourly
+                hourlyBuckets = hourly,
+                strings = strings
             )
-        }.getOrElse { emptySnapshot() }
+        }.getOrElse { emptySnapshot(strings) }
 
-        return WidgetUiState(snapshot = snapshot, colors = colors)
+        return WidgetUiState(snapshot = snapshot, colors = colors, strings = strings)
     }
 
     private fun defaultColors(): WidgetColors =
         resolveWidgetPalette(variant = ThemeVariant.MINT, darkTheme = false)
 
-    private fun emptySnapshot(): WidgetSnapshot = WidgetSnapshot(
+    private fun emptySnapshot(strings: WidgetStrings): WidgetSnapshot = WidgetSnapshot(
         hasData = false,
         usageText = "—",
         goalProgress = 0f,
-        goalCaption = "打开 App 拉取数据",
+        goalCaption = strings.emptyCaption,
         overTarget = false,
         unlockText = "—",
-        notificationText = "—"
+        notificationText = "—",
+        dayNightCaption = strings.dayNightEmpty
     )
 }
 
 @Composable
 private fun WidgetContent(
     snapshot: WidgetSnapshot,
-    colors: WidgetColors
+    colors: WidgetColors,
+    strings: WidgetStrings
 ) {
     val size = LocalSize.current
     val layoutSize = resolveWidgetLayoutSize(size.width.value, size.height.value)
@@ -160,7 +187,7 @@ private fun WidgetContent(
             .clickable(actionStartActivity<MainActivity>())
     ) {
         if (!snapshot.hasData) {
-            HeaderLine(onVariant = onVariant, accent = accent)
+            HeaderLine(title = strings.headerToday, onVariant = onVariant, accent = accent)
             Column(
                 modifier = GlanceModifier.fillMaxSize(),
                 verticalAlignment = Alignment.CenterVertically
@@ -187,11 +214,11 @@ private fun WidgetContent(
                     heightPx = (58f * density).toInt().coerceAtLeast(96),
                     density = density
                 )
-                HeaderLine(onVariant = onVariant, accent = accent)
+                HeaderLine(title = strings.headerToday, onVariant = onVariant, accent = accent)
                 Spacer(modifier = GlanceModifier.height(4.dp))
                 Image(
                     provider = ImageProvider(chartBmp),
-                    contentDescription = "24小时使用分布",
+                    contentDescription = strings.chartContentDescription,
                     contentScale = ContentScale.FillBounds,
                     modifier = GlanceModifier.fillMaxWidth().defaultWeight()
                 )
@@ -227,11 +254,11 @@ private fun WidgetContent(
                     Column(
                         modifier = GlanceModifier.defaultWeight().fillMaxHeight().padding(end = 8.dp)
                     ) {
-                        HeaderLine(onVariant = onVariant, accent = accent)
+                        HeaderLine(title = strings.headerToday, onVariant = onVariant, accent = accent)
                         Spacer(modifier = GlanceModifier.height(4.dp))
                         Image(
                             provider = ImageProvider(chartBmp),
-                            contentDescription = "24小时使用分布",
+                            contentDescription = strings.chartContentDescription,
                             contentScale = ContentScale.FillBounds,
                             modifier = GlanceModifier.fillMaxWidth().defaultWeight()
                         )
@@ -249,7 +276,7 @@ private fun WidgetContent(
                         modifier = GlanceModifier.width(114.dp).fillMaxHeight()
                     ) {
                         MetricTonalCard(
-                            label = "解锁次数",
+                            label = strings.unlocksLabel,
                             value = snapshot.unlockText,
                             tonalColor = tonalColor,
                             onSurface = onSurface,
@@ -258,7 +285,7 @@ private fun WidgetContent(
                         )
                         Spacer(modifier = GlanceModifier.height(4.dp))
                         MetricTonalCard(
-                            label = "通知打扰",
+                            label = strings.notificationsLabel,
                             value = snapshot.notificationText,
                             tonalColor = tonalColor,
                             onSurface = onSurface,
@@ -291,11 +318,11 @@ private fun WidgetContent(
                     widthPx = (104f * density).toInt().coerceAtLeast(140),
                     heightPx = (6f * density).toInt().coerceAtLeast(10)
                 )
-                HeaderLine(onVariant = onVariant, accent = accent)
+                HeaderLine(title = strings.headerToday, onVariant = onVariant, accent = accent)
                 Spacer(modifier = GlanceModifier.height(6.dp))
                 Image(
                     provider = ImageProvider(chartBmp),
-                    contentDescription = "24小时使用分布",
+                    contentDescription = strings.chartContentDescription,
                     contentScale = ContentScale.FillBounds,
                     modifier = GlanceModifier.fillMaxWidth().defaultWeight()
                 )
@@ -305,7 +332,7 @@ private fun WidgetContent(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     MetricTonalCard(
-                        label = "解锁次数",
+                        label = strings.unlocksLabel,
                         value = snapshot.unlockText,
                         tonalColor = tonalColor,
                         onSurface = onSurface,
@@ -314,7 +341,7 @@ private fun WidgetContent(
                     )
                     Spacer(modifier = GlanceModifier.width(6.dp))
                     MetricTonalCard(
-                        label = "通知打扰",
+                        label = strings.notificationsLabel,
                         value = snapshot.notificationText,
                         tonalColor = tonalColor,
                         onSurface = onSurface,
@@ -346,6 +373,7 @@ private fun WidgetContent(
 
 @Composable
 private fun HeaderLine(
+    title: String,
     onVariant: ColorProvider,
     accent: ColorProvider
 ) {
@@ -359,7 +387,7 @@ private fun HeaderLine(
         )
         Spacer(modifier = GlanceModifier.width(6.dp))
         Text(
-            text = "屏迹 · 今日",
+            text = title,
             style = TextStyle(color = onVariant, fontSize = 11.sp, fontWeight = FontWeight.Medium)
         )
     }

@@ -54,7 +54,10 @@ fun MonthlyBarChart(
 ) {
     val palette = LocalFreshPalette.current
     if (months.isEmpty()) {
-        EmptyState(title = "暂无月度数据", modifier = modifier)
+        EmptyState(
+            title = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.chart_monthly_empty),
+            modifier = modifier
+        )
         return
     }
     val byMonth = months.associateBy { it.month }
@@ -177,14 +180,28 @@ fun MonthlyBarChart(
 
         // 选中月的一句话详情（比浮层简单可靠：年视图一年只换一次视角，不需要悬浮卡片）
         val selected = selectedMonth?.let { byMonth[it] }
+        val lang = com.screentrace.app.ui.LocalAppLanguage.current
+        val selectedMonthText = selected?.let { pt ->
+            if (lang.isEnglish()) {
+                java.time.Month.of(pt.month).getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH)
+            } else {
+                "${pt.month}月"
+            }
+        }
         Text(
             text = when {
                 selected != null && selected.recordedDays > 0 ->
-                    "${selected.month}月 · 日均 ${UsageCalculator.formatDuration(selected.averageMinutes)}" +
-                        " · 有记录 ${selected.recordedDays} 天" +
-                        if (selected.finished) "" else "（本月未结束）"
-                selected != null -> "${selected.month}月 · 无记录"
-                else -> "点柱查看某月日均（按有记录日计算）"
+                    androidx.compose.ui.res.stringResource(
+                        com.screentrace.app.R.string.chart_month_summary,
+                        selectedMonthText.orEmpty(),
+                        com.screentrace.app.ui.localizedDuration(selected.averageMinutes),
+                        selected.recordedDays
+                    ) + if (selected.finished) "" else androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.chart_month_ongoing)
+                selected != null -> androidx.compose.ui.res.stringResource(
+                    com.screentrace.app.R.string.chart_month_no_record,
+                    selectedMonthText.orEmpty()
+                )
+                else -> androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.chart_month_tap_hint)
             },
             style = FreshType.label,
             color = if (selected != null) palette.onSurface else palette.onSurfaceVariant,
@@ -213,7 +230,11 @@ private fun MonthLabelRow(
     color: androidx.compose.ui.graphics.Color,
     modifier: Modifier = Modifier
 ) {
-    val labels = listOf(0 to "1月", 5 to "6月", 11 to "12月")
+    val labels = listOf(
+        0 to androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.month_short_1),
+        5 to androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.month_short_6),
+        11 to androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.month_short_12)
+    )
     Layout(
         content = {
             labels.forEach { (_, text) ->

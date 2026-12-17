@@ -28,11 +28,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.screentrace.app.R
 import com.screentrace.app.theme.FreshPalette
 import com.screentrace.app.theme.FreshType
 import com.screentrace.app.theme.LocalFreshPalette
@@ -87,9 +89,9 @@ fun ThemeSeedSheet(
                 .padding(bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Text(text = "自定义主题", style = FreshType.sectionTitle, color = palette.onSurface)
+            Text(text = stringResource(R.string.seed_title), style = FreshType.sectionTitle, color = palette.onSurface)
             Text(
-                text = "选一个种子色，整套色板由它派生，并自动校正到可读的对比度。",
+                text = stringResource(R.string.seed_subtitle),
                 style = FreshType.label,
                 color = palette.onSurfaceVariant
             )
@@ -103,7 +105,7 @@ fun ThemeSeedSheet(
             })
 
             ExpressivePillSlider(
-                label = "色相",
+                label = stringResource(R.string.seed_hue),
                 valueLabel = "${hue.toInt()}°",
                 value = hue,
                 valueRange = 0f..360f,
@@ -113,7 +115,7 @@ fun ThemeSeedSheet(
                 onValueChangeFinished = {}
             )
             ExpressivePillSlider(
-                label = "饱和度",
+                label = stringResource(R.string.seed_saturation),
                 valueLabel = "${(saturation * 100f).toInt()}%",
                 value = saturation,
                 valueRange = 0.18f..0.92f,
@@ -123,7 +125,7 @@ fun ThemeSeedSheet(
                 onValueChangeFinished = {}
             )
             ExpressivePillSlider(
-                label = "明度",
+                label = stringResource(R.string.seed_lightness),
                 valueLabel = "${(lightness * 100f).toInt()}%",
                 value = lightness,
                 // 安全窗口：更低会变黑、更高会变白，两头都会让派生结果偏离用户所选
@@ -135,12 +137,12 @@ fun ThemeSeedSheet(
             )
 
             PrimaryButton(
-                text = "使用这个颜色",
+                text = stringResource(R.string.seed_apply),
                 onClick = { onApply(seed.toArgb().toLong() and 0xFFFFFFFFL) },
                 modifier = Modifier.fillMaxWidth()
             )
             SecondaryButton(
-                text = "恢复预设风格",
+                text = stringResource(R.string.seed_reset),
                 onClick = onReset,
                 modifier = Modifier.fillMaxWidth()
             )

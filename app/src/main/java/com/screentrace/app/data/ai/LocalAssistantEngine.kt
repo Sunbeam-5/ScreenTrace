@@ -496,19 +496,19 @@ class LocalAssistantEngine(
                 val d = today.minusDays(2)
                 QueryWindow("前天（${d.format(MONTH_DAY)}）", DateSelection.Day(d), DateSelection.Day(d.minusDays(1)), true)
             }
-            lowerQuestion.contains("昨天") || lowerQuestion.contains("昨日") -> {
+            lowerQuestion.contains("昨天") || lowerQuestion.contains("昨日") || lowerQuestion.contains("yesterday") -> {
                 val d = today.minusDays(1)
                 QueryWindow("昨天（${d.format(MONTH_DAY)}）", DateSelection.Day(d), DateSelection.Day(d.minusDays(1)), true)
             }
-            lowerQuestion.contains("今天") || lowerQuestion.contains("今日") -> {
+            lowerQuestion.contains("今天") || lowerQuestion.contains("今日") || lowerQuestion.contains("today") -> {
                 QueryWindow("今天", DateSelection.Day(today), DateSelection.Day(today.minusDays(1)), true)
             }
-            lowerQuestion.contains("上周") -> {
+            lowerQuestion.contains("上周") || lowerQuestion.contains("last week") -> {
                 val mon = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).minusWeeks(1)
                 val sun = mon.plusDays(6)
                 QueryWindow("上周", DateSelection.Range(mon, sun), DateSelection.Range(mon.minusWeeks(1), sun.minusWeeks(1)), true)
             }
-            lowerQuestion.contains("本周") || lowerQuestion.contains("这周") -> {
+            lowerQuestion.contains("本周") || lowerQuestion.contains("这周") || lowerQuestion.contains("this week") -> {
                 val mon = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
                 val prevMon = mon.minusWeeks(1)
                 val prevEnd = today.minusWeeks(1)
@@ -518,7 +518,7 @@ class LocalAssistantEngine(
                 val start = today.minusDays(6)
                 QueryWindow("近 7 天", DateSelection.Range(start, today), DateSelection.Range(start.minusDays(7), start.minusDays(1)), true)
             }
-            lowerQuestion.contains("上月") || lowerQuestion.contains("上个月") -> {
+            lowerQuestion.contains("上月") || lowerQuestion.contains("上个月") || lowerQuestion.contains("last month") -> {
                 val prevYm = YearMonth.from(today).minusMonths(1)
                 val prevPrevYm = prevYm.minusMonths(1)
                 QueryWindow(
@@ -528,7 +528,7 @@ class LocalAssistantEngine(
                     true
                 )
             }
-            lowerQuestion.contains("本月") || lowerQuestion.contains("这个月") -> {
+            lowerQuestion.contains("本月") || lowerQuestion.contains("这个月") || lowerQuestion.contains("this month") -> {
                 val ym = YearMonth.from(today)
                 val prevYm = ym.minusMonths(1)
                 val daySpan = today.dayOfMonth
@@ -540,7 +540,7 @@ class LocalAssistantEngine(
                     true
                 )
             }
-            lowerQuestion.contains("本年") || lowerQuestion.contains("今年") -> {
+            lowerQuestion.contains("本年") || lowerQuestion.contains("今年") || lowerQuestion.contains("this year") -> {
                 val yearStart = today.withDayOfYear(1)
                 val prevStart = yearStart.minusYears(1)
                 val prevEnd = minOf(today.minusYears(1), prevStart.withDayOfYear(prevStart.lengthOfYear()))
@@ -586,20 +586,21 @@ class LocalAssistantEngine(
     companion object {
         private val MONTH_DAY: DateTimeFormatter = DateTimeFormatter.ofPattern("M月d日")
 
-        private val GOAL_KEYWORDS = listOf("目标", "限额", "还剩", "剩余", "超标", "达标")
-        private val NIGHT_KEYWORDS = listOf("熬夜", "夜间", "夜里", "半夜", "晚睡", "凌晨", "最晚", "几点睡")
-        private val UNLOCK_NOTIF_KEYWORDS = listOf("解锁", "亮屏次数", "拿起", "通知", "打扰", "消息提醒")
-        private val UNLOCK_ONLY_KEYWORDS = listOf("解锁", "亮屏次数", "拿起")
-        private val NOTIF_ONLY_KEYWORDS = listOf("通知", "打扰", "消息提醒")
-        private val BREAKDOWN_KEYWORDS = listOf("花在哪", "花哪", "排行", "最多", "哪几个", "什么应用", "应用构成", "分类", "占比", "干嘛", "干了什么")
-        private val BREAKDOWN_ONLY_KEYWORDS = listOf("排行", "前几", "哪几个", "应用构成", "分类占比")
-        private val TREND_KEYWORDS = listOf("趋势", "对比", "变化", "多用了", "少用了", "每天", "哪天最多", "哪天最久")
+        private val GOAL_KEYWORDS = listOf("目标", "限额", "还剩", "剩余", "超标", "达标", "goal", "limit", "remaining")
+        private val NIGHT_KEYWORDS = listOf("熬夜", "夜间", "夜里", "半夜", "晚睡", "凌晨", "最晚", "几点睡", "late-night", "night", "sleep")
+        private val UNLOCK_NOTIF_KEYWORDS = listOf("解锁", "亮屏次数", "拿起", "通知", "打扰", "消息提醒", "unlock", "notification", "notif")
+        private val UNLOCK_ONLY_KEYWORDS = listOf("解锁", "亮屏次数", "拿起", "unlock")
+        private val NOTIF_ONLY_KEYWORDS = listOf("通知", "打扰", "消息提醒", "notification", "notif")
+        private val BREAKDOWN_KEYWORDS = listOf("花在哪", "花哪", "排行", "最多", "哪几个", "什么应用", "应用构成", "分类", "占比", "干嘛", "干了什么", "time go", "top apps", "breakdown", "category")
+        private val BREAKDOWN_ONLY_KEYWORDS = listOf("排行", "前几", "哪几个", "应用构成", "分类占比", "top apps", "breakdown")
+        private val TREND_KEYWORDS = listOf("趋势", "对比", "变化", "多用了", "少用了", "每天", "哪天最多", "哪天最久", "trend", "compare", "vs")
         private val TOTAL_KEYWORDS = listOf(
             "用了多久", "使用时间", "使用情况", "屏幕时间", "亮屏", "时长",
-            "怎么样", "总结", "概览", "解读", "周报", "月报", "年报", "情况", "多少时间", "几小时", "多久"
+            "怎么样", "总结", "概览", "解读", "周报", "月报", "年报", "情况", "多少时间", "几小时", "多久",
+            "how much", "screen time", "summary", "overview"
         )
-        private val LAST_7_DAYS_KEYWORDS = listOf("近7天", "最近7天", "近七天", "最近七天", "近一周", "最近一周", "7天")
-        private val LAST_30_DAYS_KEYWORDS = listOf("近30天", "最近30天", "近三十天", "最近三十天", "30天")
+        private val LAST_7_DAYS_KEYWORDS = listOf("近7天", "最近7天", "近七天", "最近七天", "近一周", "最近一周", "7天", "last 7", "past 7")
+        private val LAST_30_DAYS_KEYWORDS = listOf("近30天", "最近30天", "近三十天", "最近三十天", "30天", "last 30", "past 30")
 
         private val APP_ALIASES = mapOf(
             "b站" to "哔哩哔哩",

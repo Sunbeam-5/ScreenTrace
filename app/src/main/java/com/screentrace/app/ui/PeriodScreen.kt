@@ -25,11 +25,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.screentrace.app.R
 import com.screentrace.app.contract.AppUsage
 import com.screentrace.app.contract.DailyPoint
 import com.screentrace.app.contract.PeriodSummary
@@ -94,8 +96,8 @@ fun PeriodScreen(
         state.loading -> LoadingSkeleton()
         state.error != null -> ErrorRetry(message = state.error, onRetry = onRetry)
         else -> EmptyState(
-            title = "暂无周期数据",
-            description = "完成首次拉取后，这里会按周/月/年汇总使用情况"
+            title = stringResource(R.string.period_empty_title),
+            description = stringResource(R.string.period_empty_desc)
         )
     }
 }
@@ -115,7 +117,11 @@ private fun PeriodContent(
     // 就会出现「选中年、画的却是月柱」的半帧错位。等新数据落地两者自然一致。
     val view = androidx.compose.ui.platform.LocalView.current
     SegmentedControl(
-        items = listOf("周", "月", "年"),
+        items = listOf(
+            stringResource(R.string.period_week),
+            stringResource(R.string.period_month),
+            stringResource(R.string.period_year)
+        ),
         selectedIndex = period.type.ordinal,
         onSelect = { index ->
             com.screentrace.app.uikit.performTickHaptic(view)
@@ -138,7 +144,7 @@ private fun PeriodContent(
             )
             if (period.range.unfinished) {
                 Text(
-                    text = "未结束",
+                    text = stringResource(R.string.period_unfinished),
                     style = FreshType.label,
                     color = palette.onSecondaryContainer,
                     modifier = Modifier
@@ -154,7 +160,7 @@ private fun PeriodContent(
             color = palette.onSurfaceMuted
         )
         Text(
-            text = "完整日日均",
+            text = stringResource(R.string.period_complete_daily_avg),
             style = FreshType.label,
             color = palette.onSurfaceVariant
         )
@@ -164,20 +170,19 @@ private fun PeriodContent(
             numberColor = palette.onSurface,
             unitColor = palette.onSurfaceMuted
         )
-        val periodNote = buildList {
-            if (period.summary.inProgressDays > 0 && period.summary.lastUpdatedAtMs != null) {
-                val hhmm = java.time.Instant.ofEpochMilli(period.summary.lastUpdatedAtMs)
-                    .atZone(java.time.ZoneId.systemDefault())
-                    .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
-                add("使用时长（截止今天 $hhmm）")
-            }
-            if (period.summary.legacyCompleteDays > 0) {
-                add("含 ${period.summary.legacyCompleteDays} 天历史未标注数据")
-            }
-            if (period.summary.incompleteDays > 0) {
-                add("${period.summary.incompleteDays} 天数据不完整未计入")
-            }
-        }
+        val noteUntil = if (period.summary.inProgressDays > 0 && period.summary.lastUpdatedAtMs != null) {
+            val hhmm = java.time.Instant.ofEpochMilli(period.summary.lastUpdatedAtMs)
+                .atZone(java.time.ZoneId.systemDefault())
+                .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
+            stringResource(R.string.stats_footnote_until_today, hhmm)
+        } else null
+        val noteLegacy = if (period.summary.legacyCompleteDays > 0) {
+            stringResource(R.string.stats_footnote_legacy_days, period.summary.legacyCompleteDays)
+        } else null
+        val noteIncomplete = if (period.summary.incompleteDays > 0) {
+            stringResource(R.string.stats_footnote_incomplete_days, period.summary.incompleteDays)
+        } else null
+        val periodNote = listOfNotNull(noteUntil, noteLegacy, noteIncomplete)
         if (periodNote.isNotEmpty()) {
             Text(
                 text = periodNote.joinToString(" · "),
@@ -185,13 +190,13 @@ private fun PeriodContent(
                 color = palette.onSurfaceVariant
             )
         }
-        CompareLine(text = period.compare.text, up = period.compare.increase)
+        CompareLine(text = localizedCompareText(period.compare), up = period.compare.increase)
     }
 
     // ③ 趋势：年视图是 12 根「月日均」柱，周/月复用统一量程的日柱图
     FreshCard(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
-            text = if (period.type == PeriodType.YEAR) "每月日均" else "每日使用",
+            text = stringResource(if (period.type == PeriodType.YEAR) R.string.period_monthly_avg else R.string.period_daily_usage),
             style = FreshType.sectionTitle,
             color = palette.onSurface
         )
@@ -204,16 +209,12 @@ private fun PeriodContent(
 
     // ④ 最长 / 最短的一天
     MetricCardPair(
-        leftLabel = "最长的一天",
+        leftLabel = stringResource(R.string.period_longest_day),
         leftValue = MetricValue.Duration(period.extremes.longestMinutes),
-        leftNote = period.extremes.longestDate?.let {
-            "${it.monthValue}月${it.dayOfMonth}日 · ${PeriodSummaryCalculator.weekdayLabel(it)}"
-        },
-        rightLabel = "最短的一天",
+        leftNote = period.extremes.longestDate?.let { localizedDateWithWeekday(it) },
+        rightLabel = stringResource(R.string.period_shortest_day),
         rightValue = MetricValue.Duration(period.extremes.shortestMinutes),
-        rightNote = period.extremes.shortestDate?.let {
-            "${it.monthValue}月${it.dayOfMonth}日 · ${PeriodSummaryCalculator.weekdayLabel(it)}"
-        }
+        rightNote = period.extremes.shortestDate?.let { localizedDateWithWeekday(it) }
     )
 
     // ⑤ 应用 Top5（点击「查看全部」带周期口径进排行，§7-26）
@@ -230,13 +231,13 @@ private fun PeriodContent(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "应用 Top${period.topApps.size.coerceAtLeast(1)}",
+                text = stringResource(R.string.period_top_apps, period.topApps.size.coerceAtLeast(1)),
                 style = FreshType.sectionTitle,
                 color = palette.onSurface,
                 modifier = Modifier.weight(1f)
             )
             Text(
-                text = "查看全部",
+                text = stringResource(R.string.period_view_all),
                 style = FreshType.button,
                 color = palette.primary,
                 modifier = Modifier
@@ -247,7 +248,7 @@ private fun PeriodContent(
         }
         if (period.topApps.isEmpty()) {
             Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
-                EmptyState(title = "本周期暂无应用数据")
+                EmptyState(title = stringResource(R.string.period_no_apps))
             }
         } else {
             val maxMinutes = period.topApps.maxOf { it.minutes }.coerceAtLeast(1)
@@ -267,18 +268,18 @@ private fun PeriodContent(
 
     // ⑥ 时段占比
     FreshCard(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(text = "时段分布 · 日均", style = FreshType.sectionTitle, color = palette.onSurface)
+        Text(text = stringResource(R.string.period_dist_header), style = FreshType.sectionTitle, color = palette.onSurface)
         val labels = listOf("06–12", "12–18", "18–22", "22–06")
         val colors = listOf(palette.chart1, palette.chart2, palette.chart3, palette.chart4)
         val segments = period.periods.mapIndexed { index, minutes ->
             Segment(
                 weight = minutes.toFloat(),
                 color = colors[index],
-                label = "${labels[index]} · ${UsageCalculator.formatDuration(minutes)}"
+                label = "${labels[index]} · ${localizedDuration(minutes)}"
             )
         }
         if (segments.all { it.weight <= 0f }) {
-            EmptyState(title = "暂无时段数据")
+            EmptyState(title = stringResource(R.string.period_dist_empty))
         } else {
             SegmentedBar(segments = segments)
         }
@@ -286,10 +287,10 @@ private fun PeriodContent(
 
     // ⑦ 结论：规则生成的事实陈述；数据不足时明确说「不出结论」，不给假洞察
     FreshCard(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(text = "结论", style = FreshType.sectionTitle, color = palette.onSurface)
+        Text(text = stringResource(R.string.period_conclusion_title), style = FreshType.sectionTitle, color = palette.onSurface)
         if (period.insufficient) {
             Text(
-                text = "${periodInsufficientCopy(period.summary.completeDays)}继续使用几天后这里会自动出现小结。",
+                text = stringResource(R.string.period_insufficient_body, period.summary.completeDays),
                 style = FreshType.body,
                 color = palette.onSurfaceVariant
             )
@@ -312,11 +313,11 @@ private fun PeriodContent(
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Text(text = "数据覆盖", style = FreshType.sectionTitle, color = palette.onSurface)
+        Text(text = stringResource(R.string.period_coverage_title), style = FreshType.sectionTitle, color = palette.onSurface)
         Text(
-            text = "有记录 ${period.summary.recordedDays} 天 / 共 ${period.summary.totalDays} 天" +
+            text = stringResource(R.string.period_coverage_body, period.summary.recordedDays, period.summary.totalDays) +
                 if (period.gapDays > 0) {
-                    "（${period.gapDays} 天无数据，未计入日均）"
+                    stringResource(R.string.period_coverage_gaps, period.gapDays)
                 } else {
                     ""
                 },
@@ -366,7 +367,7 @@ private fun PeriodAppRow(app: AppUsage, maxMinutes: Int, percent: Int) {
             }
         }
         Text(
-            text = "${UsageCalculator.formatDuration(app.minutes)} · $percent%",
+            text = "${localizedDuration(app.minutes)} · $percent%",
             style = FreshType.label,
             color = palette.onSurfaceVariant,
             textAlign = TextAlign.End
@@ -402,7 +403,7 @@ private fun CopySummaryButton(period: PeriodSummary) {
         horizontalArrangement = Arrangement.Center
     ) {
         Text(
-            text = if (copied) "已复制到剪贴板" else "复制总结文本",
+            text = stringResource(if (copied) R.string.period_copied else R.string.period_copy_text),
             style = FreshType.button,
             color = if (copied) palette.onSecondaryContainer else palette.primary
         )
@@ -427,7 +428,7 @@ private fun AskAssistantEntry(
         horizontalArrangement = Arrangement.Center
     ) {
         Text(
-            text = "让助手解读这份$title →",
+            text = stringResource(R.string.period_ask_assistant, title),
             style = FreshType.button,
             color = palette.onPrimaryContainer
         )

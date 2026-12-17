@@ -52,6 +52,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -61,6 +62,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.screentrace.app.R
 import com.screentrace.app.contract.DateSelection
 import com.screentrace.app.theme.FreshType
 import com.screentrace.app.theme.LocalFreshPalette
@@ -154,13 +156,12 @@ fun DateSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = "选择日期",
+                text = stringResource(R.string.date_sheet_title),
                 style = FreshType.sectionTitle,
                 color = palette.onSurface,
                 modifier = Modifier.padding(horizontal = 20.dp)
             )
 
-            // 快捷项：点击即应用并关闭（§5.6；CR-14 按入口页裁剪选项集）
             when (mode) {
                 DateSheetMode.DAY -> {
                     Row(
@@ -169,11 +170,11 @@ fun DateSheet(
                             .padding(horizontal = 20.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        QuickChip("今天") { onApply(DateSelection.today()) }
-                        QuickChip("昨天") { onApply(DateSelection.Day(LocalDate.now().minusDays(1))) }
+                        QuickChip(stringResource(R.string.action_today)) { onApply(DateSelection.today()) }
+                        QuickChip(stringResource(R.string.date_yesterday)) { onApply(DateSelection.Day(LocalDate.now().minusDays(1))) }
                     }
                     Text(
-                        text = "指定单日",
+                        text = stringResource(R.string.date_pick_single),
                         style = FreshType.sectionTitle,
                         color = palette.onSurface,
                         modifier = Modifier.padding(horizontal = 20.dp)
@@ -194,10 +195,10 @@ fun DateSheet(
                             .padding(horizontal = 20.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        QuickChip("近 7 天") { onApply(DateSelection.lastDays(7)) }
-                        QuickChip("近 30 天") { onApply(DateSelection.lastDays(30)) }
-                        QuickChip("本周") { onApply(DateSelection.thisWeek()) }
-                        QuickChip("本月") {
+                        QuickChip(stringResource(R.string.stats_last_7_days)) { onApply(DateSelection.lastDays(7)) }
+                        QuickChip(stringResource(R.string.stats_last_30_days)) { onApply(DateSelection.lastDays(30)) }
+                        QuickChip(stringResource(R.string.date_this_week)) { onApply(DateSelection.thisWeek()) }
+                        QuickChip(stringResource(R.string.date_this_month)) {
                             val today = LocalDate.now()
                             onApply(
                                 DateSelection.Range(
@@ -208,7 +209,7 @@ fun DateSheet(
                         }
                     }
                     Text(
-                        text = "自定义区间",
+                        text = stringResource(R.string.date_custom_range),
                         style = FreshType.sectionTitle,
                         color = palette.onSurface,
                         modifier = Modifier.padding(horizontal = 20.dp)
@@ -229,8 +230,8 @@ fun DateSheet(
                             .padding(horizontal = 20.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        QuickChip("今天") { onApply(DateSelection.today()) }
-                        QuickChip("昨天") { onApply(DateSelection.Day(LocalDate.now().minusDays(1))) }
+                        QuickChip(stringResource(R.string.action_today)) { onApply(DateSelection.today()) }
+                        QuickChip(stringResource(R.string.date_yesterday)) { onApply(DateSelection.Day(LocalDate.now().minusDays(1))) }
                     }
                     Row(
                         modifier = Modifier
@@ -238,9 +239,9 @@ fun DateSheet(
                             .padding(horizontal = 20.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        QuickChip("近 7 天") { onApply(DateSelection.lastDays(7)) }
-                        QuickChip("近 30 天") { onApply(DateSelection.lastDays(30)) }
-                        QuickChip("本月") {
+                        QuickChip(stringResource(R.string.stats_last_7_days)) { onApply(DateSelection.lastDays(7)) }
+                        QuickChip(stringResource(R.string.stats_last_30_days)) { onApply(DateSelection.lastDays(30)) }
+                        QuickChip(stringResource(R.string.date_this_month)) {
                             val today = LocalDate.now()
                             onApply(
                                 DateSelection.Range(
@@ -252,7 +253,7 @@ fun DateSheet(
                     }
 
                     SegmentedControl(
-                        items = listOf("指定单日", "自定义区间"),
+                        items = listOf(stringResource(R.string.date_pick_single), stringResource(R.string.date_custom_range)),
                         selectedIndex = tab,
                         onSelect = { tab = it },
                         modifier = Modifier.padding(horizontal = 20.dp)
@@ -348,7 +349,7 @@ private fun SingleDayPicker(
     )
 
     PrimaryButton(
-        text = "应用（${selectedDate.format(DAY_FORMAT)}）",
+        text = stringResource(R.string.date_apply_fmt, selectedDate.format(DAY_FORMAT)),
         onClick = { onApply(DateSelection.Day(selectedDate)) },
         modifier = Modifier
             .fillMaxWidth()
@@ -410,7 +411,7 @@ private fun RangePicker(
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         DateInputField(
-            label = "开始日期",
+            label = stringResource(R.string.date_start_label),
             value = startText,
             error = DateInput.error(startText.text),
             modifier = Modifier.weight(1f),
@@ -421,7 +422,7 @@ private fun RangePicker(
             }
         )
         DateInputField(
-            label = "结束日期",
+            label = stringResource(R.string.date_end_label),
             value = endText,
             error = DateInput.error(endText.text),
             modifier = Modifier.weight(1f),
@@ -473,20 +474,24 @@ private fun RangePicker(
     val overLimit = complete && days > DateSelection.MAX_DAYS
     when {
         reversed -> Text(
-            text = "结束日期不能早于开始日期",
+            text = stringResource(R.string.date_err_reversed),
             style = FreshType.label,
             color = palette.error,
             modifier = Modifier.padding(horizontal = 20.dp)
         )
         overLimit -> Text(
-            text = "区间最多 ${DateSelection.MAX_DAYS} 个自然日，当前 $days 天",
+            text = stringResource(R.string.date_err_over_limit, DateSelection.MAX_DAYS, days),
             style = FreshType.label,
             color = palette.error,
             modifier = Modifier.padding(horizontal = 20.dp)
         )
     }
     PrimaryButton(
-        text = if (complete && !overLimit) "应用（共 $days 天）" else "应用",
+        text = if (complete && !overLimit) {
+            stringResource(R.string.date_apply_days_fmt, days)
+        } else {
+            stringResource(R.string.date_apply_btn)
+        },
         onClick = {
             if (effectiveStart != null && effectiveEnd != null && complete && !overLimit) {
                 onApply(DateSelection.Range.normalized(effectiveStart, effectiveEnd))

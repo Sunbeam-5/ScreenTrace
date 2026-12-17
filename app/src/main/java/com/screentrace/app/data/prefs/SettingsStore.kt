@@ -57,6 +57,11 @@ class SettingsStore(
     }
     suspend fun setThemeVariant(value: ThemeVariant) = dataStore.edit { it[THEME_VARIANT] = value.name }
 
+    val appLanguage: Flow<AppLanguage> = dataStore.data.map { AppLanguage.of(it[APP_LANGUAGE]) }
+    suspend fun setAppLanguage(language: AppLanguage) = dataStore.edit {
+        it[APP_LANGUAGE] = language.storageKey
+    }
+
     val themeMode: Flow<ThemeMode> = dataStore.data.map { prefs ->
         val raw = prefs[THEME_MODE]
         when {
@@ -704,6 +709,7 @@ class SettingsStore(
         private val DAILY_GOAL_MIN = intPreferencesKey("daily_goal_min")
         private val PULL_FREQUENCY = stringPreferencesKey("pull_frequency")
         private val THEME_VARIANT = stringPreferencesKey("theme_variant")
+        private val APP_LANGUAGE = stringPreferencesKey("app_language")
         private val DARK_THEME = booleanPreferencesKey("dark_theme")
         private val THEME_MODE = stringPreferencesKey("theme_mode")
         private val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")

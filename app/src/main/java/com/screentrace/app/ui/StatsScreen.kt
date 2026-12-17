@@ -24,8 +24,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.screentrace.app.R
 import com.screentrace.app.contract.DailyPoint
 import com.screentrace.app.contract.DateSelection
 import com.screentrace.app.contract.ExtremesInfo
@@ -86,8 +88,8 @@ fun StatsScreen(
         state.error != null -> ErrorRetry(message = state.error, onRetry = onRetry)
         else -> DataEmptyState(
             reason = state.empty,
-            noDataTitle = "暂无统计数据",
-            noDataDescription = "完成首次拉取后，这里会显示使用趋势与时段分布"
+            noDataTitle = stringResource(R.string.stats_empty_title),
+            noDataDescription = stringResource(R.string.stats_empty_desc)
         )
     }
 }
@@ -112,7 +114,7 @@ private fun StatsContent(
             else -> -1
         }
         SegmentedControl(
-            items = listOf("近 7 天", "近 30 天"),
+            items = listOf(stringResource(R.string.stats_last_7_days), stringResource(R.string.stats_last_30_days)),
             selectedIndex = selectedIndex,
             onSelect = { onApplySelection(DateSelection.lastDays(if (it == 0) 7 else 30)) }
         )
@@ -123,7 +125,7 @@ private fun StatsContent(
         ) {
             Column {
                 Text(
-                    text = "日均亮屏",
+                    text = stringResource(R.string.stats_daily_avg),
                     style = FreshType.label,
                     color = palette.onSurfaceVariant
                 )
@@ -139,7 +141,7 @@ private fun StatsContent(
             }
             // 没有上一周期数据时整枚 chip 不显示，不占行、不写「暂无上一周期数据」
             if (shouldShowCompare(data.compare)) {
-                CompareLine(text = data.compare.text, up = data.compare.increase)
+                CompareLine(text = localizedCompareText(data.compare), up = data.compare.increase)
             }
         }
         CapsuleBarChart(
@@ -155,7 +157,7 @@ private fun StatsContent(
         // （总使用时长 SUM）明确区分：双机同时用 1h 时这里是 1h、总时长是 2h。
         if (data.clockOccupiedMin > 0) {
             Text(
-                text = "占用时钟时长 ${UsageCalculator.formatDuration(data.clockOccupiedMin)}",
+                text = stringResource(R.string.stats_clock_occupied, localizedDuration(data.clockOccupiedMin)),
                 style = FreshType.label,
                 color = palette.onSurfaceVariant
             )
@@ -169,36 +171,34 @@ private fun StatsContent(
 
     // ③ 最久 / 最少的有记录日（§5.7）
     MetricCardPair(
-        leftLabel = "最久的一天",
+        leftLabel = stringResource(R.string.stats_longest_day),
         leftValue = MetricValue.Duration(data.extremes.longestMinutes),
-        leftNote = data.extremes.longestDate?.let { dateWithWeekday(it) },
-        rightLabel = "最少的一天",
+        leftNote = data.extremes.longestDate?.let { localizedDateWithWeekday(it) },
+        rightLabel = stringResource(R.string.stats_shortest_day),
         rightValue = MetricValue.Duration(data.extremes.shortestMinutes),
-        rightNote = data.extremes.shortestDate?.let { dateWithWeekday(it) },
+        rightNote = data.extremes.shortestDate?.let { localizedDateWithWeekday(it) },
         compact = true,
         rolling = true
     )
 
     // D-07 方案 C+（拍板 1/2/4）：完整日口径与截止时刻说明
-    val statsFootnotes = buildList {
-        if (data.summary.inProgressDays > 0 && data.summary.lastUpdatedAtMs != null) {
-            val hhmm = java.time.Instant.ofEpochMilli(data.summary.lastUpdatedAtMs)
-                .atZone(java.time.ZoneId.systemDefault())
-                .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
-            add("使用时长（截止今天 $hhmm）")
-        }
-        if (data.summary.completeDays > 0) {
-            val base = "日均与极值按 ${data.summary.completeDays} 个完整日计算" +
-                if (data.summary.inProgressDays > 0) " · 不含今日进行中" else ""
-            add(base)
-        }
-        if (data.summary.legacyCompleteDays > 0) {
-            add("含 ${data.summary.legacyCompleteDays} 天历史未标注数据")
-        }
-        if (data.summary.incompleteDays > 0) {
-            add("${data.summary.incompleteDays} 天数据不完整未计入")
-        }
-    }
+    val footnoteUntilToday = if (data.summary.inProgressDays > 0 && data.summary.lastUpdatedAtMs != null) {
+        val hhmm = java.time.Instant.ofEpochMilli(data.summary.lastUpdatedAtMs)
+            .atZone(java.time.ZoneId.systemDefault())
+            .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
+        stringResource(R.string.stats_footnote_until_today, hhmm)
+    } else null
+    val footnoteComplete = if (data.summary.completeDays > 0) {
+        stringResource(R.string.stats_footnote_complete_days, data.summary.completeDays) +
+            if (data.summary.inProgressDays > 0) stringResource(R.string.stats_footnote_excl_today) else ""
+    } else null
+    val footnoteLegacy = if (data.summary.legacyCompleteDays > 0) {
+        stringResource(R.string.stats_footnote_legacy_days, data.summary.legacyCompleteDays)
+    } else null
+    val footnoteIncomplete = if (data.summary.incompleteDays > 0) {
+        stringResource(R.string.stats_footnote_incomplete_days, data.summary.incompleteDays)
+    } else null
+    val statsFootnotes = listOfNotNull(footnoteUntilToday, footnoteComplete, footnoteLegacy, footnoteIncomplete)
     if (statsFootnotes.isNotEmpty()) {
         Text(
             text = statsFootnotes.joinToString(" · "),
@@ -211,12 +211,16 @@ private fun StatsContent(
     val avgMin = data.summary.averageScreenUnlockMin
     if (data.summary.completeDays >= 3 && avgMin != null && data.extremes.longestDate != null) {
         FreshCard(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(text = "洞察", style = FreshType.sectionTitle, color = palette.onSurface)
+            Text(text = stringResource(R.string.stats_insight_title), style = FreshType.sectionTitle, color = palette.onSurface)
             FadeText(
-                text = "共 ${data.summary.recordedDays} 天有记录（完整 ${data.summary.completeDays} 天），日均 " +
-                    "${UsageCalculator.formatDuration(avgMin)}；" +
-                    "最久的一天是 ${data.extremes.longestDate.monthValue}月${data.extremes.longestDate.dayOfMonth}日" +
-                    "（${UsageCalculator.formatDuration(data.extremes.longestMinutes)}）。",
+                text = stringResource(
+                    R.string.stats_insight_body,
+                    data.summary.recordedDays,
+                    data.summary.completeDays,
+                    localizedDuration(avgMin),
+                    localizedMonthDay(data.extremes.longestDate),
+                    localizedDuration(data.extremes.longestMinutes)
+                ),
                 style = FreshType.body,
                 color = palette.onSurfaceVariant
             )
@@ -244,7 +248,7 @@ private fun AverageLegend(averageMinutes: Int) {
             )
         }
         FadeText(
-            text = "日均 ${UsageCalculator.formatDuration(averageMinutes)}",
+            text = stringResource(R.string.stats_avg_legend, localizedDuration(averageMinutes)),
             style = FreshType.label,
             color = palette.onSurfaceVariant
         )

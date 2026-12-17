@@ -58,6 +58,24 @@ fun buildHourlyChartModel(hourlyBuckets: List<HourBucket>): WidgetChartModel {
 }
 
 /**
+ * Phase 5：桌面小组件文案集，默认简体中文以保持纯 JVM 领域单测兼容；
+ * 生产路径由 [ScreenTraceWidget] 经 `AppLocale.wrap(context)` 按当前语言构造。
+ */
+data class WidgetStrings(
+    val headerToday: String = "屏迹 · 今日",
+    val chartContentDescription: String = "24小时使用分布",
+    val emptyCaption: String = "打开 App 拉取数据",
+    val noGoal: String = "未设置目标",
+    val formatOverGoal: (Int) -> String = { min -> "超目标 ${UsageCalculator.formatDuration(min)}" },
+    val formatGoal: (Int) -> String = { min -> "目标 ${UsageCalculator.formatClock(min)}" },
+    val unlocksLabel: String = "解锁次数",
+    val notificationsLabel: String = "通知打扰",
+    val formatCount: (Int) -> String = { count -> "$count 次" },
+    val formatDayNight: (Int, Int) -> String = { day, night -> "日 $day% · 夜 $night%" },
+    val dayNightEmpty: String = "日/夜比 —"
+)
+
+/**
  * §5.12 桌面小组件纯展示快照（隐私红线：本模型不含任何应用名或包名字段）。
  */
 data class WidgetSnapshot(
@@ -79,17 +97,19 @@ fun buildWidgetSnapshot(
     unlockDetail: MetricDetail?,
     notificationDetail: MetricDetail?,
     dailyGoalMin: Int,
-    hourlyBuckets: List<HourBucket> = emptyList()
+    hourlyBuckets: List<HourBucket> = emptyList(),
+    strings: WidgetStrings = WidgetStrings()
 ): WidgetSnapshot {
     if (!summary.hasAnyRecord) {
         return WidgetSnapshot(
             hasData = false,
             usageText = "—",
             goalProgress = 0f,
-            goalCaption = "打开 App 拉取数据",
+            goalCaption = strings.emptyCaption,
             overTarget = false,
             unlockText = "—",
-            notificationText = "—"
+            notificationText = "—",
+            dayNightCaption = strings.dayNightEmpty
         )
     }
     val usageMin = summary.totalScreenUnlockMin.coerceAtLeast(0)
@@ -98,12 +118,12 @@ fun buildWidgetSnapshot(
     val rawProgress = if (hasGoal) usageMin.toFloat() / dailyGoalMin.toFloat() else 0f
     val overTarget = hasGoal && usageMin > dailyGoalMin
     val goalCaption = when {
-        !hasGoal -> "未设置目标"
-        overTarget -> "超目标 ${UsageCalculator.formatDuration(usageMin - dailyGoalMin)}"
-        else -> "目标 ${UsageCalculator.formatClock(dailyGoalMin)}"
+        !hasGoal -> strings.noGoal
+        overTarget -> strings.formatOverGoal(usageMin - dailyGoalMin)
+        else -> strings.formatGoal(dailyGoalMin)
     }
-    val unlockText = if (unlockDetail?.hasEventSource == true) "${unlockDetail.total} 次" else "—"
-    val notificationText = if (notificationDetail?.hasEventSource == true) "${notificationDetail.total} 次" else "—"
+    val unlockText = if (unlockDetail?.hasEventSource == true) strings.formatCount(unlockDetail.total) else "—"
+    val notificationText = if (notificationDetail?.hasEventSource == true) strings.formatCount(notificationDetail.total) else "—"
 
     val minutesByHour = IntArray(24)
     hourlyBuckets.forEach { bucket ->
@@ -116,9 +136,9 @@ fun buildWidgetSnapshot(
     val dayPct = AppBreakdownMath.dayPercent(totalHourlyMin, nightMin)
     val split = AppBreakdownMath.dayNightSplit(dayPct)
     val dayNightCaption = if (split != null) {
-        "日 ${split.dayPercent}% · 夜 ${split.nightPercent}%"
+        strings.formatDayNight(split.dayPercent, split.nightPercent)
     } else {
-        "日/夜比 —"
+        strings.dayNightEmpty
     }
 
     return WidgetSnapshot(

@@ -26,12 +26,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.screentrace.app.R
 import com.screentrace.app.theme.FreshType
 import com.screentrace.app.theme.LocalFreshPalette
 import com.screentrace.app.theme.ScreenTimeTheme
@@ -77,12 +79,12 @@ fun StyleSheet(
                 .padding(bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Text(text = "界面风格", style = FreshType.sectionTitle, color = palette.onSurface)
+            Text(text = stringResource(R.string.style_title), style = FreshType.sectionTitle, color = palette.onSurface)
             Text(
                 text = when {
-                    wallpaperDrivenTheme -> "当前跟随壁纸配色；点选下方任意预设会立即切换为该风格。"
-                    dynamicColorActive && !customSeedActive -> "当前已启用系统动态取色；点选下方预设将切换为该预设风格。"
-                    else -> "点选即生效；自定义取色与壁纸设置位于「设置 → 外观与阈值」。"
+                    wallpaperDrivenTheme -> stringResource(R.string.style_hint_wallpaper)
+                    dynamicColorActive && !customSeedActive -> stringResource(R.string.style_hint_dynamic)
+                    else -> stringResource(R.string.style_hint_default)
                 },
                 style = FreshType.label,
                 color = palette.onSurfaceVariant
@@ -95,7 +97,7 @@ fun StyleSheet(
                 ) {
                     rowItems.forEach { variant ->
                         StyleSwatch(
-                            label = variant.label,
+                            label = variant.localizedLabel(),
                             seed = variant.seed,
                             selected = !wallpaperDrivenTheme && !dynamicColorActive && variant == current && !customSeedActive,
                             enabled = true,
@@ -106,7 +108,7 @@ fun StyleSheet(
                     // 第二行只有 4 套预设，刚好补齐第 5 格放「跟随壁纸」或「自定义」
                     if (rowItems.size < 5 && wallpaperEnabled) {
                         StyleSwatch(
-                            label = "跟随壁纸",
+                            label = stringResource(R.string.style_follow_wallpaper),
                             custom = true,
                             selected = wallpaperDrivenTheme,
                             enabled = true,
@@ -119,7 +121,7 @@ fun StyleSheet(
             if (!wallpaperDrivenTheme && customSeedActive) {
                 Row(modifier = Modifier.fillMaxWidth()) {
                     StyleSwatch(
-                        label = "自定义",
+                        label = stringResource(R.string.style_custom),
                         custom = true,
                         selected = true,
                         onClick = { /* 种子修改在设置页；此处仅回显 */ },
@@ -143,15 +145,16 @@ private fun StyleSwatch(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalFreshPalette.current
+    val cd = when {
+        !enabled -> stringResource(R.string.style_cd_disabled, label)
+        selected -> stringResource(R.string.style_cd_selected, label)
+        else -> label
+    }
     Column(
         modifier = modifier
             .alpha(if (enabled) 1f else 0.45f)
             .semantics {
-                contentDescription = when {
-                    !enabled -> "$label，当前由壁纸驱动不可选"
-                    selected -> "$label，当前风格"
-                    else -> label
-                }
+                contentDescription = cd
                 role = Role.Button
             }
             .clickable(enabled = enabled, onClick = onClick)

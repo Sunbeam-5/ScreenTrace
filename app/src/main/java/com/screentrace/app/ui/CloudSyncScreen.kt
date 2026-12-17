@@ -116,7 +116,11 @@ fun CloudSyncScreen(
                 onClick = { selectedBackendName = SyncBackend.WEBDAV.name }
             )
             ChoiceChip(
-                label = if (googleDriveConnected) "Google Drive · 已连接" else "Google Drive",
+                label = if (googleDriveConnected) {
+                    androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.cloud_gdrive_connected_tab)
+                } else {
+                    "Google Drive"
+                },
                 selected = selectedBackend == SyncBackend.GOOGLE_DRIVE,
                 onClick = { selectedBackendName = SyncBackend.GOOGLE_DRIVE.name }
             )

@@ -16,8 +16,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.screentrace.app.R
 import com.screentrace.app.contract.AppCategory
 import com.screentrace.app.contract.AppUsage
 import com.screentrace.app.contract.DateSelection
@@ -95,9 +97,9 @@ fun TodayScreen(
         pulling -> PullingState() // 前序分支已截 data != null，此处无需再判（评审 P2-9）
         else -> DataEmptyState(
             reason = state.empty,
-            noDataTitle = "尚无使用记录",
-            noDataDescription = "连接 Shizuku 并完成首次拉取后，这里会显示今日的使用数据",
-            actionText = "查看应用排行",
+            noDataTitle = stringResource(R.string.today_empty_title),
+            noDataDescription = stringResource(R.string.today_empty_desc),
+            actionText = stringResource(R.string.today_view_ranking),
             onAction = onOpenRanking
         )
     }
@@ -121,9 +123,10 @@ private fun TodayContent(
     // CR-09 验收 40：caption 写实际显示日（今天才叫「今日亮屏」，昨天写「11月12日亮屏」）
     val displayDate = (data.summary.selection as? DateSelection.Day)?.date
     val caption = when {
-        !single -> "日均亮屏"
-        displayDate == java.time.LocalDate.now() -> "今日亮屏"
-        else -> "${displayDate?.monthValue}月${displayDate?.dayOfMonth}日亮屏"
+        !single -> stringResource(R.string.today_caption_daily_avg)
+        displayDate == java.time.LocalDate.now() -> stringResource(R.string.today_caption_today)
+        displayDate != null -> stringResource(R.string.today_caption_date, localizedMonthDay(displayDate))
+        else -> stringResource(R.string.today_caption_today)
     }
 
     // ① hero 圆环卡
@@ -146,15 +149,15 @@ private fun TodayContent(
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 if (showOver) {
-                    StatusChip(text = overTargetChipText(overMinutes), kind = ChipKind.OVER)
+                    StatusChip(text = localizedOverTargetText(overMinutes), kind = ChipKind.OVER)
                 }
                 if (showCompare) {
-                    CompareLine(text = data.compare.text, up = data.compare.increase)
+                    CompareLine(text = localizedCompareText(data.compare), up = data.compare.increase)
                 }
             }
         }
         Text(
-            text = "最长连续 ${UsageCalculator.formatDuration(data.summary.longestSessionMin)}",
+            text = stringResource(R.string.today_longest_session, localizedDuration(data.summary.longestSessionMin)),
             style = FreshType.label,
             color = palette.onSurfaceVariant
         )
@@ -169,40 +172,37 @@ private fun TodayContent(
     val notificationValue = cardValue(notification, single)
     val unlockAvailable = data.unlock?.hasEventSource == true
     val notificationAvailable = notification?.hasEventSource == true
-    val unlockLabel = if (single) "解锁次数" else "日均解锁"
-    val notificationLabel = if (single) "通知打扰" else "日均通知打扰"
+    val unlockLabel = stringResource(
+        if (single) R.string.today_unlocks_single else R.string.today_unlocks_avg
+    )
+    val notificationLabel = stringResource(
+        if (single) R.string.today_notifs_single else R.string.today_notifs_avg
+    )
     MetricCardPair(
         leftLabel = unlockLabel,
         leftValue = MetricValue.Number(unlockValue),
         rightLabel = notificationLabel,
         rightValue = MetricValue.Number(notificationValue),
-        // 没有事件源时「已查看 0 次」同样是假 0，一并收掉——但要在卡片上说明
-        // 「为什么是 —」（真机反馈：用户看到「日均解锁 —」会问为什么不是 0）：
-        // 简短标注是数据源缺失，不是"解锁了 0 次"，详情页里有完整解释。
-        leftNote = if (unlockAvailable) null else "未采集到解锁事件",
+        leftNote = if (unlockAvailable) null else stringResource(R.string.today_no_unlock_events),
         rightNote = if (notificationAvailable) {
-            notification?.notification?.let { "已查看 ${it.seen} 次" }
+            notification?.notification?.let { stringResource(R.string.today_notif_seen, it.seen) }
         } else {
-            "未采集到通知事件"
+            stringResource(R.string.today_no_notif_events)
         },
         leftIcon = Icons.Default.Lock,
         rightIcon = Icons.Default.Notifications,
         leftOnClick = onOpenUnlock,
         rightOnClick = onOpenNotification,
-        // CR-15 A1：切日期时两个次数数字逐位滚动，而不是整块瞬变
         rolling = true,
-        // P3-1：可用态不传描述，走 metricCardDescription 默认拼接
-        // 「标签 + 当前值 + 说明 + 查看详情」（说明含「已查看 X 次」，§5.2）；
-        // 无事件源时保留自定义——数字是「—」，读屏说「暂无事件」比念破折号清楚。
         leftClickDescription = if (unlockAvailable) {
             null
         } else {
-            "$unlockLabel，暂无解锁事件，查看详情"
+            stringResource(R.string.today_unlock_cd_empty, unlockLabel)
         },
         rightClickDescription = if (notificationAvailable) {
             null
         } else {
-            "$notificationLabel，暂无通知事件，查看详情"
+            stringResource(R.string.today_notif_cd_empty, notificationLabel)
         }
     )
 
@@ -214,35 +214,31 @@ private fun TodayContent(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(text = "应用构成", style = FreshType.sectionTitle, color = palette.onSurface)
+            Text(text = stringResource(R.string.today_app_breakdown_title), style = FreshType.sectionTitle, color = palette.onSurface)
             Text(
-                text = "共 ${UsageCalculator.formatDuration(totalAppMinutes)}",
+                text = stringResource(R.string.today_app_breakdown_total, localizedDuration(totalAppMinutes)),
                 style = FreshType.bodySmall,
                 color = palette.onSurfaceVariant
             )
         }
-        // 口径说明（真机踩到的）：系统给的 `totalTimeUsed` 含前台服务、画中画、
-        // 灭屏但可见的 Activity，会比「亮屏时长」多出一截——实测米家 583 分钟 vs
-        // 全天 557 分钟。不解释的话，用户只会觉得「单个应用比全天还久，算错了」。
         val topMinutes = data.topApps.firstOrNull()?.minutes ?: 0
         if ((totalAppMinutes > data.summary.totalScreenUnlockMin || topMinutes > data.summary.totalScreenUnlockMin) &&
             data.summary.totalScreenUnlockMin > 0
         ) {
             Text(
-                text = "应用时长含前台服务、画中画或分屏并发，可能略高于亮屏时长",
+                text = stringResource(R.string.today_app_breakdown_note),
                 style = FreshType.label,
                 color = palette.onSurfaceMuted
             )
         }
-        // 色带与列表共用同一份行模型：每段颜色与行首圆点严格对应（§4.4）。
         val rows = AppBreakdownMath.rows(data.topApps, data.otherMinutes)
         if (rows.isEmpty()) {
-            EmptyState(title = "暂无应用数据")
+            EmptyState(title = stringResource(R.string.today_app_breakdown_empty))
         } else {
             AppBreakdownSection(rows = rows, dayPercent = data.dayPercent, onAppClick = onOpenAppDetail)
         }
         ViewAllButton(
-            text = "查看全部应用",
+            text = stringResource(R.string.today_view_all_apps),
             onClick = onOpenRanking,
             // 容器变换起点 = 这个按钮本身（§5.5）；排行页也从这个位置展开。
             // 圆角与按钮本体（18dp）保持一致，展开时才不会从错误的形状起跳。

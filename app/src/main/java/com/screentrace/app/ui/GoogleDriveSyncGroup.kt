@@ -23,9 +23,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.screentrace.app.R
 import com.screentrace.app.data.backup.BackupFile
 import com.screentrace.app.data.backup.BackupSummary
 import com.screentrace.app.data.prefs.SyncFrequency
@@ -108,7 +110,7 @@ fun GoogleDriveSyncGroup(
     var inspectText by remember { mutableStateOf<String?>(null) }
     var mergeTarget by remember { mutableStateOf<SyncManager.DeviceBackup?>(null) }
 
-    SettingsGroup("云端同步 · Google Drive") {
+    SettingsGroup(stringResource(R.string.sync_gdrive_group_title)) {
         // ---- OAuth Client ID 配置与指引 ----
         OutlinedTextField(
             value = clientIdDraft,
@@ -121,8 +123,7 @@ fun GoogleDriveSyncGroup(
             isError = clientIdError != null,
             supportingText = {
                 Text(
-                    clientIdError
-                        ?: "零 GMS 纯 OAuth 2.0 PKCE，备份仅存隐藏应用数据区（appDataFolder），不出现在网盘文件列表",
+                    clientIdError ?: stringResource(R.string.sync_gdrive_client_hint),
                     style = FreshType.label
                 )
             },
@@ -130,7 +131,7 @@ fun GoogleDriveSyncGroup(
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             SecondaryButton(
-                text = "保存 Client ID",
+                text = stringResource(R.string.sync_gdrive_save_client_id),
                 onClick = {
                     val err = GoogleDriveOAuth.validateClientId(clientIdDraft)
                     if (err != null) {
@@ -139,22 +140,21 @@ fun GoogleDriveSyncGroup(
                         return@SecondaryButton
                     }
                     onClientIdSave(clientIdDraft.trim())
-                    onNotice("Google Drive Client ID 已保存")
+                    onNotice(context.getString(R.string.sync_gdrive_client_saved))
                 },
                 modifier = Modifier.weight(1f)
             )
             SecondaryButton(
-                text = if (showGuide) "收起配置指引" else "查看配置指引",
+                text = stringResource(
+                    if (showGuide) R.string.sync_gdrive_hide_guide else R.string.sync_gdrive_show_guide
+                ),
                 onClick = { showGuide = !showGuide },
                 modifier = Modifier.weight(1f)
             )
         }
         if (showGuide) {
             Text(
-                text = "1. 在 Google Cloud Console 启用 Google Drive API；\n" +
-                    "2. 创建「Android」类型 OAuth 客户端 ID，包名填 com.screentrace.app；\n" +
-                    "3. 签名指纹 SHA-1 必须与当前安装包一致（正式 Release 版请填 Release Keystore SHA-1）；\n" +
-                    "4. 固定回调 URI：${GoogleDriveOAuth.REDIRECT_URI}（已内置，无需手动配置）。",
+                text = stringResource(R.string.sync_gdrive_guide_text, GoogleDriveOAuth.REDIRECT_URI),
                 style = FreshType.label,
                 color = palette.onSurfaceVariant
             )
@@ -163,10 +163,11 @@ fun GoogleDriveSyncGroup(
         // ---- 授权状态与登录/退出 ----
         Text(
             text = when {
-                authBusy -> "状态：正在完成 Google 授权…"
-                connected && accountEmail.isNotBlank() -> "状态：已连接（$accountEmail）"
-                connected -> "状态：已连接 Google Drive"
-                else -> "状态：未连接"
+                authBusy -> stringResource(R.string.sync_gdrive_status_busy)
+                connected && accountEmail.isNotBlank() ->
+                    stringResource(R.string.sync_gdrive_status_email, accountEmail)
+                connected -> stringResource(R.string.sync_gdrive_status_connected)
+                else -> stringResource(R.string.sync_gdrive_status_disconnected)
             },
             style = FreshType.body,
             color = if (connected) palette.primary else palette.onSurfaceVariant
@@ -174,7 +175,9 @@ fun GoogleDriveSyncGroup(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (!connected) {
                 SecondaryButton(
-                    text = if (authBusy) "授权中…" else "使用 Google 账号授权登录",
+                    text = stringResource(
+                        if (authBusy) R.string.sync_please_wait else R.string.sync_sign_in_google
+                    ),
                     enabled = !busy && !authBusy,
                     onClick = {
                         when (val started = onPrepareAuth(clientIdDraft)) {
@@ -188,7 +191,7 @@ fun GoogleDriveSyncGroup(
                                         GoogleDriveOAuth.buildCustomTabsIntent(started.authUrl)
                                     )
                                 } catch (_: ActivityNotFoundException) {
-                                    onNotice("未检测到可用浏览器，无法发起 Google 授权")
+                                    onNotice(context.getString(R.string.sync_gdrive_no_browser))
                                 }
                             }
                         }
@@ -197,7 +200,9 @@ fun GoogleDriveSyncGroup(
                 )
             } else {
                 SecondaryButton(
-                    text = if (busy) "请稍候…" else "测试连接",
+                    text = stringResource(
+                        if (busy) R.string.sync_please_wait else R.string.sync_test_btn
+                    ),
                     enabled = !busy && !authBusy,
                     onClick = {
                         scope.launch {
@@ -206,9 +211,12 @@ fun GoogleDriveSyncGroup(
                             busy = false
                             if (result is SyncResult.Ok) {
                                 lastResult = null
-                                onNotice("Google Drive 连接成功")
+                                onNotice(context.getString(R.string.sync_gdrive_test_ok))
                             } else {
-                                val msg = "测试失败：${(result as SyncResult.Err).kind.userMessage()}"
+                                val msg = context.getString(
+                                    R.string.sync_test_failed,
+                                    (result as SyncResult.Err).kind.localizedMessage(context)
+                                )
                                 lastResult = msg to false
                                 onNotice(msg)
                             }
@@ -217,7 +225,7 @@ fun GoogleDriveSyncGroup(
                     modifier = Modifier.weight(1f)
                 )
                 SecondaryButton(
-                    text = "退出登录",
+                    text = stringResource(R.string.sync_sign_out),
                     enabled = !busy && !authBusy,
                     onClick = { confirmDisconnect = true },
                     modifier = Modifier.weight(1f)
@@ -241,8 +249,9 @@ fun GoogleDriveSyncGroup(
             },
             label = {
                 Text(
-                    if (passphraseSaved) "Google Drive 加密口令（已启用，留空不改）"
-                    else "Google Drive 加密口令（可选，至少 8 位）",
+                    stringResource(
+                        if (passphraseSaved) R.string.sync_gdrive_pass_saved else R.string.sync_gdrive_pass_label
+                    ),
                     style = FreshType.label
                 )
             },
@@ -252,8 +261,7 @@ fun GoogleDriveSyncGroup(
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
             supportingText = {
                 Text(
-                    passphraseError
-                        ?: "与 WebDAV 加密口令完全独立；设置后上传自动使用 PBKDF2-SHA256 + AES-256-GCM 端到端加密",
+                    passphraseError ?: stringResource(R.string.sync_gdrive_pass_hint),
                     style = FreshType.label
                 )
             },
@@ -261,7 +269,7 @@ fun GoogleDriveSyncGroup(
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             SecondaryButton(
-                text = "保存加密口令",
+                text = stringResource(R.string.sync_gdrive_save_pass),
                 enabled = passphrase.isNotEmpty(),
                 onClick = {
                     val err = BackupCrypto.validatePassphrase(passphrase)
@@ -275,14 +283,14 @@ fun GoogleDriveSyncGroup(
                     } else {
                         onPassphraseSet(passphrase)
                         passphrase = ""
-                        onNotice("Google Drive 加密口令已保存")
+                        onNotice(context.getString(R.string.sync_gdrive_pass_saved_notice))
                     }
                 },
                 modifier = Modifier.weight(1f)
             )
             if (passphraseSaved) {
                 SecondaryButton(
-                    text = "清除口令",
+                    text = stringResource(R.string.sync_gdrive_clear_pass),
                     onClick = { confirmClearPassphrase = true },
                     modifier = Modifier.weight(1f)
                 )
@@ -297,10 +305,17 @@ fun GoogleDriveSyncGroup(
         )
 
         // ---- 手动同步 ----
-        Text(text = "手动同步", style = FreshType.body, color = palette.onSurface)
+        Text(
+            text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.sync_manual_title),
+            style = FreshType.body,
+            color = palette.onSurface
+        )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             SecondaryButton(
-                text = if (busy) "处理中…" else "上传备份",
+                text = androidx.compose.ui.res.stringResource(
+                    if (busy) com.screentrace.app.R.string.sync_processing
+                    else com.screentrace.app.R.string.sync_upload_btn
+                ),
                 enabled = connected && !busy && !authBusy,
                 onClick = {
                     scope.launch {
@@ -309,9 +324,12 @@ fun GoogleDriveSyncGroup(
                         busy = false
                         if (result is SyncResult.Ok) {
                             lastResult = null
-                            onNotice("已上传到 Google Drive 应用数据区")
+                            onNotice(context.getString(R.string.sync_gdrive_upload_ok))
                         } else {
-                            val msg = "上传失败：${(result as SyncResult.Err).kind.userMessage()}"
+                            val msg = context.getString(
+                                R.string.sync_upload_failed,
+                                (result as SyncResult.Err).kind.localizedMessage(context)
+                            )
                             lastResult = msg to false
                             onNotice(msg)
                         }
@@ -320,7 +338,7 @@ fun GoogleDriveSyncGroup(
                 modifier = Modifier.weight(1f)
             )
             SecondaryButton(
-                text = "从云端恢复",
+                text = stringResource(R.string.sync_restore_btn),
                 enabled = connected && !busy && !authBusy,
                 onClick = {
                     scope.launch {
@@ -337,11 +355,11 @@ fun GoogleDriveSyncGroup(
                                 val reason = if (err.kind == SyncFailure.DECRYPT && err.detail.isNotBlank()) {
                                     err.detail
                                 } else {
-                                    err.kind.userMessage()
+                                    err.kind.localizedMessage(context)
                                 }
-                                "下载失败：$reason"
+                                context.getString(R.string.sync_download_failed, reason)
                             } else {
-                                "远端备份不可用"
+                                context.getString(R.string.sync_remote_unavailable)
                             }
                             lastResult = msg to false
                             onNotice(msg)
@@ -364,11 +382,15 @@ fun GoogleDriveSyncGroup(
         )
 
         // ---- 独立自动同步 ----
-        Text(text = "自动同步（独立于 WebDAV）", style = FreshType.body, color = palette.onSurface)
+        Text(
+            text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.sync_auto_gdrive_title),
+            style = FreshType.body,
+            color = palette.onSurface
+        )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             SyncFrequency.entries.take(3).forEach { frequency ->
                 ChoiceChip(
-                    label = frequency.label,
+                    label = frequency.localizedLabel(),
                     selected = frequency == syncFrequency,
                     onClick = { onFrequencyChange(frequency) }
                 )
@@ -377,7 +399,7 @@ fun GoogleDriveSyncGroup(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             SyncFrequency.entries.drop(3).forEach { frequency ->
                 ChoiceChip(
-                    label = frequency.label,
+                    label = frequency.localizedLabel(),
                     selected = frequency == syncFrequency,
                     onClick = { onFrequencyChange(frequency) }
                 )
@@ -388,7 +410,11 @@ fun GoogleDriveSyncGroup(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(text = "仅 Wi-Fi 下同步", style = FreshType.body, color = palette.onSurface)
+            Text(
+                text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.sync_wifi_only),
+                style = FreshType.body,
+                color = palette.onSurface
+            )
             Switch(checked = syncWifiOnly, onCheckedChange = onWifiOnlyChange)
         }
 
@@ -400,12 +426,16 @@ fun GoogleDriveSyncGroup(
         )
 
         // ---- 上次同步 ----
-        Text(text = "上次同步", style = FreshType.body, color = palette.onSurface)
+        Text(
+            text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.sync_last_title),
+            style = FreshType.body,
+            color = palette.onSurface
+        )
         Text(
             text = if (lastAt == null) {
-                "从未同步"
+                androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.sync_never)
             } else {
-                "${formatDriveSyncTime(lastAt)} · ${lastMessage.ifEmpty { if (lastOk == true) "成功" else "失败" }}"
+                "${formatDriveSyncTime(lastAt)} · ${lastMessage.ifEmpty { if (lastOk == true) "OK" else "Error" }}"
             },
             style = FreshType.label,
             color = if (lastOk == false) palette.error else palette.onSurfaceVariant
@@ -419,7 +449,11 @@ fun GoogleDriveSyncGroup(
         )
 
         // ---- 多设备管理（路由至 Google Drive）----
-        Text(text = "设备", style = FreshType.body, color = palette.onSurface)
+        Text(
+            text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.sync_devices_title),
+            style = FreshType.body,
+            color = palette.onSurface
+        )
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -427,18 +461,24 @@ fun GoogleDriveSyncGroup(
         ) {
             Column(Modifier.weight(1f)) {
                 Text(
-                    text = "本机：${deviceNickname.ifBlank { "未命名" }}",
+                    text = stringResource(
+                        R.string.sync_local_device_label,
+                        deviceNickname.ifBlank { stringResource(R.string.sync_unnamed_device) }
+                    ),
                     style = FreshType.body,
                     color = palette.onSurface
                 )
                 Text(
-                    text = "ID ${deviceIdShort.ifBlank { "—" }} · 独立备份目录",
+                    text = stringResource(
+                        R.string.sync_device_id_dir,
+                        deviceIdShort.ifBlank { "—" }
+                    ),
                     style = FreshType.label,
                     color = palette.onSurfaceVariant
                 )
             }
             SecondaryButton(
-                text = if (editingName) "取消" else "改昵称",
+                text = stringResource(if (editingName) R.string.action_cancel else R.string.sync_rename_btn),
                 onClick = {
                     nameDraft = deviceNickname
                     editingName = !editingName
@@ -449,12 +489,12 @@ fun GoogleDriveSyncGroup(
             OutlinedTextField(
                 value = nameDraft,
                 onValueChange = { nameDraft = it },
-                label = { Text("设备昵称", style = FreshType.label) },
+                label = { Text(stringResource(R.string.sync_nickname_label), style = FreshType.label) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
             SecondaryButton(
-                text = if (devicesBusy) "保存中…" else "保存昵称",
+                text = stringResource(if (devicesBusy) R.string.sync_saving else R.string.sync_save_nickname_btn),
                 enabled = !devicesBusy,
                 onClick = {
                     scope.launch {
@@ -468,11 +508,13 @@ fun GoogleDriveSyncGroup(
         }
 
         SecondaryButton(
-            text = when {
-                devicesBusy -> "读取中…"
-                devices == null -> "查看 Google Drive 设备备份"
-                else -> "刷新设备列表"
-            },
+            text = stringResource(
+                when {
+                    devicesBusy -> R.string.sync_loading
+                    devices == null -> R.string.sync_gdrive_view_devices
+                    else -> R.string.sync_refresh_devices
+                }
+            ),
             enabled = connected && !devicesBusy && !authBusy,
             onClick = {
                 scope.launch {
@@ -481,7 +523,7 @@ fun GoogleDriveSyncGroup(
                     devicesBusy = false
                     inspectText = null
                     if (result.error != null) {
-                        deviceError = result.error.kind.userMessage()
+                        deviceError = result.error.kind.localizedMessage(context)
                     } else {
                         deviceError = null
                         devices = result.devices
@@ -490,8 +532,16 @@ fun GoogleDriveSyncGroup(
             }
         )
         deviceError?.let {
-            Text(text = "读取失败：$it", style = FreshType.label, color = palette.error)
+            Text(
+                text = stringResource(R.string.sync_read_failed, it),
+                style = FreshType.label,
+                color = palette.error
+            )
         }
+        val tagLocal = stringResource(R.string.sync_tag_local)
+        val tagCurrent = stringResource(R.string.sync_tag_current)
+        val modelUnknown = stringResource(R.string.sync_model_unknown)
+        val notUploaded = stringResource(R.string.sync_not_uploaded_yet)
         devices?.forEach { device ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -502,23 +552,25 @@ fun GoogleDriveSyncGroup(
                     Text(
                         text = buildString {
                             append(device.label)
-                            if (device.isLocal) append(" · 本机")
-                            if (device.deviceId == currentDeviceId) append(" · 当前")
+                            if (device.isLocal) append(tagLocal)
+                            if (device.deviceId == currentDeviceId) append(tagCurrent)
                         },
                         style = FreshType.body,
                         color = palette.onSurface
                     )
                     Text(
-                        text = buildString {
-                            if (!device.isLegacy && device.model == null) append("机型未知 · ")
-                            append("${device.fileCount} 份备份 · ${device.latestName ?: "尚未上传"}")
-                        },
+                        text = (if (!device.isLegacy && device.model == null) modelUnknown else "") +
+                            stringResource(
+                                R.string.sync_backup_count_fmt,
+                                device.fileCount,
+                                device.latestName ?: notUploaded
+                            ),
                         style = FreshType.label,
                         color = palette.onSurfaceVariant
                     )
                 }
                 SecondaryButton(
-                    text = "查看摘要",
+                    text = stringResource(R.string.sync_view_summary),
                     enabled = !devicesBusy && device.fileCount > 0,
                     onClick = {
                         scope.launch {
@@ -531,7 +583,9 @@ fun GoogleDriveSyncGroup(
                 )
             }
             DeviceActionRow(
-                switchText = if (device.isLocal) "切回本机" else "切换到此设备",
+                switchText = stringResource(
+                    if (device.isLocal) R.string.sync_switch_local else R.string.sync_switch_device
+                ),
                 switchEnabled = !devicesBusy && (device.isLocal || device.fileCount > 0),
                 mergeEnabled = !devicesBusy && !device.isLocal && device.fileCount > 0,
                 onSwitch = {
@@ -555,10 +609,10 @@ fun GoogleDriveSyncGroup(
         AlertDialog(
             onDismissRequest = { confirmDisconnect = false },
             containerColor = palette.panelSurface,
-            title = { Text("确认退出 Google Drive", style = FreshType.sectionTitle) },
+            title = { Text(stringResource(R.string.sync_gdrive_signout_title), style = FreshType.sectionTitle) },
             text = {
                 Text(
-                    "退出登录将清除本机保存的 Google OAuth 令牌，不会删除 Google Drive 云端已有备份，也不会影响 WebDAV 配置。",
+                    stringResource(R.string.sync_gdrive_signout_body),
                     style = FreshType.body
                 )
             },
@@ -574,10 +628,12 @@ fun GoogleDriveSyncGroup(
                         lastResult = null
                         busy = false
                     }
-                }) { Text("确认退出") }
+                }) { Text(stringResource(R.string.sync_gdrive_signout_confirm)) }
             },
             dismissButton = {
-                TextButton(onClick = { confirmDisconnect = false }) { Text("取消") }
+                TextButton(onClick = { confirmDisconnect = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
             }
         )
     }
@@ -586,10 +642,10 @@ fun GoogleDriveSyncGroup(
         AlertDialog(
             onDismissRequest = { pendingReplacePassphrase = null },
             containerColor = palette.panelSurface,
-            title = { Text("确认更换 Google Drive 加密口令", style = FreshType.sectionTitle) },
+            title = { Text(stringResource(R.string.sync_gdrive_replace_pass_title), style = FreshType.sectionTitle) },
             text = {
                 Text(
-                    "更换口令不会自动重新加密云端已有的旧备份；后续若需恢复旧备份，仍需输入原口令。确定替换吗？",
+                    stringResource(R.string.sync_replace_pass_body),
                     style = FreshType.body
                 )
             },
@@ -598,11 +654,13 @@ fun GoogleDriveSyncGroup(
                     onPassphraseSet(newPass)
                     passphrase = ""
                     pendingReplacePassphrase = null
-                    onNotice("Google Drive 新加密口令已保存")
-                }) { Text("确认更换") }
+                    onNotice(context.getString(R.string.sync_gdrive_replace_pass_done))
+                }) { Text(stringResource(R.string.sync_replace_pass_confirm)) }
             },
             dismissButton = {
-                TextButton(onClick = { pendingReplacePassphrase = null }) { Text("取消") }
+                TextButton(onClick = { pendingReplacePassphrase = null }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
             }
         )
     }
@@ -611,10 +669,10 @@ fun GoogleDriveSyncGroup(
         AlertDialog(
             onDismissRequest = { confirmClearPassphrase = false },
             containerColor = palette.panelSurface,
-            title = { Text("确认清除 Google Drive 加密口令", style = FreshType.sectionTitle) },
+            title = { Text(stringResource(R.string.sync_gdrive_clear_pass_title), style = FreshType.sectionTitle) },
             text = {
                 Text(
-                    "清除后后续上传将改为明文备份，云端已有加密备份不会被自动解密。确定清除吗？",
+                    stringResource(R.string.sync_clear_pass_body),
                     style = FreshType.body
                 )
             },
@@ -624,11 +682,13 @@ fun GoogleDriveSyncGroup(
                     passphraseError = null
                     confirmClearPassphrase = false
                     onPassphraseSet("")
-                    onNotice("已清除 Google Drive 加密口令")
-                }) { Text("确认清除") }
+                    onNotice(context.getString(R.string.sync_gdrive_clear_pass_done))
+                }) { Text(stringResource(R.string.sync_clear_pass_confirm)) }
             },
             dismissButton = {
-                TextButton(onClick = { confirmClearPassphrase = false }) { Text("取消") }
+                TextButton(onClick = { confirmClearPassphrase = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
             }
         )
     }

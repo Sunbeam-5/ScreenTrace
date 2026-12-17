@@ -31,12 +31,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.screentrace.app.R
 import com.screentrace.app.contract.AppCategory
 import com.screentrace.app.contract.AppCategoryRow
 import com.screentrace.app.data.prefs.CustomCategoryRules
@@ -84,7 +86,7 @@ fun AppCategoryScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "自定义分类",
+                    text = stringResource(R.string.app_detail_custom_categories),
                     style = FreshType.sectionTitle,
                     color = palette.onSurface
                 )
@@ -95,11 +97,10 @@ fun AppCategoryScreen(
                 )
             }
             Text(
-                text = if (customCategories.isEmpty()) {
-                    "内置 7 类不够用时，可以建自己的分组（如学习、工作、通勤）。"
-                } else {
-                    "点击自定义分类可重命名或删除；删除后对应应用自动恢复默认分类。"
-                },
+                text = stringResource(
+                    if (customCategories.isEmpty()) R.string.cat_custom_empty_hint
+                    else R.string.cat_custom_manage_hint
+                ),
                 style = FreshType.label,
                 color = palette.onSurfaceVariant
             )
@@ -108,13 +109,14 @@ fun AppCategoryScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 customCategories.forEach { name ->
+                    val itemCd = stringResource(R.string.cat_custom_item_cd, name)
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(50.dp))
                             .background(palette.primaryContainer)
                             .semantics {
                                 role = Role.Button
-                                contentDescription = "自定义分类 $name，点击管理"
+                                contentDescription = itemCd
                             }
                             .clickable { managingCustom = name }
                             .padding(horizontal = 12.dp, vertical = 7.dp)
@@ -127,19 +129,20 @@ fun AppCategoryScreen(
                     }
                 }
                 if (customCategories.size < CustomCategoryRules.MAX_COUNT) {
+                    val addCd = stringResource(R.string.cat_custom_add_cd)
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(50.dp))
                             .background(palette.track)
                             .semantics {
                                 role = Role.Button
-                                contentDescription = "新建自定义分类"
+                                contentDescription = addCd
                             }
                             .clickable { showAddDialog = true }
                             .padding(horizontal = 12.dp, vertical = 7.dp)
                     ) {
                         Text(
-                            text = "+ 新建分类",
+                            text = stringResource(R.string.cat_custom_add_btn),
                             style = FreshType.label,
                             color = palette.primary
                         )
@@ -153,8 +156,8 @@ fun AppCategoryScreen(
                 val rows = state.data
                 if (rows.isEmpty()) {
                     EmptyState(
-                        title = "还没有可管理的应用",
-                        description = "拉取一次数据后，出现过的应用会列在这里，可以按包名修改分类。"
+                        title = stringResource(R.string.cat_apps_empty_title),
+                        description = stringResource(R.string.cat_apps_empty_desc)
                     )
                 } else {
                     var renderAll by remember { mutableStateOf(rows.size <= 12) }
@@ -166,7 +169,7 @@ fun AppCategoryScreen(
                     }
                     val visibleRows = if (renderAll) rows else rows.take(12)
                     Text(
-                        text = "共 ${rows.size} 个应用。修改后排行、详情与导出会立刻按新分类显示。",
+                        text = stringResource(R.string.cat_apps_count_hint, rows.size),
                         style = FreshType.label,
                         color = palette.onSurfaceVariant
                     )
@@ -205,7 +208,7 @@ fun AppCategoryScreen(
                 )
                 if (customCategories.isNotEmpty()) {
                     Text(
-                        text = "自定义分类",
+                        text = stringResource(R.string.cat_section_custom),
                         style = FreshType.label,
                         color = palette.onSurfaceVariant,
                         modifier = Modifier.padding(top = 6.dp)
@@ -222,14 +225,14 @@ fun AppCategoryScreen(
                     }
                 }
                 Text(
-                    text = "内置分类",
+                    text = stringResource(R.string.cat_section_builtin),
                     style = FreshType.label,
                     color = palette.onSurfaceVariant,
                     modifier = Modifier.padding(top = 6.dp)
                 )
                 AppCategory.entries.forEach { category ->
                     CategoryOption(
-                        label = category.label,
+                        label = category.localizedLabel(),
                         selected = target.customCategoryName == null && category == target.category,
                         onClick = {
                             onSetCategory(target.pkg, category)
@@ -249,14 +252,14 @@ fun AppCategoryScreen(
         AlertDialog(
             onDismissRequest = { showAddDialog = false },
             containerColor = palette.panelSurface,
-            title = { Text("新建自定义分类", style = FreshType.sectionTitle, color = palette.onSurface) },
+            title = { Text(stringResource(R.string.cat_new_dialog_title), style = FreshType.sectionTitle, color = palette.onSurface) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     OutlinedTextField(
                         value = input,
                         onValueChange = { if (it.length <= CustomCategoryRules.MAX_LENGTH + 4) input = it },
                         singleLine = true,
-                        label = { Text("分类名称（1–${CustomCategoryRules.MAX_LENGTH} 字）") },
+                        label = { Text(stringResource(R.string.cat_new_input_label, CustomCategoryRules.MAX_LENGTH)) },
                         isError = error != null
                     )
                     if (error != null) {

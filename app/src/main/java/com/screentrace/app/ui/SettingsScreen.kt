@@ -146,6 +146,9 @@ fun SettingsScreen(
     onThemeModeChange: (com.screentrace.app.data.prefs.ThemeMode) -> Unit = { mode ->
         onDarkThemeChange(mode == com.screentrace.app.data.prefs.ThemeMode.DARK)
     },
+    appLanguage: com.screentrace.app.data.prefs.AppLanguage =
+        com.screentrace.app.data.prefs.AppLanguage.SYSTEM,
+    onAppLanguageChange: (com.screentrace.app.data.prefs.AppLanguage) -> Unit = {},
     dynamicColor: Boolean,
     onDynamicColorChange: (Boolean) -> Unit,
     /** §5.4 批 E：自定义壁纸（全部给默认值，Preview / 单测零改动）。 */
@@ -185,6 +188,7 @@ fun SettingsScreen(
     ) -> com.screentrace.app.data.backup.BackupRepository.RestoreResult? = { _, _, _ -> null },
     /** 批 8b：云端同步入口（真机反馈 #3：配置挪二级页，本页一行入口）。 */
     cloudSummary: String = "",
+    cloudHealth: CloudBackupHealth = CloudBackupHealth.LOCAL_ONLY,
     onOpenCloudSync: () -> Unit = {},
     currentDeviceLabel: String = "本机",
     onOpenDevicePanel: () -> Unit = {},
@@ -271,7 +275,7 @@ fun SettingsScreen(
                 dailyGoalMin = dailyGoalMin,
                 pullFrequency = pullFrequency,
                 channelStatuses = channelStatuses,
-                cloudSummary = cloudSummary,
+                cloudHealth = cloudHealth,
                 weeklyReminderEnabled = weeklyReminderEnabled,
                 monthlyReminderEnabled = monthlyReminderEnabled,
                 shizukuAlertEnabled = shizukuAlertEnabled,
@@ -375,6 +379,10 @@ fun SettingsScreen(
         }
 
         SettingsCategory.APPEARANCE -> {
+            LanguageGroup(
+                appLanguage = appLanguage,
+                onAppLanguageChange = onAppLanguageChange
+            )
             AppearanceGroup(
                 themeVariant = themeVariant,
                 onOpenStyleSheet = onOpenStyleSheet,
@@ -420,11 +428,49 @@ fun SettingsScreen(
 }
 
 @Composable
+private fun LanguageGroup(
+    appLanguage: com.screentrace.app.data.prefs.AppLanguage,
+    onAppLanguageChange: (com.screentrace.app.data.prefs.AppLanguage) -> Unit
+) {
+    val palette = LocalFreshPalette.current
+    val title = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_language_title)
+    val subtitle = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_language_subtitle)
+    val systemLabel = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.lang_system)
+    val zhLabel = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.lang_zh_cn)
+    val enLabel = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.lang_en)
+
+    SettingsGroup(title) {
+        Text(
+            text = subtitle,
+            style = FreshType.label,
+            color = palette.onSurfaceVariant
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ChoiceChip(
+                label = systemLabel,
+                selected = appLanguage == com.screentrace.app.data.prefs.AppLanguage.SYSTEM,
+                onClick = { onAppLanguageChange(com.screentrace.app.data.prefs.AppLanguage.SYSTEM) }
+            )
+            ChoiceChip(
+                label = zhLabel,
+                selected = appLanguage == com.screentrace.app.data.prefs.AppLanguage.ZH_CN,
+                onClick = { onAppLanguageChange(com.screentrace.app.data.prefs.AppLanguage.ZH_CN) }
+            )
+            ChoiceChip(
+                label = enLabel,
+                selected = appLanguage == com.screentrace.app.data.prefs.AppLanguage.EN,
+                onClick = { onAppLanguageChange(com.screentrace.app.data.prefs.AppLanguage.EN) }
+            )
+        }
+    }
+}
+
+@Composable
 private fun SettingsCategoryHome(
     dailyGoalMin: Int,
     pullFrequency: PullFrequency,
     channelStatuses: List<Pair<PullChannel, ProviderStatus>>,
-    cloudSummary: String,
+    cloudHealth: CloudBackupHealth,
     weeklyReminderEnabled: Boolean,
     monthlyReminderEnabled: Boolean,
     shizukuAlertEnabled: Boolean,
@@ -449,8 +495,8 @@ private fun SettingsCategoryHome(
     val timeText = "%02d:%02d".format(reminderHour, reminderMinute)
     val reminderSummary = when {
         weeklyReminderEnabled || monthlyReminderEnabled -> timeText
-        shizukuAlertEnabled -> "开着"
-        else -> "未开启"
+        shizukuAlertEnabled -> androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_status_on)
+        else -> androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_status_off)
     }
     val themeSource = com.screentrace.app.theme.WallpaperPalette.resolveThemeSource(
         wallpaperEnabled = wallpaperConfig.enabled,
@@ -459,26 +505,32 @@ private fun SettingsCategoryHome(
         dynamicColorActive = dynamicColor && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
     )
     val themeLabel = when (themeSource) {
-        com.screentrace.app.theme.ThemeColorSource.WALLPAPER_FULL_THEME -> "壁纸"
-        com.screentrace.app.theme.ThemeColorSource.CUSTOM_SEED -> "自定义"
-        com.screentrace.app.theme.ThemeColorSource.DYNAMIC_COLOR -> "动态"
-        com.screentrace.app.theme.ThemeColorSource.PRESET -> themeVariant.label
+        com.screentrace.app.theme.ThemeColorSource.WALLPAPER_FULL_THEME ->
+            androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_theme_wallpaper)
+        com.screentrace.app.theme.ThemeColorSource.CUSTOM_SEED ->
+            androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_theme_custom)
+        com.screentrace.app.theme.ThemeColorSource.DYNAMIC_COLOR ->
+            androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_theme_dynamic)
+        com.screentrace.app.theme.ThemeColorSource.PRESET -> themeVariant.localizedLabel()
     }
-    val backupShort = when {
-        cloudSummary.contains("成功") -> "已同步"
-        cloudSummary.contains("失败") -> "待检查"
-        else -> "本地"
+    val backupShort = when (cloudHealth) {
+        CloudBackupHealth.SYNCED ->
+            androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_backup_synced)
+        CloudBackupHealth.NEEDS_ATTENTION ->
+            androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_backup_check)
+        CloudBackupHealth.LOCAL_ONLY ->
+            androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_backup_local)
     }
     val summaries = mapOf(
-        SettingsCategory.DATA to "${dailyGoalMin / 60}h · ${pullFrequency.label}",
+        SettingsCategory.DATA to "${dailyGoalMin / 60}h · ${pullFrequency.localizedLabel()}",
         SettingsCategory.BACKUP to backupShort,
         SettingsCategory.REMINDERS to reminderSummary,
         SettingsCategory.AI to when {
-            !aiEnabled -> "未开启"
+            !aiEnabled -> androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_status_off)
             aiConfigured -> "${aiActivePreset.displayName}${aiModel.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()}"
-            else -> "待配置"
+            else -> androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_status_pending)
         },
-        SettingsCategory.APPEARANCE to "$themeLabel · ${themeMode.label}",
+        SettingsCategory.APPEARANCE to "$themeLabel · ${themeMode.localizedLabel()}",
         SettingsCategory.ABOUT to "v$appVersion"
     )
     val catIcons = mapOf(
@@ -511,9 +563,13 @@ private fun SettingsCategoryHome(
                     .background(palette.error)
             )
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(text = "数据采集通道未就绪", style = FreshType.body, color = palette.error)
                 Text(
-                    text = "Shizuku 或使用情况访问暂不可用，点此排查恢复",
+                    text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_channel_not_ready_title),
+                    style = FreshType.body,
+                    color = palette.error
+                )
+                Text(
+                    text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_channel_not_ready_desc),
                     style = FreshType.label,
                     color = palette.onSurfaceVariant
                 )
@@ -546,9 +602,13 @@ private fun SettingsCategoryHome(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                Text(text = "分享长图", style = FreshType.body, color = palette.onSurface)
                 Text(
-                    text = "挑选模块生成使用海报，保存相册或直接分享",
+                    text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_share_poster_title),
+                    style = FreshType.body,
+                    color = palette.onSurface
+                )
+                Text(
+                    text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_share_poster_desc),
                     style = FreshType.label,
                     color = palette.onSurfaceVariant,
                     maxLines = 1,
@@ -597,13 +657,15 @@ private fun SettingsNavCard(
             .padding(horizontal = 18.dp, vertical = 6.dp)
     ) {
         categories.forEachIndexed { idx, cat ->
+            val catTitle = androidx.compose.ui.res.stringResource(cat.titleRes())
+            val catSubtitle = androidx.compose.ui.res.stringResource(cat.subtitleRes())
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
                     .semantics {
                         role = Role.Button
-                        contentDescription = "${cat.title}，${summaries[cat]}"
+                        contentDescription = "$catTitle，${summaries[cat]}"
                     }
                     .clickable { onSelectCategory(cat) }
                     .padding(vertical = 13.dp),
@@ -620,9 +682,9 @@ private fun SettingsNavCard(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    Text(text = cat.title, style = FreshType.body, color = palette.onSurface)
+                    Text(text = catTitle, style = FreshType.body, color = palette.onSurface)
                     Text(
-                        text = cat.subtitle,
+                        text = catSubtitle,
                         style = FreshType.label,
                         color = palette.onSurfaceVariant,
                         maxLines = 1,
@@ -678,7 +740,11 @@ private fun GoalGroup(
     val lowHours = LowUsageThreshold.hoursOf(lowThresholdMin)
 
     // ① 目标与口径双列瓷砖卡（对齐「关于与诊断」双列视觉风格）
-    SettingsGroup("目标与口径") {
+    SettingsGroup(androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_grp_goal)) {
+        val goalLabel = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_daily_goal)
+        val lowLabel = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_low_threshold)
+        val goalHoursText = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_hours_val, goalHours)
+        val lowHoursText = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_hours_val, lowHours)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -690,15 +756,19 @@ private fun GoalGroup(
                     .background(palette.surfaceVariant)
                     .semantics {
                         role = Role.Button
-                        contentDescription = "每日目标，当前 $goalHours 小时，点击修改"
+                        contentDescription = "$goalLabel $goalHoursText"
                     }
                     .clickable { showGoalWheel = true }
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Text(text = "每日目标", style = FreshType.label, color = palette.onSurfaceVariant)
-                Text(text = "$goalHours 小时", style = FreshType.sectionTitle, color = palette.primary)
-                Text(text = "仅提醒不锁机 ›", style = FreshType.label, color = palette.onSurfaceVariant)
+                Text(text = goalLabel, style = FreshType.label, color = palette.onSurfaceVariant)
+                Text(text = goalHoursText, style = FreshType.sectionTitle, color = palette.primary)
+                Text(
+                    text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_goal_badge),
+                    style = FreshType.label,
+                    color = palette.onSurfaceVariant
+                )
             }
             Column(
                 modifier = Modifier
@@ -707,37 +777,41 @@ private fun GoalGroup(
                     .background(palette.surfaceVariant)
                     .semantics {
                         role = Role.Button
-                        contentDescription = "低使用阈值，当前 $lowHours 小时，点击修改"
+                        contentDescription = "$lowLabel $lowHoursText"
                     }
                     .clickable { showLowWheel = true }
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Text(text = "低使用阈值", style = FreshType.label, color = palette.onSurfaceVariant)
-                Text(text = "$lowHours 小时", style = FreshType.sectionTitle, color = palette.primary)
-                Text(text = "日历低使用线 ›", style = FreshType.label, color = palette.onSurfaceVariant)
+                Text(text = lowLabel, style = FreshType.label, color = palette.onSurfaceVariant)
+                Text(text = lowHoursText, style = FreshType.sectionTitle, color = palette.primary)
+                Text(
+                    text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_low_badge),
+                    style = FreshType.label,
+                    color = palette.onSurfaceVariant
+                )
             }
         }
         if (showGoalWheel) {
             com.screentrace.app.uikit.RulerGoalSheet(
-                title = "每日目标",
+                title = goalLabel,
                 range = GOAL_HOURS.start.roundToInt()..GOAL_HOURS.endInclusive.roundToInt(),
                 value = goalHours,
-                unit = "小时",
+                unit = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_unit_hour),
                 quickPresets = listOf(2, 4, 6, 8),
-                hint = "到达目标只做提示，不会锁机",
+                hint = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_goal_hint),
                 onConfirm = { onDailyGoalChange(it * 60) },
                 onDismiss = { showGoalWheel = false }
             )
         }
         if (showLowWheel) {
             com.screentrace.app.uikit.RulerGoalSheet(
-                title = "低于多少小时算少",
+                title = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_low_sheet_title),
                 range = LowUsageThreshold.MIN_HOURS..LowUsageThreshold.MAX_HOURS,
                 value = lowHours,
-                unit = "小时",
+                unit = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_unit_hour),
                 quickPresets = listOf(2, 4, 6, 8),
-                hint = "低于这个时长的天数会在日历页单独计数",
+                hint = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_low_sheet_hint),
                 onConfirm = { onLowThresholdChange(LowUsageThreshold.minutesOf(it)) },
                 onDismiss = { showLowWheel = false }
             )
@@ -745,12 +819,16 @@ private fun GoalGroup(
     }
 
     // ② 后台采集与立即拉取
-    SettingsGroup("后台拉取") {
-        Text(text = "拉取频率", style = FreshType.body, color = palette.onSurface)
+    SettingsGroup(androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_grp_pull)) {
+        Text(
+            text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_pull_freq),
+            style = FreshType.body,
+            color = palette.onSurface
+        )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(PullFrequency.SIX_HOURS, PullFrequency.TWELVE_HOURS, PullFrequency.DAILY).forEach { frequency ->
                 ChoiceChip(
-                    label = frequency.label,
+                    label = frequency.localizedLabel(),
                     selected = frequency == pullFrequency,
                     onClick = { onPullFrequencyChange(frequency) },
                     modifier = Modifier.weight(1f)
@@ -758,7 +836,7 @@ private fun GoalGroup(
             }
         }
         Text(
-            text = "系统只保留约 9–10 天使用记录，拉取越勤历史越完整。",
+            text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_pull_freq_hint),
             style = FreshType.label,
             color = palette.onSurfaceVariant
         )
@@ -771,19 +849,43 @@ private fun GoalGroup(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(text = "最近成功拉取", style = FreshType.body, color = palette.onSurface)
                 Text(
-                    text = pullTimeText(lastPulledAt),
+                    text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_last_pull),
+                    style = FreshType.body,
+                    color = palette.onSurface
+                )
+                Text(
+                    text = localizedPullTimeText(lastPulledAt),
                     style = FreshType.label,
                     color = palette.onSurfaceVariant
                 )
             }
             SecondaryButton(
-                text = if (pulling) "拉取中…" else "立即拉取",
+                text = androidx.compose.ui.res.stringResource(
+                    if (pulling) com.screentrace.app.R.string.settings_pulling
+                    else com.screentrace.app.R.string.settings_pull_now
+                ),
                 onClick = onPullNow,
                 enabled = !pulling
             )
         }
+    }
+}
+
+@Composable
+private fun localizedPullTimeText(atMs: Long?): String {
+    if (atMs == null || atMs <= 0L) {
+        return androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_pull_never)
+    }
+    val zone = ZoneId.systemDefault()
+    val time = Instant.ofEpochMilli(atMs).atZone(zone).toLocalDateTime()
+    val date = time.toLocalDate()
+    val today = LocalDate.now()
+    val hhmm = time.format(DateTimeFormatter.ofPattern("HH:mm"))
+    return when {
+        date == today -> androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_pull_today, hhmm)
+        date == today.minusDays(1) -> androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_pull_yesterday, hhmm)
+        else -> time.format(PULL_TIME_FORMAT)
     }
 }
 
@@ -820,25 +922,33 @@ private fun PermissionGroup(
     val shizuku = channelStatuses.firstOrNull { it.first == PullChannel.SHIZUKU }?.second
     val usageStats = channelStatuses.firstOrNull { it.first == PullChannel.USAGE_STATS }?.second
 
-    SettingsGroup("采集权限与数据") {
+    SettingsGroup(androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_grp_permissions)) {
         val shizukuOk = shizuku == ProviderStatus.AVAILABLE
         DiagnosticChannelTile(
-            title = "Shizuku 主通道",
-            subtitle = when (shizuku) {
-                ProviderStatus.AVAILABLE -> "亮屏会话、解锁与通知完整可用"
-                ProviderStatus.NOT_INSTALLED -> "未检测到运行中的 Shizuku 服务"
-                ProviderStatus.PERMISSION_DENIED -> "服务已运行，尚未授予屏迹权限"
-                ProviderStatus.TEMPORARILY_UNAVAILABLE, null -> "服务暂时不可用，可重新检测"
-                ProviderStatus.USAGE_ACCESS_DENIED -> "未授权"
-            },
-            badgeText = if (shizukuOk) "已连接" else "待处理",
+            title = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_shizuku_title),
+            subtitle = androidx.compose.ui.res.stringResource(
+                when (shizuku) {
+                    ProviderStatus.AVAILABLE -> com.screentrace.app.R.string.settings_shizuku_ok
+                    ProviderStatus.NOT_INSTALLED -> com.screentrace.app.R.string.settings_shizuku_not_installed
+                    ProviderStatus.PERMISSION_DENIED -> com.screentrace.app.R.string.settings_shizuku_denied
+                    ProviderStatus.TEMPORARILY_UNAVAILABLE, null -> com.screentrace.app.R.string.settings_shizuku_unavailable
+                    ProviderStatus.USAGE_ACCESS_DENIED -> com.screentrace.app.R.string.onboarding_shizuku_usage_denied
+                }
+            ),
+            badgeText = androidx.compose.ui.res.stringResource(
+                if (shizukuOk) com.screentrace.app.R.string.settings_badge_connected
+                else com.screentrace.app.R.string.settings_badge_pending
+            ),
             ok = shizukuOk,
-            actionText = if (shizukuOk) null else if (shizuku == ProviderStatus.NOT_INSTALLED) "打开 Shizuku" else "请求授权",
+            actionText = if (shizukuOk) null else androidx.compose.ui.res.stringResource(
+                if (shizuku == ProviderStatus.NOT_INSTALLED) com.screentrace.app.R.string.settings_open_shizuku
+                else com.screentrace.app.R.string.onboarding_request_auth
+            ),
             onAction = if (shizukuOk) null else {
                 {
                     val requested = ShizukuAuth.request()
                     if (!requested && !ShizukuAuth.launchShizukuApp(context)) {
-                        onNotice("Shizuku 服务未运行，请先安装并启动 Shizuku")
+                        onNotice(context.getString(com.screentrace.app.R.string.settings_shizuku_not_running))
                     }
                 }
             }
@@ -848,17 +958,22 @@ private fun PermissionGroup(
 
         val usageOk = usageStats == ProviderStatus.AVAILABLE
         DiagnosticChannelTile(
-            title = "使用情况访问",
-            subtitle = when (usageStats) {
-                ProviderStatus.AVAILABLE -> "主通道断开时自动兜底应用与时段"
-                ProviderStatus.USAGE_ACCESS_DENIED, ProviderStatus.PERMISSION_DENIED ->
-                    "未授权 · 无法作为降级兜底通道"
-                ProviderStatus.NOT_INSTALLED -> "当前系统未提供该入口"
-                ProviderStatus.TEMPORARILY_UNAVAILABLE, null -> "暂时不可用"
-            },
-            badgeText = if (usageOk) "已授权" else "未开启",
+            title = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_usage_title),
+            subtitle = androidx.compose.ui.res.stringResource(
+                when (usageStats) {
+                    ProviderStatus.AVAILABLE -> com.screentrace.app.R.string.settings_usage_ok
+                    ProviderStatus.USAGE_ACCESS_DENIED, ProviderStatus.PERMISSION_DENIED ->
+                        com.screentrace.app.R.string.settings_usage_denied
+                    ProviderStatus.NOT_INSTALLED -> com.screentrace.app.R.string.settings_usage_not_installed
+                    ProviderStatus.TEMPORARILY_UNAVAILABLE, null -> com.screentrace.app.R.string.settings_usage_unavailable
+                }
+            ),
+            badgeText = androidx.compose.ui.res.stringResource(
+                if (usageOk) com.screentrace.app.R.string.settings_badge_granted
+                else com.screentrace.app.R.string.settings_badge_off
+            ),
             ok = usageOk,
-            actionText = if (usageOk) null else "去开启",
+            actionText = if (usageOk) null else androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_go_enable),
             onAction = if (usageOk) null else {
                 {
                     val intents = listOf(
@@ -873,13 +988,13 @@ private fun PermissionGroup(
                             context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                         }.isSuccess
                     }
-                    if (!launched) onNotice("没有找到系统授权页，请手动到系统设置里开启")
+                    if (!launched) onNotice(context.getString(com.screentrace.app.R.string.settings_usage_page_missing))
                 }
             }
         )
 
         SecondaryButton(
-            text = "重新检测通道",
+            text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_recheck_channels),
             onClick = onRefreshStatuses,
             modifier = Modifier.fillMaxWidth()
         )
@@ -887,27 +1002,49 @@ private fun PermissionGroup(
         Box(Modifier.fillMaxWidth().height(1.dp).background(palette.track))
 
         ActionRow(
-            label = "应用分类",
-            value = "按包名查看与修改",
+            label = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_app_categories),
+            value = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_app_categories_val),
             onClick = onOpenAppCategories
         )
 
         Box(Modifier.fillMaxWidth().height(1.dp).background(palette.track))
 
         ActionRow(
-            label = "统计排除列表",
-            value = if (excludedAppsCount > 0) "已排除 ${excludedAppsCount} 个应用" else "按包名排除展示",
+            label = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_excluded_apps),
+            value = if (excludedAppsCount > 0) {
+                androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_excluded_count, excludedAppsCount)
+            } else {
+                androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_excluded_none)
+            },
             onClick = onOpenExcludedApps
         )
 
         Box(Modifier.fillMaxWidth().height(1.dp).background(palette.track))
 
         Text(
-            text = coverageText(coverage),
+            text = localizedCoverageText(coverage),
             style = FreshType.label,
             color = palette.onSurfaceVariant
         )
     }
+}
+
+@Composable
+private fun localizedCoverageText(coverage: HistoryCoverage?): String {
+    if (coverage == null || !coverage.hasAny) {
+        return androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_coverage_empty)
+    }
+    val first = coverage.firstDate
+    val last = coverage.lastDate
+    if (first == null || last == null) {
+        return androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_coverage_empty)
+    }
+    return androidx.compose.ui.res.stringResource(
+        com.screentrace.app.R.string.settings_coverage_fmt,
+        localizedMonthDay(first),
+        localizedMonthDay(last),
+        coverage.dayCount
+    )
 }
 
 private fun coverageText(coverage: HistoryCoverage?): String {
@@ -932,29 +1069,29 @@ private fun ThresholdGroup(
     val palette = LocalFreshPalette.current
     var showWheel by remember { mutableStateOf(false) }
     val hours = LowUsageThreshold.hoursOf(lowThresholdMin)
-    SettingsGroup("统计口径") {
+    SettingsGroup(androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_grp_metrics)) {
         // §5.8（CR-05 修订）：入口是一行状态，点开底部弹层的**滚轮选择器**。
         // 以前是「滑杆 + 数字输入框」并列：24 档均摊到屏宽后每档约 12dp，
         // 拖到 6 小时要靠看数字确认，指下没有刻度感；改成滚轮后中间一格即当前值，
         // 吸附（snap）保证停下必然对齐整小时，也不需要再维护「滑杆↔输入框」两份草稿。
         ActionRow(
-            label = "日历里「低于 x 小时」的判断标准",
-            value = "$hours 小时",
+            label = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_threshold_row),
+            value = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_hours_val, hours),
             onClick = { showWheel = true }
         )
         Text(
-            text = "低于这个时长的天数会在日历页单独计数。可在 1–24 小时之间调整，作息不同，这条线因人而异。",
+            text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_threshold_desc),
             style = FreshType.label,
             color = palette.onSurfaceVariant
         )
         if (showWheel) {
             com.screentrace.app.uikit.RulerGoalSheet(
-                title = "低于多少小时算少",
+                title = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_low_sheet_title),
                 range = LowUsageThreshold.MIN_HOURS..LowUsageThreshold.MAX_HOURS,
                 value = hours,
-                unit = "小时",
+                unit = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_unit_hour),
                 quickPresets = listOf(2, 4, 6, 8),
-                hint = "低于这个时长的天数会在日历页单独计数",
+                hint = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_low_sheet_hint),
                 onConfirm = { onLowThresholdChange(LowUsageThreshold.minutesOf(it)) },
                 onDismiss = { showWheel = false }
             )
@@ -1001,38 +1138,48 @@ private fun AppearanceGroup(
         dynamicColorActive = dynamicColor && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
     )
     val styleValue = when (themeSource) {
-        com.screentrace.app.theme.ThemeColorSource.WALLPAPER_FULL_THEME -> "由壁纸驱动"
-        com.screentrace.app.theme.ThemeColorSource.CUSTOM_SEED -> "预设（已自定义）"
-        com.screentrace.app.theme.ThemeColorSource.DYNAMIC_COLOR -> "系统动态取色"
-        com.screentrace.app.theme.ThemeColorSource.PRESET -> themeVariant.label
+        com.screentrace.app.theme.ThemeColorSource.WALLPAPER_FULL_THEME ->
+            androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_style_wallpaper)
+        com.screentrace.app.theme.ThemeColorSource.CUSTOM_SEED ->
+            androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_style_custom)
+        com.screentrace.app.theme.ThemeColorSource.DYNAMIC_COLOR ->
+            androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_style_dynamic)
+        com.screentrace.app.theme.ThemeColorSource.PRESET -> themeVariant.localizedLabel()
     }
-    SettingsGroup("外观") {
+    SettingsGroup(androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_grp_appearance)) {
         ActionRow(
-            label = "界面风格",
+            label = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_style_row),
             value = styleValue,
             onClick = onOpenStyleSheet
         )
         ActionRow(
-            label = "自定义主题",
-            value = when {
-                themeSource == com.screentrace.app.theme.ThemeColorSource.WALLPAPER_FULL_THEME -> "当前由壁纸驱动"
-                customThemeEnabled -> "已启用"
-                else -> "未启用"
-            },
+            label = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_custom_theme),
+            value = androidx.compose.ui.res.stringResource(
+                when {
+                    themeSource == com.screentrace.app.theme.ThemeColorSource.WALLPAPER_FULL_THEME ->
+                        com.screentrace.app.R.string.settings_custom_theme_wallpaper
+                    customThemeEnabled -> com.screentrace.app.R.string.settings_status_enabled
+                    else -> com.screentrace.app.R.string.settings_status_disabled
+                }
+            ),
             onClick = onOpenCustomTheme
         )
-        Text(text = "深浅模式", style = FreshType.body, color = palette.onSurface)
+        Text(
+            text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_theme_mode),
+            style = FreshType.body,
+            color = palette.onSurface
+        )
         ThemeModePreviewRow(
             selected = themeMode,
             onSelect = onThemeModeChange
         )
         SettingSwitchRow(
-            label = "跟随壁纸动态取色",
+            label = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_dynamic_color),
             checked = dynamicColor,
             onCheckedChange = onDynamicColorChange
         )
         Text(
-            text = "仅在 Android 12+ 生效并同步驱动图表色板；自定义主题与壁纸「整套主题」优先级更高。",
+            text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_dynamic_color_desc),
             style = FreshType.label,
             color = palette.onSurfaceVariant
         )
@@ -1044,9 +1191,16 @@ private fun AppearanceGroup(
                 .height(1.dp)
                 .background(palette.track)
         )
-        Text(text = "自定义壁纸", style = FreshType.body, color = palette.onSurface)
         Text(
-            text = if (wallpaperConfig.enabled) "已设置 · 全 App 使用同一张" else "未设置 · 使用默认渐变背景",
+            text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_wallpaper_title),
+            style = FreshType.body,
+            color = palette.onSurface
+        )
+        Text(
+            text = androidx.compose.ui.res.stringResource(
+                if (wallpaperConfig.enabled) com.screentrace.app.R.string.settings_wallpaper_on
+                else com.screentrace.app.R.string.settings_wallpaper_off
+            ),
             style = FreshType.label,
             color = palette.onSurfaceVariant
         )
@@ -1055,7 +1209,7 @@ private fun AppearanceGroup(
         ) { uri -> onWallpaperPicked(uri) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             SecondaryButton(
-                text = "选择图片",
+                text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_wallpaper_pick),
                 onClick = {
                     pickWallpaper.launch(
                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
@@ -1064,7 +1218,7 @@ private fun AppearanceGroup(
                 modifier = Modifier.weight(1f)
             )
             SecondaryButton(
-                text = "恢复默认",
+                text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_wallpaper_reset),
                 enabled = wallpaperConfig.enabled,
                 onClick = onClearWallpaper,
                 modifier = Modifier.weight(1f)
@@ -1074,7 +1228,7 @@ private fun AppearanceGroup(
         if (wallpaperBitmap != null && wallpaperConfig.enabled) {
             Image(
                 bitmap = wallpaperBitmap,
-                contentDescription = "当前壁纸预览",
+                contentDescription = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_wallpaper_title),
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1082,7 +1236,7 @@ private fun AppearanceGroup(
                     .clip(RoundedCornerShape(18.dp))
             )
             SecondaryButton(
-                text = "调整裁切",
+                text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_wallpaper_crop),
                 enabled = wallpaperConfig.enabled,
                 onClick = onOpenWallpaperEditor,
                 modifier = Modifier.fillMaxWidth()
@@ -1095,7 +1249,7 @@ private fun AppearanceGroup(
             mutableFloatStateOf(wallpaperConfig.blurDp.toFloat())
         }
         ExpressivePillSlider(
-            label = "壁纸暗化（最高 ${WallpaperTuning.DIM_MAX}%）",
+            label = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_wallpaper_dim, WallpaperTuning.DIM_MAX),
             valueLabel = "${dimSlider.toInt()}%",
             value = dimSlider,
             valueRange = WallpaperTuning.DIM_MIN.toFloat()..WallpaperTuning.DIM_MAX.toFloat(),
@@ -1110,12 +1264,17 @@ private fun AppearanceGroup(
             }
         )
         ExpressivePillSlider(
-            label = "高斯模糊（最高 ${WallpaperTuning.BLUR_MAX}dp）",
-            valueLabel = if (blurSupported) "${blurSlider.toInt()}dp" else "需 Android 12+",
+            label = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_wallpaper_blur, WallpaperTuning.BLUR_MAX),
+            valueLabel = if (blurSupported) "${blurSlider.toInt()}dp" else androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_need_android_12),
             value = blurSlider,
             valueRange = WallpaperTuning.BLUR_MIN.toFloat()..WallpaperTuning.BLUR_MAX.toFloat(),
             enabled = wallpaperConfig.enabled && blurSupported,
-            presets = if (blurSupported) listOf(0 to "关闭", 4 to "轻柔", 10 to "适中", 16 to "浓郁") else emptyList(),
+            presets = if (blurSupported) listOf(
+                0 to androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_blur_off),
+                4 to androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_blur_soft),
+                10 to androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_blur_medium),
+                16 to androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_blur_strong)
+            ) else emptyList(),
             onValueChange = { value ->
                 blurSlider = value
                 onWallpaperBlurPreview(value.toInt())
@@ -1125,14 +1284,18 @@ private fun AppearanceGroup(
             }
         )
         Text(
-            text = "图片只存在本机私有目录，不进备份、不上传云端；浅色/深色主题会自动调整遮罩。",
+            text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_wallpaper_privacy),
             style = FreshType.label,
             color = palette.onSurfaceVariant
         )
         // §5.4 CR-20 ②：壁纸配色范围两套方案——负责人要看真机对比，所以做成可切换。
         // 只在启用壁纸时出现（没壁纸时卡片走原主题色，这个开关没有意义）。
         if (wallpaperConfig.enabled) {
-            Text(text = "卡片配色", style = FreshType.body, color = palette.onSurface)
+            Text(
+                text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_wallpaper_scope),
+                style = FreshType.body,
+                color = palette.onSurface
+            )
             SegmentedControl(
                 items = WallpaperColorScope.values().map { it.label },
                 selectedIndex = WallpaperColorScope.values().indexOf(wallpaperConfig.colorScope),
@@ -1144,8 +1307,7 @@ private fun AppearanceGroup(
                 modifier = Modifier.fillMaxWidth()
             )
             Text(
-                text = "「仅卡片」只有卡片底色跟着壁纸走，强调色与图表色仍用当前主题；" +
-                    "「整套主题」连主色、图表色、月历色阶一起跟着壁纸走，风格更统一但图表色更容易和壁纸撞色。",
+                text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_wallpaper_scope_desc),
                 style = FreshType.label,
                 color = palette.onSurfaceVariant
             )
@@ -1197,11 +1359,16 @@ private fun ReminderGroup(
                 "TEST" -> {
                     val ok = com.screentrace.app.data.reminder.PeriodReminderScheduler
                         .sendTestNotification(context)
-                    onNotice(if (ok) "已发送测试通知，请查看状态栏" else "测试通知发送失败")
+                    onNotice(
+                        context.getString(
+                            if (ok) com.screentrace.app.R.string.settings_test_notif_ok
+                            else com.screentrace.app.R.string.settings_test_notif_fail
+                        )
+                    )
                 }
             }
         } else {
-            onNotice("未授予通知权限，无法发送本地提醒通知")
+            onNotice(context.getString(com.screentrace.app.R.string.settings_notif_denied_notice))
         }
         pendingEnableTarget = null
     }
@@ -1224,47 +1391,47 @@ private fun ReminderGroup(
 
     val timeLabel = "%02d:%02d".format(reminderHour, reminderMinute)
 
-    SettingsGroup("周期总结") {
+    SettingsGroup(androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_grp_period)) {
         SettingSwitchRow(
-            label = "每周总结",
-            subtitle = "每周一推送上一周使用报告",
+            label = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_weekly_summary),
+            subtitle = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_weekly_summary_sub),
             checked = weeklyEnabled,
             onCheckedChange = { toggleWithPermission("WEEK", it, onWeeklyChange) }
         )
         Box(Modifier.fillMaxWidth().height(1.dp).background(palette.track))
         SettingSwitchRow(
-            label = "每月总结",
-            subtitle = "每月 1 日推送上一月使用报告",
+            label = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_monthly_summary),
+            subtitle = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_monthly_summary_sub),
             checked = monthlyEnabled,
             onCheckedChange = { toggleWithPermission("MONTH", it, onMonthlyChange) }
         )
         Box(Modifier.fillMaxWidth().height(1.dp).background(palette.track))
         ActionRow(
-            label = "推送时间",
+            label = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_reminder_time),
             value = timeLabel,
             onClick = { showTimePicker = true }
         )
         Text(
-            text = if (weeklyEnabled || monthlyEnabled) {
-                "仅在完整周期结束后按 $timeLabel 附近推送，无有效记录时不打扰。"
-            } else {
-                "打开上方任一开关后，将按 $timeLabel 推送周期总结。"
-            },
+            text = androidx.compose.ui.res.stringResource(
+                if (weeklyEnabled || monthlyEnabled) com.screentrace.app.R.string.settings_reminder_active_desc
+                else com.screentrace.app.R.string.settings_reminder_idle_desc,
+                timeLabel
+            ),
             style = FreshType.label,
             color = palette.onSurfaceVariant
         )
     }
 
-    SettingsGroup("通道状态") {
+    SettingsGroup(androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_grp_channel_status)) {
         SettingSwitchRow(
-            label = "Shizuku 掉线提醒",
-            subtitle = "主通道断开超 24 小时提醒，22:00–08:00 免打扰",
+            label = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_shizuku_alert),
+            subtitle = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_shizuku_alert_sub),
             checked = shizukuAlertEnabled,
             onCheckedChange = { toggleWithPermission("SHIZUKU", it, onShizukuAlertChange) }
         )
     }
 
-    SettingsGroup("通知权限与测试") {
+    SettingsGroup(androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_grp_notif_test)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1293,12 +1460,18 @@ private fun ReminderGroup(
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Text(
-                    text = if (hasPermission) "通知权限已开启" else "通知权限未开启",
+                    text = androidx.compose.ui.res.stringResource(
+                        if (hasPermission) com.screentrace.app.R.string.settings_notif_perm_on
+                        else com.screentrace.app.R.string.settings_notif_perm_off
+                    ),
                     style = FreshType.body,
                     color = if (hasPermission) palette.downOn else palette.overTarget
                 )
                 Text(
-                    text = if (hasPermission) "可正常接收周期总结与掉线提醒" else "开启任意提醒开关或点右侧按钮前往授权",
+                    text = androidx.compose.ui.res.stringResource(
+                        if (hasPermission) com.screentrace.app.R.string.settings_notif_perm_on_sub
+                        else com.screentrace.app.R.string.settings_notif_perm_off_sub
+                    ),
                     style = FreshType.label,
                     color = (if (hasPermission) palette.downOn else palette.overTarget).copy(alpha = 0.85f)
                 )
@@ -1309,7 +1482,7 @@ private fun ReminderGroup(
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             SecondaryButton(
-                text = "发一条测试",
+                text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_send_test_notif),
                 onClick = {
                     val granted = com.screentrace.app.data.reminder.PeriodReminderScheduler
                         .hasNotificationPermission(context)
@@ -1317,19 +1490,24 @@ private fun ReminderGroup(
                     if (granted) {
                         val ok = com.screentrace.app.data.reminder.PeriodReminderScheduler
                             .sendTestNotification(context)
-                        onNotice(if (ok) "已发送测试通知，请查看状态栏" else "测试通知发送失败")
+                        onNotice(
+                            context.getString(
+                                if (ok) com.screentrace.app.R.string.settings_test_notif_ok
+                                else com.screentrace.app.R.string.settings_test_notif_fail
+                            )
+                        )
                     } else if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
                         pendingEnableTarget = "TEST"
                         permissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
                     } else {
-                        onNotice("通知权限未开启，请先在系统设置中放行")
+                        onNotice(context.getString(com.screentrace.app.R.string.settings_notif_enable_first))
                     }
                 },
                 modifier = Modifier.weight(1f)
             )
             if (!hasPermission) {
                 SecondaryButton(
-                    text = "去系统设置",
+                    text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_open_sys_settings),
                     onClick = {
                         val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
                             putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
@@ -1345,10 +1523,10 @@ private fun ReminderGroup(
 
     if (showTimePicker) {
         com.screentrace.app.uikit.TimeWheelSheet(
-            title = "推送时间",
+            title = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_reminder_time),
             hour = reminderHour,
             minute = reminderMinute,
-            hint = "周总结在每周一、月总结在每月 1 日的这个时间附近送达。",
+            hint = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_reminder_picker_hint),
             onConfirm = { h, m ->
                 onReminderTimeChange(h, m)
                 showTimePicker = false
@@ -1457,7 +1635,7 @@ private fun CollectionDiagnosticsGroup(
     }
 
     // ② 采集通道分组卡片（徽标 + 状态胶囊）
-    SettingsGroup("采集通道") {
+    SettingsGroup(androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_grp_channels)) {
         val shizukuOk = shizuku == ProviderStatus.AVAILABLE
         DiagnosticChannelTile(
             title = "Shizuku 主通道",
@@ -1517,7 +1695,7 @@ private fun CollectionDiagnosticsGroup(
     }
 
     // ③ 采集概览双列瓷砖 + 可折叠技术明细
-    SettingsGroup("数据完整度") {
+    SettingsGroup(androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_grp_completeness)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -1737,16 +1915,16 @@ private fun AboutGroup(coverage: HistoryCoverage?, appVersion: String) {
     }
 
     // 口径与常见问题（折叠手风琴，告别大段灰字）
-    SettingsGroup("口径与常见问题") {
+    SettingsGroup(androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_grp_faq)) {
         val faqs = listOf(
-            "为什么和系统自带的数字有差别" to
-                "屏迹以系统使用记录的屏幕会话为基础，按「亮屏且未锁屏」的并集计算；系统自带统计的切分口径不同，通常相差几分钟到十几分钟。",
-            "解锁与通知的统计口径" to
-                "「通知打扰」只统计会产生视觉或声音打扰的通知，静音与静默渠道不计入；「已查看」是点开通知的次数。",
-            "事件明细从何时开始累积" to
-                "系统事件缓冲区是滚动的，越早的解锁与通知事件越容易被系统清掉；事件明细从首次成功拉取起累积保存。",
-            "数据隐私与存储位置" to
-                "统计与明细全部保存在本机数据库，不自动上传；仅在你主动导出或开启 WebDAV 同步时才写出文件。"
+            androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_faq_q1) to
+                androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_faq_a1),
+            androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_faq_q2) to
+                androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_faq_a2),
+            androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_faq_q3) to
+                androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_faq_a3),
+            androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_faq_q4) to
+                androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_faq_a4)
         )
         faqs.forEachIndexed { index, (q, a) ->
             if (index > 0) {
@@ -1963,13 +2141,15 @@ internal fun SettingSwitchRow(
     subtitle: String? = null
 ) {
     val palette = LocalFreshPalette.current
+    val stateOn = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_switch_on)
+    val stateOff = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_switch_off)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 48.dp)
             .clip(RoundedCornerShape(12.dp))
             .semantics(mergeDescendants = true) {
-                stateDescription = if (checked) "已开启" else "已关闭"
+                stateDescription = if (checked) stateOn else stateOff
             }
             .toggleable(
                 value = checked,

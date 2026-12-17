@@ -1,5 +1,6 @@
 package com.screentrace.app
 
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -8,12 +9,17 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.mutableStateOf
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.screentrace.app.contract.PeriodType
+import com.screentrace.app.data.prefs.AppLocale
 import com.screentrace.app.data.reminder.PeriodReminderScheduler
 import com.screentrace.app.ui.AppNav
 
 class MainActivity : ComponentActivity() {
     private val pendingPeriodType = mutableStateOf<PeriodType?>(null)
     private val pendingOpenDiagnostics = mutableStateOf(false)
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(AppLocale.wrap(newBase))
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()

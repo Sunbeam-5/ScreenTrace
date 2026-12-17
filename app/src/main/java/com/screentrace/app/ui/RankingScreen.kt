@@ -26,10 +26,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.screentrace.app.R
 import com.screentrace.app.contract.AppCategory
 import com.screentrace.app.contract.AppUsage
 import com.screentrace.app.contract.DateSelection
@@ -71,8 +73,8 @@ fun RankingScreen(
         state.loading -> LoadingSkeleton()
         state.error != null -> ErrorRetry(message = state.error, onRetry = onRetry)
         else -> EmptyState(
-            title = "暂无应用数据",
-            description = "完成首次拉取后，这里会显示应用使用排行"
+            title = stringResource(R.string.ranking_empty_title),
+            description = stringResource(R.string.ranking_empty_desc)
         )
     }
 }
@@ -92,13 +94,9 @@ private fun RankingContent(data: RankingData, onAppClick: ((String, String) -> U
     FreshCard(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
             text = when {
-                // 降级通道的三条边界都要写在标题里，否则用户会把「少」当成「算错」：
-                // ① 没有锁屏/通知事件；② 只有应用级数据没有日聚合；
-                // ③ **只含当前空间**——系统 `UsageStatsManager` 查不到分身/隐私空间，
-                //    真机实测 11-10 本空间 2 分钟 vs 分身整天 765 分钟。
-                !dayAggregatesAvailable -> "应用使用累计（降级通道，不含锁屏统计，仅当前空间）"
-                data.summary.selection is DateSelection.Day -> "当日累计"
-                else -> "区间累计"
+                !dayAggregatesAvailable -> stringResource(R.string.ranking_degraded_total)
+                data.summary.selection is DateSelection.Day -> stringResource(R.string.ranking_day_total)
+                else -> stringResource(R.string.ranking_range_total)
             },
             style = FreshType.label,
             color = palette.onSurfaceVariant
@@ -112,7 +110,7 @@ private fun RankingContent(data: RankingData, onAppClick: ((String, String) -> U
             rolling = true
         )
         Text(
-            text = "共 ${apps.size} 个应用",
+            text = stringResource(R.string.ranking_app_count, apps.size),
             style = FreshType.body,
             color = palette.onSurface
         )
@@ -127,7 +125,7 @@ private fun RankingContent(data: RankingData, onAppClick: ((String, String) -> U
             Segment(
                 weight = minutes.toFloat(),
                 color = palette.chartList()[index % 5],
-                label = "$categoryLabel ${minutes * 100 / total}%"
+                label = "${localizedCategoryLabel(categoryLabel)} ${minutes * 100 / total}%"
             )
         }
         SegmentedBar(segments = segments)
@@ -163,7 +161,7 @@ private fun RankingContent(data: RankingData, onAppClick: ((String, String) -> U
     // ③ 显示全部 / 收起（真实展开）
     if (apps.size > 20) {
         SecondaryButton(
-            text = if (expanded) "收起" else "显示全部 ${apps.size} 个应用",
+            text = if (expanded) stringResource(R.string.ranking_collapse) else stringResource(R.string.ranking_show_all, apps.size),
             onClick = { expanded = !expanded },
             modifier = Modifier.fillMaxWidth()
         )

@@ -36,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -43,6 +44,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.screentrace.app.R
 import com.screentrace.app.data.ai.AiApiProtocol
 import com.screentrace.app.data.ai.AiProviderPreset
 import com.screentrace.app.data.ai.assessAiEndpointSecurity
@@ -91,28 +93,28 @@ internal fun AiAnalysisGroup(
         if (hasUrlWarning) showAdvanced = true
     }
 
-    SettingsGroup("联网助手") {
+    SettingsGroup(androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.ai_online_group_title)) {
         SettingSwitchRow(
-            label = "启用 AI 联网回答",
-            subtitle = "开启后，「助手」将使用自备模型回答，仅发脱敏聚合统计",
+            label = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.ai_enable_title),
+            subtitle = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.ai_enable_subtitle),
             checked = enabled,
             onCheckedChange = onEnabledChange
         )
         SettingSwitchRow(
-            label = "发送数据包含应用名称",
-            subtitle = "关闭时匿名写作「应用 #1」，绝不传包名与事件时间戳",
+            label = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.ai_include_names_title),
+            subtitle = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.ai_include_names_subtitle),
             checked = includeAppNames,
             onCheckedChange = onIncludeAppNamesChange
         )
         Text(
-            text = "关闭开关时，「助手」自动切换为本机离线问答，零联网、即时回复。",
+            text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.ai_offline_fallback_note),
             style = FreshType.label,
             color = palette.onSurfaceVariant
         )
     }
 
     if (enabled) {
-        SettingsGroup("模型配置") {
+        SettingsGroup(androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.ai_model_config_title)) {
             // 服务商快捷预设胶囊条
             Row(
                 modifier = Modifier
@@ -157,7 +159,10 @@ internal fun AiAnalysisGroup(
                 onValueChange = { keyDraft = it },
                 label = {
                     Text(
-                        if (apiKeySaved) "API Key（已保存，留空不改）" else "API Key",
+                        androidx.compose.ui.res.stringResource(
+                            if (apiKeySaved) com.screentrace.app.R.string.ai_api_key_saved
+                            else com.screentrace.app.R.string.ai_api_key_label
+                        ),
                         style = FreshType.label
                     )
                 },
@@ -167,7 +172,10 @@ internal fun AiAnalysisGroup(
                 trailingIcon = {
                     TextButton(onClick = { showKeyPlain = !showKeyPlain }) {
                         Text(
-                            text = if (showKeyPlain) "隐藏" else "显示",
+                            text = androidx.compose.ui.res.stringResource(
+                                if (showKeyPlain) com.screentrace.app.R.string.action_hide
+                                else com.screentrace.app.R.string.action_show
+                            ),
                             style = FreshType.label,
                             color = palette.primary
                         )
@@ -182,7 +190,7 @@ internal fun AiAnalysisGroup(
                     horizontalArrangement = Arrangement.End
                 ) {
                     Text(
-                        text = "清除已保存密钥",
+                        text = stringResource(R.string.ai_clear_saved_key),
                         style = FreshType.label,
                         color = palette.error,
                         modifier = Modifier
@@ -205,7 +213,7 @@ internal fun AiAnalysisGroup(
                 OutlinedTextField(
                     value = modelDraft,
                     onValueChange = { modelDraft = it },
-                    label = { Text("模型名称", style = FreshType.label) },
+                    label = { Text(stringResource(R.string.ai_model_name_label), style = FreshType.label) },
                     placeholder = {
                         Text(
                             activePreset.defaultModel.ifEmpty { "gpt-4o-mini / deepseek-chat" },
@@ -231,7 +239,9 @@ internal fun AiAnalysisGroup(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = if (fetchingModels) "拉取中" else "拉取模型",
+                        text = stringResource(
+                            if (fetchingModels) R.string.ai_fetching_models else R.string.ai_fetch_models_btn
+                        ),
                         style = FreshType.label.copy(fontWeight = FontWeight.SemiBold),
                         color = if (fetchingModels) palette.onSurfaceVariant else palette.primary
                     )
@@ -265,7 +275,7 @@ internal fun AiAnalysisGroup(
                     }
                     if (chipModels.size > 8) {
                         Text(
-                            text = "全部 ${chipModels.size} 个 ›",
+                            text = stringResource(R.string.ai_all_models_count, chipModels.size),
                             style = FreshType.label.copy(fontWeight = FontWeight.SemiBold),
                             color = palette.primary,
                             modifier = Modifier
@@ -293,7 +303,7 @@ internal fun AiAnalysisGroup(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "更多选项（地址 · 协议 · 偏好）",
+                    text = stringResource(R.string.ai_advanced_options),
                     style = FreshType.label,
                     color = palette.onSurfaceVariant
                 )
@@ -313,7 +323,7 @@ internal fun AiAnalysisGroup(
                     OutlinedTextField(
                         value = urlDraft,
                         onValueChange = { urlDraft = it },
-                        label = { Text("接口地址（仅支持 HTTPS）", style = FreshType.label) },
+                        label = { Text(stringResource(R.string.ai_endpoint_url_label), style = FreshType.label) },
                         placeholder = { Text("https://api.openai.com/v1", style = FreshType.label) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(
@@ -332,7 +342,11 @@ internal fun AiAnalysisGroup(
                         }
                     }
 
-                    Text(text = "接口协议", style = FreshType.label, color = palette.onSurfaceVariant)
+                    Text(
+                        text = stringResource(R.string.ai_protocol_label),
+                        style = FreshType.label,
+                        color = palette.onSurfaceVariant
+                    )
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -359,8 +373,8 @@ internal fun AiAnalysisGroup(
                     OutlinedTextField(
                         value = customDraft,
                         onValueChange = { customDraft = it.take(300) },
-                        label = { Text("分析偏好（可选）", style = FreshType.label) },
-                        placeholder = { Text("如：重点关注夜间熬夜或学习专注边界", style = FreshType.label) },
+                        label = { Text(stringResource(R.string.ai_custom_pref_label), style = FreshType.label) },
+                        placeholder = { Text(stringResource(R.string.ai_custom_pref_hint), style = FreshType.label) },
                         maxLines = 2,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -373,7 +387,7 @@ internal fun AiAnalysisGroup(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 SecondaryButton(
-                    text = "保存配置",
+                    text = stringResource(R.string.sync_save_config_btn),
                     onClick = {
                         if (onSaveConfig(
                                 urlDraft.trim(),
@@ -389,7 +403,7 @@ internal fun AiAnalysisGroup(
                     modifier = Modifier.weight(1f)
                 )
                 SecondaryButton(
-                    text = if (testing) "测试中…" else "测试连接",
+                    text = stringResource(if (testing) R.string.ai_testing_btn else R.string.sync_test_btn),
                     enabled = !testing,
                     onClick = {
                         if (onSaveConfig(
@@ -415,7 +429,7 @@ internal fun AiAnalysisGroup(
                 )
             }
             Text(
-                text = "密钥仅存本机加密区，不纳入备份与云同步。",
+                text = stringResource(R.string.ai_key_storage_note),
                 style = FreshType.label,
                 color = palette.onSurfaceVariant
             )
@@ -451,13 +465,19 @@ private fun ModelPickerDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = palette.panelSurface,
-        title = { Text("选择模型（${models.size}）", style = FreshType.sectionTitle, color = palette.onSurface) },
+        title = {
+            Text(
+                stringResource(R.string.ai_pick_model_title, models.size),
+                style = FreshType.sectionTitle,
+                color = palette.onSurface
+            )
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
-                    placeholder = { Text("搜索模型名称", style = FreshType.label) },
+                    placeholder = { Text(stringResource(R.string.ai_search_model_hint), style = FreshType.label) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -490,7 +510,7 @@ private fun ModelPickerDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("关闭", color = palette.onSurfaceVariant)
+                Text(stringResource(R.string.action_close), color = palette.onSurfaceVariant)
             }
         }
     )

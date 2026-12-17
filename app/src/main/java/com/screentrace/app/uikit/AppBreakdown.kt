@@ -34,10 +34,12 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.screentrace.app.ui.AccessibilityDescriptions
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.screentrace.app.R
 import com.screentrace.app.contract.UsageCalculator
 import com.screentrace.app.theme.FreshType
 import com.screentrace.app.theme.LocalFreshPalette
@@ -161,7 +163,7 @@ private fun DayNightBar(dayPercent: Int?) {
     val split = AppBreakdownMath.dayNightSplit(dayPercent)
     if (split == null) {
         Text(
-            text = "日间 / 夜间比例暂无记录",
+            text = stringResource(R.string.breakdown_day_night_empty),
             style = FreshType.bodySmall,
             color = palette.onSurfaceMuted
         )
@@ -186,7 +188,7 @@ private fun DayNightBar(dayPercent: Int?) {
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 SunIcon(tint = palette.primary)
-                Text(text = "日间", style = FreshType.bodySmall, color = palette.onSurfaceVariant)
+                Text(text = stringResource(R.string.breakdown_day_short), style = FreshType.bodySmall, color = palette.onSurfaceVariant)
                 Text(text = "$left%", style = FreshType.bodySmallBold, color = palette.onSurface)
             }
             Row(
@@ -194,7 +196,7 @@ private fun DayNightBar(dayPercent: Int?) {
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(text = "$right%", style = FreshType.bodySmallBold, color = palette.onSurface)
-                Text(text = "夜间", style = FreshType.bodySmall, color = palette.onSurfaceVariant)
+                Text(text = stringResource(R.string.breakdown_night_short), style = FreshType.bodySmall, color = palette.onSurfaceVariant)
                 MoonIcon(tint = palette.nightIcon, cutout = palette.surface)
             }
         }

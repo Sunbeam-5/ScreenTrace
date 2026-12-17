@@ -43,9 +43,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import com.screentrace.app.R
 import com.screentrace.app.data.export.PngBackgroundMode
 import com.screentrace.app.data.export.PngExportModule
 import com.screentrace.app.data.export.PngExportRange
@@ -119,7 +121,11 @@ fun SharePosterScreen(
                 out.write(payload.second)
             } ?: error("无法写入所选位置")
         }.isSuccess
-        val msg = if (ok) "已保存 ${payload.first}" else "保存失败，请换个位置再试"
+        val msg = if (ok) {
+            context.getString(R.string.poster_saved, payload.first)
+        } else {
+            context.getString(R.string.poster_save_failed)
+        }
         inlineMessage = msg
         onNotice(msg)
     }
@@ -212,14 +218,14 @@ fun SharePosterScreen(
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "返回",
+                    contentDescription = stringResource(R.string.action_back),
                     tint = palette.onSurface
                 )
             }
             Column(modifier = Modifier.weight(1f)) {
-                Text(text = "分享长图", style = FreshType.sectionTitle, color = palette.onSurface)
+                Text(text = stringResource(R.string.settings_share_poster_title), style = FreshType.sectionTitle, color = palette.onSurface)
                 Text(
-                    text = "勾选模块即时预览 · 390dp 主流手机分享比例",
+                    text = stringResource(R.string.poster_subtitle),
                     style = FreshType.label,
                     color = palette.onSurfaceVariant
                 )
@@ -271,7 +277,7 @@ fun SharePosterScreen(
             } else {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
-                        text = "暂无可预览的数据",
+                        text = stringResource(R.string.poster_empty),
                         style = FreshType.body,
                         color = palette.onSurfaceVariant
                     )
@@ -305,7 +311,7 @@ fun SharePosterScreen(
                             )
                             lastSavedUri?.let { uri ->
                                 Text(
-                                    text = "查看",
+                                    text = stringResource(R.string.poster_view),
                                     style = FreshType.bodySmallBold,
                                     color = palette.onPrimary,
                                     modifier = Modifier
@@ -388,18 +394,18 @@ fun SharePosterScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     TogglePillChip(
-                        label = "隐藏应用名",
+                        label = stringResource(R.string.poster_hide_app_names),
                         checked = hideAppNames,
                         onToggle = { hideAppNames = it }
                     )
                     TogglePillChip(
-                        label = "底部水印",
+                        label = stringResource(R.string.poster_watermark),
                         checked = showWatermark,
                         onToggle = { showWatermark = it }
                     )
                     if (wallpaper != null) {
                         TogglePillChip(
-                            label = "壁纸：${backgroundMode.label}",
+                            label = stringResource(R.string.poster_wallpaper_mode, backgroundMode.label),
                             checked = backgroundMode == PngBackgroundMode.TOP_FADE,
                             onToggle = {
                                 backgroundMode = if (backgroundMode == PngBackgroundMode.TOP_FADE) {
@@ -425,7 +431,7 @@ fun SharePosterScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     PrimaryButton(
-                        text = if (exporting) "生成中…" else "保存到相册",
+                        text = stringResource(if (exporting) R.string.poster_generating else R.string.poster_save_gallery),
                         enabled = canExport,
                         onClick = {
                             val pair = loadedPair ?: return@PrimaryButton
@@ -437,13 +443,13 @@ fun SharePosterScreen(
                                 }.getOrNull()
                                 exporting = false
                                 if (bytes == null) {
-                                    inlineMessage = "长图生成失败，请稍后再试"
+                                    inlineMessage = context.getString(R.string.poster_gen_failed)
                                     return@launch
                                 }
                                 val savedUri = savePosterToGallery(context, pair.first, bytes)
                                 if (savedUri != null) {
                                     savedGalleryUri = savedUri
-                                    val msg = "已保存到相册「${PngPosterSpec.ALBUM_SUBDIR}」"
+                                    val msg = context.getString(R.string.poster_saved_album, PngPosterSpec.ALBUM_SUBDIR)
                                     inlineMessage = msg
                                     onNotice(msg)
                                 } else {

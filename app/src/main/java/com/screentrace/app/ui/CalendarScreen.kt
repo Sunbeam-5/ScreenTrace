@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -50,6 +51,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.screentrace.app.R
 import com.screentrace.app.contract.CalendarLevel
 import com.screentrace.app.contract.DEFAULT_LOW_THRESHOLD_MIN
 import com.screentrace.app.contract.DateSelection
@@ -124,8 +126,8 @@ fun CalendarScreen(
         state.error != null -> ErrorRetry(message = state.error, onRetry = onRetry)
         else -> DataEmptyState(
             reason = state.empty,
-            noDataTitle = "暂无日历数据",
-            noDataDescription = "完成首次拉取后，这里会按月/年展示每日使用记录"
+            noDataTitle = stringResource(R.string.calendar_empty_title),
+            noDataDescription = stringResource(R.string.calendar_empty_desc)
         )
     }
 }
@@ -171,7 +173,7 @@ private fun CalendarContent(
         }
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                text = "连续使用",
+                text = stringResource(R.string.calendar_streak_title),
                 style = FreshType.bodySmall,
                 color = palette.onSecondaryContainer
             )
@@ -182,15 +184,15 @@ private fun CalendarContent(
                     color = palette.onSecondaryContainer
                 )
                 Text(
-                    text = "天",
+                    text = stringResource(R.string.calendar_streak_unit),
                     style = FreshType.body,
                     color = palette.onSecondaryContainer,
                     modifier = Modifier.padding(start = 4.dp, bottom = 5.dp)
                 )
             }
             val longestText = data.streak.longestStart?.let {
-                "最长 ${data.streak.longestDays} 天 · 始于 ${it.monthValue}月${it.dayOfMonth}日"
-            } ?: "暂无连续记录"
+                stringResource(R.string.calendar_streak_longest, data.streak.longestDays, localizedMonthDay(it))
+            } ?: stringResource(R.string.calendar_streak_empty)
             Text(
                 text = longestText,
                 style = FreshType.label,
@@ -199,6 +201,7 @@ private fun CalendarContent(
         }
     }
 
+    val periodEntryCd = stringResource(R.string.calendar_period_entry_cd)
     // §5.11：日历页顶部同一入口（一行即可，日历页的主线是月/年视图，不抢戏）
     Row(
         modifier = Modifier
@@ -208,7 +211,7 @@ private fun CalendarContent(
             .background(palette.surface)
             .semantics(mergeDescendants = true) {
                 role = Role.Button
-                contentDescription = "周期总结，查看周、月、年周期总结"
+                contentDescription = periodEntryCd
             }
             .clickable { onOpenPeriod(PeriodType.WEEK) }
             .padding(horizontal = 20.dp, vertical = 14.dp),
@@ -216,13 +219,13 @@ private fun CalendarContent(
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(
-            text = "周期总结",
+            text = stringResource(R.string.page_period),
             style = FreshType.body,
             color = palette.onSurface,
             modifier = Modifier.weight(1f)
         )
         Text(
-            text = "查看周/月/年",
+            text = stringResource(R.string.calendar_period_entry_action),
             style = FreshType.label,
             color = palette.onSurfaceVariant
         )
@@ -236,7 +239,7 @@ private fun CalendarContent(
 
     // ② 月/年 segmented
     SegmentedControl(
-        items = listOf("月视图", "年视图"),
+        items = listOf(stringResource(R.string.calendar_view_month), stringResource(R.string.calendar_view_year)),
         selectedIndex = viewMode,
         onSelect = { viewMode = it; selectedEpochDay = null; selectedMinutes = null }
     )
@@ -262,7 +265,7 @@ private fun CalendarContent(
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
                 ) {
                     Text(
-                        text = "${calendarMonth.year} 年 ${calendarMonth.monthValue} 月",
+                        text = localizedYearMonth(calendarMonth),
                         style = FreshType.sectionTitle,
                         color = palette.onSurface,
                         maxLines = 1,
@@ -270,9 +273,10 @@ private fun CalendarContent(
                     )
                     // CR-30 §7-64：翻离当月才显示「今天」快速回跳按钮
                     val currentMonth = YearMonth.now()
+                    val backToMonthCd = stringResource(R.string.calendar_back_to_month_cd)
                     if (shouldShowTodayButton(calendarMonth, currentMonth)) {
                         Text(
-                            text = "今天",
+                            text = stringResource(R.string.action_today),
                             style = FreshType.label,
                             color = palette.primary,
                             maxLines = 1,
@@ -281,7 +285,7 @@ private fun CalendarContent(
                                 .background(palette.primary.copy(alpha = 0.12f))
                                 .semantics {
                                     role = Role.Button
-                                    contentDescription = "回到本月"
+                                    contentDescription = backToMonthCd
                                 }
                                 .clickable {
                                     selectedEpochDay = null
@@ -346,7 +350,7 @@ private fun CalendarContent(
                 MonthCalendarLegend()
             }
         } else {
-            Text(text = "过去 20 周", style = FreshType.sectionTitle, color = palette.onSurface)
+            Text(text = stringResource(R.string.calendar_past_20_weeks), style = FreshType.sectionTitle, color = palette.onSurface)
             HeatmapCalendar(
                 levels = data.yearLevels,
                 onDayClick = {
@@ -356,53 +360,45 @@ private fun CalendarContent(
             )
             HeatmapLegend(lowThresholdMin = lowThresholdMin)
         }
-        // 点击详情（§5.7：真实日期、记录状态与时长；0 分钟与无记录文案区分。
-        // 返修 P1-4：时长直接来自 CalendarLevel.minutes，翻月/年视图任意格子均可显示）
         selectedEpochDay?.let { epochDay ->
             val date = LocalDate.ofEpochDay(epochDay)
             val minutes = selectedMinutes
             val stateText = when (minutes) {
-                null -> "无记录"
-                else -> UsageCalculator.formatDuration(minutes)
+                null -> stringResource(R.string.calendar_no_record)
+                else -> localizedDuration(minutes)
+            }
+            val dateStr = if (LocalAppLanguage.current.isEnglish()) {
+                "${localizedMonthDay(date)}, ${date.year}"
+            } else {
+                "${date.year}年${date.monthValue}月${date.dayOfMonth}日"
             }
             Text(
-                text = "${date.year}年${date.monthValue}月${date.dayOfMonth}日 · $stateText",
+                text = stringResource(R.string.calendar_selected_day_detail, dateStr, stateText),
                 style = FreshType.body,
                 color = palette.onSurface
             )
         }
     }
 
-    // ④ tonal 双卡（CR-07 §5.3-5：左「最久的一天」+ 日期周几；右「低于 x 小时」 +
-    // 「共 N 个有记录日」；N 从 20 周年视图 levels 统计——contract 未提供该计数，
-    // UI 层可从既有数据推出，不动数据口径）
     val recordedDays = data.yearLevels.count { it.recorded }
     val completeDays = data.yearLevels.count {
         it.recorded && !it.isToday &&
             (it.dayQuality == null || it.dayQuality == com.screentrace.app.contract.DayQuality.EXACT || it.dayQuality == com.screentrace.app.contract.DayQuality.LEGACY)
     }
     MetricCardPair(
-        leftLabel = "最久的一天",
+        leftLabel = stringResource(R.string.stats_longest_day),
         leftValue = MetricValue.Duration(data.extremes.longestMinutes),
-        leftNote = data.extremes.longestDate?.let { dateWithWeekday(it) },
-        // 标题跟着阈值走：以前写死「低于 2 小时」，用户改不了，标题也就永远是 2。
-        // 整小时显示「低于 3 小时」，非整小时（如 90 分钟）退回「低于 90 分钟」。
-        rightLabel = thresholdLabel(lowThresholdMin),
+        leftNote = data.extremes.longestDate?.let { localizedDateWithWeekday(it) },
+        rightLabel = if (lowThresholdMin % 60 == 0) {
+            stringResource(R.string.calendar_under_hours, lowThresholdMin / 60)
+        } else {
+            stringResource(R.string.calendar_under_minutes, lowThresholdMin)
+        },
         rightValue = MetricValue.Number("${data.extremes.underThresholdDays}"),
-        rightNote = "共 $recordedDays 个有记录日（完整 $completeDays 天）",
+        rightNote = stringResource(R.string.calendar_recorded_summary, recordedDays, completeDays),
         compact = true
     )
 }
-
-/** 「低于 x 小时」标题：整小时用小时，否则用分钟，避免出现「低于 1.5 小时」。 */
-private fun thresholdLabel(minutes: Int): String =
-    if (minutes % 60 == 0) "低于 ${minutes / 60} 小时" else "低于 $minutes 分钟"
-
-private val CALENDAR_WEEKDAYS = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
-
-/** CR-07 §5.3-5：双卡副行「10月31日 · 周六」（与统计页同款）。 */
-private fun dateWithWeekday(date: LocalDate): String =
-    "${date.monthValue}月${date.dayOfMonth}日 · ${CALENDAR_WEEKDAYS[date.dayOfWeek.value - 1]}"
 
 /**
  * §5.3-2 火苗线性图标：material `whatshot` 外轮廓（24 视口）Canvas 描边自绘。

@@ -32,10 +32,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.screentrace.app.R
 import com.screentrace.app.contract.DateSelection
 import com.screentrace.app.contract.UsageCalculator
 import com.screentrace.app.data.backup.BackupCodec
@@ -54,11 +56,11 @@ import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.launch
 
 private enum class ExportFormat { JSON, CSV_ZIP }
-private enum class ExportRangePreset(val label: String) {
-    ALL("全部数据"),
-    LAST_7("近 7 天"),
-    LAST_30("近 30 天"),
-    CUSTOM("自定义范围")
+private enum class ExportRangePreset(val labelRes: Int) {
+    ALL(R.string.backup_range_all),
+    LAST_7(R.string.backup_range_7),
+    LAST_30(R.string.backup_range_30),
+    CUSTOM(R.string.backup_range_custom)
 }
 
 private val EXPORT_DATE_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd")
@@ -110,7 +112,10 @@ fun BackupGroup(
                 it.write(payload.second.toByteArray(Charsets.UTF_8))
             } ?: error("写入失败")
         }.isSuccess
-        onNotice(if (ok) "已导出 ${payload.first}" else "导出失败，请换个位置再试")
+        onNotice(
+            if (ok) context.getString(com.screentrace.app.R.string.backup_exported_json, payload.first)
+            else context.getString(com.screentrace.app.R.string.backup_export_failed)
+        )
     }
 
     val zipLauncher = rememberLauncherForActivityResult(
@@ -124,7 +129,10 @@ fun BackupGroup(
                 it.write(payload.second)
             } ?: error("写入失败")
         }.isSuccess
-        onNotice(if (ok) "已导出 ${payload.first}（含总览与 6 张明细 CSV）" else "CSV 导出失败，请换个位置再试")
+        onNotice(
+            if (ok) context.getString(com.screentrace.app.R.string.backup_exported_csv, payload.first)
+            else context.getString(com.screentrace.app.R.string.backup_csv_export_failed)
+        )
     }
 
     val openLauncher = rememberLauncherForActivityResult(
@@ -137,11 +145,13 @@ fun BackupGroup(
                 context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
             }.getOrNull()
             if (text == null) {
-                onNotice("读取文件失败")
+                onNotice(context.getString(com.screentrace.app.R.string.backup_read_failed))
                 return@launch
             }
             when (val decoded = onDecode(text)) {
-                is BackupCodec.DecodeResult.Invalid -> onNotice("无法读取：${decoded.reason}")
+                is BackupCodec.DecodeResult.Invalid -> onNotice(
+                    context.getString(com.screentrace.app.R.string.backup_cannot_read, decoded.reason)
+                )
                 is BackupCodec.DecodeResult.Ok -> {
                     if (inspectOnly) {
                         val report = BackupCodec.verify(decoded.file)
@@ -162,21 +172,25 @@ fun BackupGroup(
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text(text = "导出数据", style = FreshType.sectionTitle, color = palette.onSurface)
         Text(
-            text = "可按全部或自定义日期范围导出。JSON 用于换机与完整备份；CSV 打包为单个 ZIP，解压即可用 Excel 打开。",
+            text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.backup_export_title),
+            style = FreshType.sectionTitle,
+            color = palette.onSurface
+        )
+        Text(
+            text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.backup_export_desc),
             style = FreshType.label,
             color = palette.onSurfaceVariant
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             SecondaryButton(
-                text = "导出 JSON",
+                text = stringResource(R.string.backup_btn_export_json),
                 enabled = !busy,
                 onClick = { exportSheetFormat = ExportFormat.JSON },
                 modifier = Modifier.weight(1f)
             )
             SecondaryButton(
-                text = "导出 CSV",
+                text = stringResource(R.string.backup_btn_export_csv),
                 enabled = !busy,
                 onClick = { exportSheetFormat = ExportFormat.CSV_ZIP },
                 modifier = Modifier.weight(1f)
@@ -185,15 +199,19 @@ fun BackupGroup(
 
         Box(Modifier.fillMaxWidth().height(1.dp).background(palette.track))
 
-        Text(text = "备份预览与恢复", style = FreshType.sectionTitle, color = palette.onSurface)
         Text(
-            text = "支持在手机端直接预览 JSON 备份并核验结构，恢复前可选择「合并」或「覆盖」。",
+            text = stringResource(R.string.backup_restore_section_title),
+            style = FreshType.sectionTitle,
+            color = palette.onSurface
+        )
+        Text(
+            text = stringResource(R.string.backup_restore_section_desc),
             style = FreshType.label,
             color = palette.onSurfaceVariant
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             SecondaryButton(
-                text = "预览与核验",
+                text = stringResource(R.string.backup_btn_inspect),
                 enabled = !busy,
                 onClick = {
                     openModeInspect = true
@@ -202,7 +220,7 @@ fun BackupGroup(
                 modifier = Modifier.weight(1f)
             )
             SecondaryButton(
-                text = "从文件恢复",
+                text = stringResource(R.string.backup_btn_restore_file),
                 enabled = !busy,
                 onClick = {
                     openModeInspect = false
@@ -214,14 +232,14 @@ fun BackupGroup(
 
         Box(Modifier.fillMaxWidth().height(1.dp).background(palette.track))
         ActionRow(
-            label = "云端同步（WebDAV）",
+            label = stringResource(R.string.backup_row_cloud_sync),
             value = cloudSummary,
             onClick = onOpenCloudSync
         )
 
         Box(Modifier.fillMaxWidth().height(1.dp).background(palette.track))
         ActionRow(
-            label = "切换设备与多设备合并",
+            label = stringResource(R.string.backup_row_switch_device),
             value = currentDeviceLabel,
             onClick = onOpenDevicePanel
         )
@@ -244,7 +262,7 @@ fun BackupGroup(
                             val payload = onBuildJson(range)
                             busy = false
                             if (payload == null) {
-                                onNotice("导出失败：数据读取异常")
+                                onNotice(context.getString(R.string.backup_export_read_err))
                             } else {
                                 pendingJson = payload
                                 val warning = onExportWarning?.invoke()
@@ -256,7 +274,7 @@ fun BackupGroup(
                             val payload = onBuildCsvZip(range)
                             busy = false
                             if (payload == null) {
-                                onNotice("CSV 导出失败：数据读取异常")
+                                onNotice(context.getString(R.string.backup_csv_read_err))
                             } else {
                                 pendingZip = payload
                                 zipLauncher.launch(payload.first)
@@ -293,10 +311,15 @@ fun BackupGroup(
                     busy = false
                     restoreCandidate = null
                     if (result == null) {
-                        onNotice("恢复失败，本地数据未改动")
+                        onNotice(context.getString(R.string.backup_restore_failed))
                     } else {
                         onNotice(
-                            "已恢复：新增 ${result.added} 条、更新 ${result.updated} 条、跳过 ${result.skipped} 条"
+                            context.getString(
+                                R.string.backup_restore_done,
+                                result.added,
+                                result.updated,
+                                result.skipped
+                            )
                         )
                     }
                 }
@@ -356,16 +379,18 @@ private fun ExportOptionsSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = if (format == ExportFormat.JSON) "导出 JSON 备份" else "导出 CSV (ZIP)",
+                text = stringResource(
+                    if (format == ExportFormat.JSON) R.string.backup_sheet_json_title
+                    else R.string.backup_sheet_csv_title
+                ),
                 style = FreshType.sectionTitle,
                 color = palette.onSurface
             )
             Text(
-                text = if (format == ExportFormat.JSON) {
-                    "选择要包含的数据日期范围，完整备份建议选「全部数据」。"
-                } else {
-                    "打包为单个 ZIP 文件，内含 overview.csv 总览与 6 张明细表（UTF-8 BOM）。"
-                },
+                text = stringResource(
+                    if (format == ExportFormat.JSON) R.string.backup_sheet_json_desc
+                    else R.string.backup_sheet_csv_desc
+                ),
                 style = FreshType.label,
                 color = palette.onSurfaceVariant
             )
@@ -385,7 +410,7 @@ private fun ExportOptionsSheet(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = item.label,
+                            text = stringResource(item.labelRes),
                             style = FreshType.label,
                             color = if (selected) palette.onPrimary else palette.onSurfaceVariant,
                             maxLines = 1
@@ -418,20 +443,24 @@ private fun ExportOptionsSheet(
                 )
             }
             val summaryText = resolvedRange?.let {
-                "导出范围：${it.start.format(EXPORT_DATE_FMT)} 至 ${it.end.format(EXPORT_DATE_FMT)}"
-            } ?: "导出范围：全部历史记录"
+                stringResource(
+                    R.string.backup_sheet_range_span,
+                    it.start.format(EXPORT_DATE_FMT),
+                    it.end.format(EXPORT_DATE_FMT)
+                )
+            } ?: stringResource(R.string.backup_sheet_range_all)
             Text(text = summaryText, style = FreshType.label, color = palette.primary)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 SecondaryButton(
-                    text = "取消",
+                    text = stringResource(R.string.action_cancel),
                     onClick = onDismiss,
                     modifier = Modifier.weight(1f)
                 )
                 PrimaryButton(
-                    text = "选择保存位置",
+                    text = stringResource(R.string.backup_btn_pick_location),
                     enabled = preset != ExportRangePreset.CUSTOM || resolvedRange != null,
                     onClick = { onConfirm(resolvedRange) },
                     modifier = Modifier.weight(1f)
@@ -470,7 +499,11 @@ private fun BackupInspectSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(text = "备份预览与核验", style = FreshType.sectionTitle, color = palette.onSurface)
+                Text(
+                    text = stringResource(R.string.backup_restore_section_title),
+                    style = FreshType.sectionTitle,
+                    color = palette.onSurface
+                )
                 Box(
                     modifier = Modifier
                         .clip(CircleShape)
@@ -478,26 +511,46 @@ private fun BackupInspectSheet(
                         .padding(horizontal = 10.dp, vertical = 4.dp)
                 ) {
                     Text(
-                        text = if (report.passed) "结构核验通过" else "发现异常提醒",
+                        text = stringResource(
+                            if (report.passed) R.string.backup_inspect_passed
+                            else R.string.backup_inspect_warn
+                        ),
                         style = FreshType.label,
                         color = if (report.passed) palette.onPrimaryContainer else palette.error
                     )
                 }
             }
-            SummaryLine("协议 / App 版本", "schema v${report.schemaVersion} · App v${report.appVersion}")
-            SummaryLine("导出时间", report.exportedAt)
-            SummaryLine("数据日期范围", report.rangeText)
-            SummaryLine("来源设备", report.deviceLabels.joinToString("、"))
             SummaryLine(
-                "数据表统计",
-                "日汇总 ${report.dayRows} · 应用 ${report.appRows} · 时段 ${report.hourRows} · " +
-                    "会话 ${report.sessionRows} · 解锁 ${report.unlockRows} · 通知 ${report.notificationRows}"
+                stringResource(R.string.backup_meta_schema),
+                "schema v${report.schemaVersion} · App v${report.appVersion}"
             )
-            SummaryLine("包含设置快照", if (report.hasSettings) "是" else "否")
+            SummaryLine(stringResource(R.string.backup_meta_exported_at), report.exportedAt)
+            SummaryLine(stringResource(R.string.backup_meta_date_range), report.rangeText)
+            SummaryLine(stringResource(R.string.backup_meta_devices), report.deviceLabels.joinToString(", "))
+            SummaryLine(
+                stringResource(R.string.backup_meta_tables),
+                stringResource(
+                    R.string.backup_meta_tables_val,
+                    report.dayRows,
+                    report.appRows,
+                    report.hourRows,
+                    report.sessionRows,
+                    report.unlockRows,
+                    report.notificationRows
+                )
+            )
+            SummaryLine(
+                stringResource(R.string.backup_meta_has_settings),
+                stringResource(if (report.hasSettings) R.string.common_yes else R.string.common_no)
+            )
 
             if (report.topApps.isNotEmpty()) {
                 Box(Modifier.fillMaxWidth().height(1.dp).background(palette.track))
-                Text(text = "累计使用 Top ${report.topApps.size}", style = FreshType.body, color = palette.onSurface)
+                Text(
+                    text = stringResource(R.string.backup_top_apps, report.topApps.size),
+                    style = FreshType.body,
+                    color = palette.onSurface
+                )
                 report.topApps.forEachIndexed { idx, app ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -509,7 +562,7 @@ private fun BackupInspectSheet(
                             color = palette.onSurface
                         )
                         Text(
-                            text = UsageCalculator.formatDuration(app.totalMinutes),
+                            text = localizedDuration(app.totalMinutes),
                             style = FreshType.label,
                             color = palette.onSurfaceVariant
                         )
@@ -533,12 +586,12 @@ private fun BackupInspectSheet(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 SecondaryButton(
-                    text = "关闭",
+                    text = stringResource(R.string.action_close),
                     onClick = onDismiss,
                     modifier = Modifier.weight(1f)
                 )
                 PrimaryButton(
-                    text = "去恢复这份备份",
+                    text = stringResource(R.string.backup_btn_proceed_restore),
                     onClick = onProceedRestore,
                     modifier = Modifier.weight(1f)
                 )
@@ -575,19 +628,36 @@ internal fun RestoreSheet(
                 .padding(bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Text(text = "备份摘要", style = FreshType.sectionTitle, color = palette.onSurface)
-            SummaryLine("导出时间", summary.exportedAt)
-            SummaryLine("App 版本", summary.appVersion)
-            SummaryLine("数据范围", summary.rangeText)
-            SummaryLine(
-                "记录条数",
-                "日 ${summary.dayCount} · 应用 ${summary.appRows} · 时段 ${summary.hourRows} · " +
-                    "会话 ${summary.sessionRows} · 解锁 ${summary.unlockRows} · 通知 ${summary.notificationRows}"
+            Text(
+                text = stringResource(R.string.backup_summary_title),
+                style = FreshType.sectionTitle,
+                color = palette.onSurface
             )
-            SummaryLine("是否含设置", if (summary.hasSettings) "是" else "否")
+            SummaryLine(stringResource(R.string.backup_meta_exported_at), summary.exportedAt)
+            SummaryLine(stringResource(R.string.backup_meta_app_version), summary.appVersion)
+            SummaryLine(stringResource(R.string.backup_meta_range), summary.rangeText)
+            SummaryLine(
+                stringResource(R.string.backup_meta_rows),
+                stringResource(
+                    R.string.backup_meta_rows_val,
+                    summary.dayCount,
+                    summary.appRows,
+                    summary.hourRows,
+                    summary.sessionRows,
+                    summary.unlockRows,
+                    summary.notificationRows
+                )
+            )
+            SummaryLine(
+                stringResource(R.string.backup_meta_contains_settings),
+                stringResource(if (summary.hasSettings) R.string.common_yes else R.string.common_no)
+            )
             if (summary.missingTables.isNotEmpty()) {
                 Text(
-                    text = "该备份版本较旧：" + summary.missingTables.joinToString("、") + " 不包含。",
+                    text = stringResource(
+                        R.string.backup_missing_tables,
+                        summary.missingTables.joinToString(", ")
+                    ),
                     style = FreshType.label,
                     color = palette.onSurfaceVariant
                 )
@@ -596,8 +666,8 @@ internal fun RestoreSheet(
             Box(Modifier.fillMaxWidth().height(1.dp).background(palette.track))
 
             StrategyOption(
-                title = "合并本地（推荐）",
-                description = "同日数据取较大值、事件按主键去重，不清空现有数据。",
+                title = stringResource(R.string.backup_strategy_merge_title),
+                description = stringResource(R.string.backup_strategy_merge_desc),
                 selected = !overwrite,
                 onClick = {
                     overwrite = false
@@ -605,15 +675,15 @@ internal fun RestoreSheet(
                 }
             )
             StrategyOption(
-                title = "覆盖本地",
-                description = "将删除本机全部统计数据后导入，无法撤销。",
+                title = stringResource(R.string.backup_strategy_overwrite_title),
+                description = stringResource(R.string.backup_strategy_overwrite_desc),
                 selected = overwrite,
                 danger = true,
                 onClick = { overwrite = true }
             )
             if (overwrite) {
                 Text(
-                    text = "⚠ 覆盖会清空本机统计数据（含会话区间）。确认前请先导出一份当前备份。",
+                    text = stringResource(R.string.backup_strategy_overwrite_warn),
                     style = FreshType.label,
                     color = palette.error
                 )
@@ -624,7 +694,11 @@ internal fun RestoreSheet(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(text = "同时恢复设置", style = FreshType.body, color = palette.onSurface)
+                Text(
+                    text = stringResource(R.string.backup_restore_settings_toggle),
+                    style = FreshType.body,
+                    color = palette.onSurface
+                )
                 Switch(
                     checked = importSettings,
                     onCheckedChange = { importSettings = it },
@@ -632,21 +706,22 @@ internal fun RestoreSheet(
                 )
             }
             Text(
-                text = if (summary.hasSettings) {
-                    "目标 / 主题 / 分类 / 阈值 / 提醒时间 / 拉取频率会一起恢复；不勾选则只恢复统计数据。"
-                } else {
-                    "该备份不含设置，只能恢复统计数据。"
-                },
+                text = stringResource(
+                    if (summary.hasSettings) R.string.backup_restore_settings_yes
+                    else R.string.backup_restore_settings_no
+                ),
                 style = FreshType.label,
                 color = palette.onSurfaceVariant
             )
 
             PrimaryButton(
-                text = when {
-                    !overwrite -> "开始合并"
-                    !overwriteArmed -> "我要覆盖（下一步确认）"
-                    else -> "确认覆盖并导入"
-                },
+                text = stringResource(
+                    when {
+                        !overwrite -> R.string.backup_btn_start_merge
+                        !overwriteArmed -> R.string.backup_btn_arm_overwrite
+                        else -> R.string.backup_btn_confirm_overwrite
+                    }
+                ),
                 onClick = {
                     if (overwrite && !overwriteArmed) {
                         overwriteArmed = true
@@ -657,12 +732,12 @@ internal fun RestoreSheet(
                 modifier = Modifier.fillMaxWidth()
             )
             SecondaryButton(
-                text = "取消",
+                text = stringResource(R.string.action_cancel),
                 onClick = onDismiss,
                 modifier = Modifier.fillMaxWidth()
             )
             Text(
-                text = "当前 App v$appVersion",
+                text = stringResource(R.string.backup_current_app_ver, appVersion),
                 style = FreshType.label,
                 color = palette.onSurfaceVariant
             )

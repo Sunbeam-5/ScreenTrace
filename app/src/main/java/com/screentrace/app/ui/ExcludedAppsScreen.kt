@@ -19,8 +19,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.screentrace.app.R
 import com.screentrace.app.contract.AppCategoryRow
 import com.screentrace.app.theme.FreshType
 import com.screentrace.app.theme.LocalFreshPalette
@@ -52,8 +54,8 @@ fun ExcludedAppsScreen(
             val allRows = state.data
             if (allRows.isEmpty()) {
                 EmptyState(
-                    title = "暂无应用记录",
-                    description = "完成首次拉取后，可以在这里配置不计入应用排行展示的排除名单"
+                    title = stringResource(R.string.excluded_empty_title),
+                    description = stringResource(R.string.excluded_empty_desc)
                 )
                 return
             }
@@ -77,15 +79,15 @@ fun ExcludedAppsScreen(
                 FreshCard(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         text = if (excludedPackages.isEmpty()) {
-                            "当前未排除任何应用"
+                            stringResource(R.string.excluded_none_title)
                         } else {
-                            "已排除 ${excludedPackages.size} 个应用"
+                            stringResource(R.string.excluded_count_title, excludedPackages.size)
                         },
                         style = FreshType.sectionTitle,
                         color = palette.onSurface
                     )
                     Text(
-                        text = "仅隐藏于应用构成与排行列表，不删改底层原始数据，也不扣减设备物理总亮屏时长；随时可取消排除恢复历史展示。",
+                        text = stringResource(R.string.excluded_hint),
                         style = FreshType.label,
                         color = palette.onSurfaceVariant
                     )
@@ -97,13 +99,13 @@ fun ExcludedAppsScreen(
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
-                    placeholder = { Text("搜索应用名称或包名", style = FreshType.label) }
+                    placeholder = { Text(stringResource(R.string.excluded_search_placeholder), style = FreshType.label) }
                 )
 
                 if (filtered.isEmpty()) {
                     EmptyState(
-                        title = "没有匹配的应用",
-                        description = "试试其他关键词或清空搜索框"
+                        title = stringResource(R.string.excluded_no_match_title),
+                        description = stringResource(R.string.excluded_no_match_desc)
                     )
                 } else {
                     // 首帧仅组合可见的 12 行，等 240ms 转场动画落定后再补齐余下应用，保证进场顺滑不掉帧
@@ -140,7 +142,7 @@ fun ExcludedAppsScreen(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "${row.categoryLabel} · ${row.pkg}",
+                                        text = "${localizedCategoryLabel(row.categoryLabel)} · ${row.pkg}",
                                         style = FreshType.label,
                                         color = palette.onSurfaceVariant,
                                         maxLines = 1,
@@ -159,6 +161,6 @@ fun ExcludedAppsScreen(
         }
         state.loading -> LoadingSkeleton()
         state.error != null -> ErrorRetry(message = state.error, onRetry = onRetry)
-        else -> EmptyState(title = "暂无应用记录")
+        else -> EmptyState(title = stringResource(R.string.excluded_empty_title))
     }
 }

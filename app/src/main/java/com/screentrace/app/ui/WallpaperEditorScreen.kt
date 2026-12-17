@@ -29,7 +29,9 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.screentrace.app.R
 import com.screentrace.app.data.wallpaper.WallpaperCropMath
 import com.screentrace.app.theme.FreshType
 import com.screentrace.app.theme.LocalFreshPalette
@@ -82,7 +84,7 @@ fun WallpaperEditorScreen(
 
         Image(
             bitmap = bitmap,
-            contentDescription = "壁纸裁切预览",
+            contentDescription = stringResource(R.string.wallpaper_preview_cd),
             contentScale = ContentScale.Fit,
             modifier = Modifier
                 .fillMaxSize()
@@ -111,7 +113,7 @@ fun WallpaperEditorScreen(
         )
 
         Text(
-            text = "拖动平移 · 双指缩放 · 所见即所得",
+            text = stringResource(R.string.wallpaper_gesture_hint),
             style = FreshType.label,
             color = Color.White.copy(alpha = 0.85f),
             modifier = Modifier
@@ -127,17 +129,17 @@ fun WallpaperEditorScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             SecondaryButton(
-                text = "还原默认",
+                text = stringResource(R.string.wallpaper_reset),
                 onClick = onReset,
                 modifier = Modifier.weight(1f)
             )
             SecondaryButton(
-                text = "取消",
+                text = stringResource(R.string.action_cancel),
                 onClick = onDismiss,
                 modifier = Modifier.weight(1f)
             )
             PrimaryButton(
-                text = "使用此裁切",
+                text = stringResource(R.string.wallpaper_apply),
                 onClick = {
                     onApply(zoom, tx / screenW, ty / screenH)
                 },

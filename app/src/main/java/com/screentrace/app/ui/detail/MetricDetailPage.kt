@@ -13,6 +13,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.res.stringResource
+import com.screentrace.app.R
+import com.screentrace.app.data.prefs.AppLanguage
+import com.screentrace.app.data.prefs.AppLocale
+import com.screentrace.app.ui.LocalAppLanguage
 import com.screentrace.app.ui.AccessibilityDescriptions
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -98,8 +103,12 @@ fun MetricDetailPage(
             summary()
         }
 
+        val language = LocalAppLanguage.current
         SegmentedControl(
-            items = listOf("图表", "数据表"),
+            items = listOf(
+                stringResource(R.string.metric_tab_chart),
+                stringResource(R.string.metric_tab_table)
+            ),
             selectedIndex = tab,
             onSelect = { tab = it }
         )
@@ -121,7 +130,7 @@ fun MetricDetailPage(
                 when (shownTab) {
                     0 -> MetricBarChart(
                         points = detail.points,
-                        bubbleLabel = { bubbleLabel(detail.metric, it) },
+                        bubbleLabel = { bubbleLabel(detail.metric, it, language) },
                         xLabel = { xLabel(it) },
                         barColor = resolvedAccent,
                         modifier = Modifier.fillMaxWidth()
@@ -145,7 +154,11 @@ fun MetricDetailPage(
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(text = "明细", style = FreshType.sectionTitle, color = palette.onSurface)
+            Text(
+                text = stringResource(R.string.metric_section_detail),
+                style = FreshType.sectionTitle,
+                color = palette.onSurface
+            )
             detailSection()
         }
     }
@@ -170,20 +183,20 @@ private fun MetricDataTable(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "时间段",
+                text = stringResource(R.string.metric_col_period),
                 style = FreshType.label,
                 color = palette.onSurfaceVariant,
                 modifier = Modifier.weight(0.95f)
             )
             Text(
-                text = "次数",
+                text = stringResource(R.string.metric_col_count),
                 style = FreshType.label,
                 color = palette.onSurfaceVariant,
                 textAlign = TextAlign.End,
                 modifier = Modifier.weight(0.85f)
             )
             Text(
-                text = "占比",
+                text = stringResource(R.string.metric_col_share),
                 style = FreshType.label,
                 color = palette.onSurfaceVariant,
                 textAlign = TextAlign.End,
@@ -262,7 +275,17 @@ internal fun xLabel(point: MetricPoint): String =
     point.hour?.toString() ?: "${point.date.monthValue}/${point.date.dayOfMonth}"
 
 /** 气泡文案：通知按「条」，解锁按「次」（§5.7 示例口径）。 */
-internal fun bubbleLabel(metric: MetricKind, point: MetricPoint): String {
+internal fun bubbleLabel(
+    metric: MetricKind,
+    point: MetricPoint,
+    language: AppLanguage = AppLanguage.ZH_CN
+): String {
+    if (language.isEnglish()) {
+        val whenText = point.hour?.let { h ->
+            String.format(java.util.Locale.US, "%02d:00–%02d:00", h, h + 1)
+        } ?: AppLocale.formatMonthDay(point.date, language)
+        return "$whenText · ${point.value}"
+    }
     val unit = if (metric == MetricKind.NOTIFICATION) "条" else "次"
     val whenText = point.hour?.let { h ->
         if (h == 23) "23–24时" else "$h–${h + 1}时"

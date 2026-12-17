@@ -15,7 +15,9 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.screentrace.app.AppContainer
 import com.screentrace.app.MainActivity
+import com.screentrace.app.R
 import com.screentrace.app.ScreenTraceApp
+import com.screentrace.app.data.prefs.AppLocale
 import com.screentrace.app.data.prefs.SettingsStore
 import com.screentrace.app.data.pull.ProviderStatus
 import com.screentrace.app.data.pull.PullChannel
@@ -191,18 +193,19 @@ object ShizukuDisconnectAlertNotifier {
     private fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-        if (nm.getNotificationChannel(CHANNEL_ID) != null) return
+        val localized = AppLocale.wrap(context)
         val channel = NotificationChannel(
             CHANNEL_ID,
-            "Shizuku 掉线提醒",
+            localized.getString(R.string.notif_shizuku_channel_name),
             NotificationManager.IMPORTANCE_DEFAULT
         ).apply {
-            description = "当 Shizuku 主通道连续超过 24 小时未成功采集时温和提醒重新激活"
+            description = localized.getString(R.string.notif_shizuku_channel_desc)
         }
         nm.createNotificationChannel(channel)
     }
 
     private fun postNotification(context: Context, hoursSinceLastOk: Long): Boolean {
+        val localized = AppLocale.wrap(context)
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
             putExtra(EXTRA_OPEN_DIAGNOSTICS, true)
@@ -214,9 +217,9 @@ object ShizukuDisconnectAlertNotifier {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(com.screentrace.app.R.drawable.ic_stat_screentrace)
-            .setContentTitle("Shizuku 主通道已断开超过 ${hoursSinceLastOk} 小时")
-            .setContentText("点击查看采集诊断并重新激活，避免屏幕使用记录断档")
+            .setSmallIcon(R.drawable.ic_stat_screentrace)
+            .setContentTitle(localized.getString(R.string.notif_shizuku_title, hoursSinceLastOk))
+            .setContentText(localized.getString(R.string.notif_shizuku_body))
             .setContentIntent(pi)
             .setAutoCancel(true)
             .build()

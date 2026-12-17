@@ -183,6 +183,14 @@ fun AppNav(
                             context.applicationContext
                         )
                     },
+                    initialLanguage = com.screentrace.app.data.prefs.AppLocale.readSaved(
+                        context.applicationContext
+                    ),
+                    onLanguageChanged = { language ->
+                        val appCtx = context.applicationContext
+                        com.screentrace.app.data.prefs.AppLocale.saveSync(appCtx, language)
+                        com.screentrace.app.widget.ScreenTraceWidgetUpdater.refreshAllAsync(appCtx)
+                    },
                     startupMaintenance = container.startupMaintenance,
                     aiKeyStore = container.aiCredentials,
                     aiProvider = container.aiProvider,
@@ -195,6 +203,7 @@ fun AppNav(
     })
     val variant by viewModel.themeVariant
     val themeMode by viewModel.themeMode
+    val appLanguage by viewModel.appLanguage
     val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
     val darkTheme = themeMode.resolveDark(systemDark)
     // §5.4 批 E：壁纸参数只有一份，位图由 ScreenTimeTheme 以 CompositionLocal 下发
@@ -450,6 +459,7 @@ fun AppNav(
         onDispose { runCatching { context.unregisterReceiver(receiver) } }
     }
 
+    CompositionLocalProvider(LocalAppLanguage provides appLanguage) {
     ScreenTimeTheme(
         variant = variant,
         darkTheme = darkTheme,
@@ -663,11 +673,19 @@ fun AppNav(
                         // 今日页（CR-09 验收 40）：单日筛选时副标题跟随该单日（如「昨天 · 11月12日」），
                         // 区间筛选时首页回落到今天。
                         subtitle = if (mainPage == AppPage.Calendar) {
-                            // CR-15 评审 P2-3：日历页不参与日期筛选，加载中 / 无数据时
-                            // 不回落成「今天」（那是今日状态，与该页无关）。
-                            calendarSubtitle(calendarState.data?.yearLevels?.count { lv -> lv.recorded })
+                            val days = calendarState.data?.yearLevels?.count { lv -> lv.recorded }
+                            if (days != null) {
+                                androidx.compose.ui.res.stringResource(
+                                    com.screentrace.app.R.string.subtitle_recorded_days,
+                                    days
+                                )
+                            } else {
+                                androidx.compose.ui.res.stringResource(
+                                    com.screentrace.app.R.string.subtitle_all_history
+                                )
+                            }
                         } else {
-                            selectionSubtitle(
+                            localizedSelectionSubtitle(
                                 if (mainPage == AppPage.Today && headerSelection is DateSelection.Range) {
                                     DateSelection.today()
                                 } else {
@@ -976,45 +994,47 @@ fun AppNav(
                         header = {
                             when (val detail = activeDetail) {
                                 is AppPage.Ranking -> AppHeader(
-                                    title = "全部应用",
-                                    // 必须写明当前窗口，避免与今日页的区间数字混淆（§5.7 排行-2）
+                                    title = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.page_all_apps),
                                     subtitle = rankingState.data?.summary?.selection
-                                        ?.let { selectionSubtitle(it) },
+                                        ?.let { localizedSelectionSubtitle(it) },
                                     onBack = viewModel::goBack,
-                                    // CR-16：弹层选项跟随 returnTo（今日→DAY / 统计→RANGE），
-                                    // 与 applySelection 的写回判据同源
                                     onDateClick = {
                                         dateSheetMode = dateSheetModeFor(detail).name
                                         showDateSheet = true
                                     }
                                 )
                                 is AppPage.Settings -> AppHeader(
-                                    title = settingsCategory?.title ?: "设置",
+                                    title = settingsCategory?.let {
+                                        androidx.compose.ui.res.stringResource(it.titleRes())
+                                    } ?: androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.page_settings),
                                     subtitle = null,
                                     onBack = viewModel::goBack
                                 )
                                 is AppPage.CloudSync -> AppHeader(
-                                    title = "云端同步",
+                                    title = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.page_cloud_sync),
                                     subtitle = null,
                                     onBack = viewModel::goBack
                                 )
                                 is AppPage.AppCategories -> AppHeader(
-                                    title = "应用分类",
+                                    title = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.page_app_categories),
                                     subtitle = null,
                                     onBack = viewModel::goBack
                                 )
                                 is AppPage.ExcludedApps -> AppHeader(
-                                    title = "统计排除列表",
+                                    title = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.page_excluded_apps),
                                     subtitle = null,
                                     onBack = viewModel::goBack
                                 )
                                 is AppPage.AppDetail -> AppHeader(
                                     title = detail.name.ifBlank { detail.pkg },
-                                    subtitle = "近 ${appDetailDays} 天",
+                                    subtitle = androidx.compose.ui.res.stringResource(
+                                        com.screentrace.app.R.string.app_detail_subtitle_days,
+                                        appDetailDays
+                                    ),
                                     onBack = viewModel::goBack
                                 )
                                 is AppPage.UnlockDetail -> AppHeader(
-                                    title = "解锁详情",
+                                    title = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.page_unlock_detail),
                                     subtitle = null,
                                     onBack = viewModel::goBack,
                                     onDateClick = {
@@ -1023,8 +1043,7 @@ fun AppNav(
                                     }
                                 )
                                 is AppPage.Period -> AppHeader(
-                                    title = "周期总结",
-                                    // 副标题写当前周期窗口与「未结束 · 截至 X」，与页内一致
+                                    title = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.page_period),
                                     subtitle = periodState.data?.subtitle,
                                     onBack = viewModel::goBack
                                 )
@@ -1038,7 +1057,7 @@ fun AppNav(
                                     onOpenAiSettings = viewModel::openAiSettings
                                 )
                                 else -> AppHeader(
-                                    title = "通知详情",
+                                    title = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.page_notification_detail),
                                     subtitle = null,
                                     onBack = viewModel::goBack,
                                     onDateClick = {
@@ -1120,6 +1139,13 @@ fun AppNav(
                                     onDarkThemeChange = viewModel::setDarkTheme,
                                     themeMode = themeMode,
                                     onThemeModeChange = viewModel::setThemeMode,
+                                    appLanguage = appLanguage,
+                                    onAppLanguageChange = { lang ->
+                                        if (lang != appLanguage) {
+                                            viewModel.setAppLanguage(lang)
+                                            context.findActivity()?.recreate()
+                                        }
+                                    },
                                     dynamicColor = dynamicColor,
                                     onDynamicColorChange = viewModel::setDynamicColor,
                                     wallpaperBitmap = wallpaperBitmap,
@@ -1157,8 +1183,17 @@ fun AppNav(
                                         googleDriveLastOk = googleDriveLastOk,
                                         googleDriveLastMessage = googleDriveLastMessage
                                     ),
+                                    cloudHealth = computeCloudBackupHealth(
+                                        webdavLastAt = syncLastAt,
+                                        webdavLastOk = syncLastOk,
+                                        googleDriveConnected = googleDriveConnected,
+                                        googleDriveLastAt = googleDriveLastAt,
+                                        googleDriveLastOk = googleDriveLastOk
+                                    ),
                                     onOpenCloudSync = viewModel::openCloudSync,
-                                    currentDeviceLabel = deviceNickname.ifBlank { "本机" },
+                                    currentDeviceLabel = deviceNickname.ifBlank {
+                                        androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.device_local_short)
+                                    },
                                     onOpenDevicePanel = { showDevicePanel = true },
                                     onNotice = viewModel::showNotice,
                                     selectedCategory = settingsCategory,
@@ -1409,9 +1444,9 @@ fun AppNav(
             ) {
                 FreshNavBar(
                     items = listOf(
-                        NavItem("今日", NavIconKind.TODAY),
-                        NavItem("统计", NavIconKind.STATS),
-                        NavItem("日历", NavIconKind.CALENDAR)
+                        NavItem(androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.nav_today), NavIconKind.TODAY),
+                        NavItem(androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.nav_stats), NavIconKind.STATS),
+                        NavItem(androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.nav_calendar), NavIconKind.CALENDAR)
                     ),
                     selectedIndex = MAIN_PAGES.indexOf(mainPage).coerceAtLeast(0),
                     onSelect = { index ->
@@ -1603,13 +1638,30 @@ fun AppNav(
             )
         }
     }
+    }
 }
 
 /** 主页面标题：与底部导航一一对应。 */
+@Composable
 private fun titleOf(mainPage: AppPage): String = when (mainPage) {
-    AppPage.Stats -> "统计"
-    AppPage.Calendar -> "日历"
-    else -> "今日"
+    AppPage.Stats -> androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.nav_stats)
+    AppPage.Calendar -> androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.nav_calendar)
+    else -> androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.nav_today)
+}
+
+@Composable
+private fun localizedSelectionSubtitle(selection: DateSelection): String = when (selection) {
+    is DateSelection.Day ->
+        if (selection.date == LocalDate.now()) {
+            androidx.compose.ui.res.stringResource(
+                com.screentrace.app.R.string.subtitle_today_with_date,
+                localizedMonthDay(selection.date)
+            )
+        } else {
+            localizedMonthDay(selection.date)
+        }
+    is DateSelection.Range ->
+        "${localizedMonthDay(selection.start)} – ${localizedMonthDay(selection.end)}"
 }
 
 /** 二级页（覆盖层）：需要自己的顶部栏与返回。返回 null 表示当前在主页面层。 */
@@ -1811,6 +1863,26 @@ private fun DevicePanelOverlay(
     }
 }
 
+internal fun computeCloudBackupHealth(
+    webdavLastAt: Long?,
+    webdavLastOk: Boolean?,
+    googleDriveConnected: Boolean,
+    googleDriveLastAt: Long?,
+    googleDriveLastOk: Boolean?
+): CloudBackupHealth {
+    val anyFailed = (webdavLastAt != null && webdavLastOk == false) ||
+        (googleDriveLastAt != null && googleDriveLastOk == false)
+    val anySynced = (webdavLastAt != null && webdavLastOk == true) ||
+        (googleDriveLastAt != null && googleDriveLastOk == true) ||
+        googleDriveConnected
+    return when {
+        anyFailed -> CloudBackupHealth.NEEDS_ATTENTION
+        anySynced -> CloudBackupHealth.SYNCED
+        else -> CloudBackupHealth.LOCAL_ONLY
+    }
+}
+
+@Composable
 private fun buildCloudSummary(
     webdavLastAt: Long?,
     webdavLastOk: Boolean?,
@@ -1820,21 +1892,32 @@ private fun buildCloudSummary(
     googleDriveLastOk: Boolean?,
     googleDriveLastMessage: String
 ): String {
+    val okLabel = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.cloud_status_ok)
+    val failLabel = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.cloud_status_fail)
+    val connectedLabel = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.cloud_status_connected)
+    val disconnectedLabel = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.cloud_status_disconnected)
+    val unconfiguredLabel = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.cloud_status_unconfigured)
     val parts = mutableListOf<String>()
     if (webdavLastAt != null) {
-        val st = webdavLastMessage.ifEmpty { if (webdavLastOk == true) "成功" else "失败" }
-        parts += "WebDAV：$st"
+        val st = webdavLastMessage.ifEmpty { if (webdavLastOk == true) okLabel else failLabel }
+        parts += "WebDAV: $st"
     }
     if (googleDriveConnected || googleDriveLastAt != null) {
         val st = when {
             googleDriveLastAt != null ->
-                googleDriveLastMessage.ifEmpty { if (googleDriveLastOk == true) "成功" else "失败" }
-            googleDriveConnected -> "已连接"
-            else -> "未连接"
+                googleDriveLastMessage.ifEmpty { if (googleDriveLastOk == true) okLabel else failLabel }
+            googleDriveConnected -> connectedLabel
+            else -> disconnectedLabel
         }
-        parts += "Google Drive：$st"
+        parts += "Google Drive: $st"
     }
-    return if (parts.isEmpty()) "未配置" else parts.joinToString(" · ")
+    return if (parts.isEmpty()) unconfiguredLabel else parts.joinToString(" · ")
+}
+
+private tailrec fun android.content.Context.findActivity(): android.app.Activity? = when (this) {
+    is android.app.Activity -> this
+    is android.content.ContextWrapper -> baseContext.findActivity()
+    else -> null
 }
 
 /** 二级页层级深度：用于二级页互切（如 全部应用→应用详情、设置→应用分类/统计排除）判定推入还是返回方向。 */

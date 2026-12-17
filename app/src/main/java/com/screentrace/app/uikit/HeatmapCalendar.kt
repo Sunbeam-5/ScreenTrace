@@ -20,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -27,6 +28,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.screentrace.app.R
 import com.screentrace.app.contract.CalendarLevel
 import com.screentrace.app.theme.FreshType
 import com.screentrace.app.theme.LocalFreshPalette
@@ -161,7 +163,7 @@ fun HeatmapLegend(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Text(text = "少", style = FreshType.label, color = palette.onSurfaceVariant)
+        Text(text = stringResource(R.string.calendar_legend_less), style = FreshType.label, color = palette.onSurfaceVariant)
         listOf(palette.heat0, palette.heat1, palette.heat2, palette.heat3, palette.heat4).forEach { color ->
             Box(
                 modifier = Modifier
@@ -170,7 +172,7 @@ fun HeatmapLegend(
                     .background(color)
             )
         }
-        Text(text = "多", style = FreshType.label, color = palette.onSurfaceVariant)
+        Text(text = stringResource(R.string.calendar_legend_more), style = FreshType.label, color = palette.onSurfaceVariant)
     }
 }
 

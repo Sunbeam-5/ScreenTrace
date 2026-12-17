@@ -10,8 +10,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.screentrace.app.R
 import com.screentrace.app.theme.FreshType
 import com.screentrace.app.theme.LocalFreshPalette
 import com.screentrace.app.uikit.EmptyState
@@ -39,9 +41,8 @@ internal fun DataEmptyState(
 ) {
     if (reason == EmptyReason.NO_EVENT_DATA) {
         EmptyState(
-            title = "暂无屏幕使用统计",
-            description = "已拉取到应用使用数据，但屏幕时长、解锁与通知需要 Shizuku 授权" +
-                "（当前为系统「使用情况访问」降级通道）。应用排行不受影响。",
+            title = stringResource(R.string.empty_no_event_title),
+            description = stringResource(R.string.empty_no_event_desc),
             modifier = modifier,
             actionText = actionText,
             onAction = onAction
@@ -79,12 +80,12 @@ internal fun PullingState(modifier: Modifier = Modifier) {
             strokeWidth = 3.dp
         )
         Text(
-            text = "正在读取使用记录",
+            text = stringResource(R.string.pulling_title),
             style = FreshType.sectionTitle,
             color = palette.onSurface
         )
         Text(
-            text = "首次读取需要十几秒，请稍候",
+            text = stringResource(R.string.pulling_desc),
             style = FreshType.body,
             color = palette.onSurfaceVariant,
             textAlign = TextAlign.Center

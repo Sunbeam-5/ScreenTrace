@@ -17,7 +17,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import com.screentrace.app.R
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -69,18 +71,13 @@ internal fun DataStatusStrip(
 
     val clickableRow = verdict.state != DataCollectionState.PULLING
     val actionLabel = verdict.quickActionLabel
-    val semanticDesc = buildString {
-        append("数据状态：")
-        append(verdict.title)
-        append("，")
-        append(verdict.bannerText)
-        if (!actionLabel.isNullOrBlank()) {
-            append("，点击")
-            append(actionLabel)
-        } else if (clickableRow) {
-            append("，点击查看诊断")
-        }
+    val prefixDesc = stringResource(R.string.status_strip_prefix, verdict.title, verdict.bannerText)
+    val suffixDesc = when {
+        !actionLabel.isNullOrBlank() -> stringResource(R.string.status_strip_tap_action, actionLabel)
+        clickableRow -> stringResource(R.string.status_strip_tap_diag)
+        else -> ""
     }
+    val semanticDesc = prefixDesc + suffixDesc
 
     Row(
         modifier = modifier

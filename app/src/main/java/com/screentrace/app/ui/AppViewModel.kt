@@ -96,6 +96,10 @@ class AppViewModel(
     private val todayProvider: () -> LocalDate = LocalDate::now,
     /** 批 12（§5.12）：每日目标或主题变更后刷新桌面小组件；单测/预览不传。 */
     private val onWidgetRefresh: (() -> Unit)? = null,
+    /** Phase 5（A3 / P1-2）：应用内语言变更后同步写镜像并刷新小组件（绝不捕获 Activity）；单测/预览不传。 */
+    private val onLanguageChanged: ((com.screentrace.app.data.prefs.AppLanguage) -> Unit)? = null,
+    /** Phase 5（P2-2）：冷启动初始语言，与 attachBaseContext 读取的同步镜像保持首帧一致。 */
+    initialLanguage: com.screentrace.app.data.prefs.AppLanguage = com.screentrace.app.data.prefs.AppLanguage.SYSTEM,
     /** 批 9 / 14f 收口（P2-1）：本地备份解密口令提供方，默认读取 syncCredentials，单测可注入。 */
     private val backupPassphrase: () -> String? = { syncCredentials?.encryptionPassphrase },
     /** Phase 1B / P1-1：按后端类型路由的多云同步管理器映射；默认由单一 [sync] 推导以保持向后兼容。 */
@@ -210,6 +214,9 @@ class AppViewModel(
 
     private val _themeVariant = mutableStateOf(ThemeVariant.MINT)
     val themeVariant: State<ThemeVariant> = _themeVariant
+
+    private val _appLanguage = mutableStateOf(initialLanguage)
+    val appLanguage: State<com.screentrace.app.data.prefs.AppLanguage> = _appLanguage
 
     private val _themeMode = mutableStateOf(ThemeMode.SYSTEM)
     val themeMode: State<ThemeMode> = _themeMode
@@ -339,7 +346,8 @@ class AppViewModel(
         ai = ai,
         provider = aiProvider,
         todayProvider = todayProvider,
-        dailyGoalMinProvider = { _dailyGoalMin.value }
+        dailyGoalMinProvider = { _dailyGoalMin.value },
+        appLanguageProvider = { _appLanguage.value }
     )
 
     // ---- 协作者状态转发（100% 保持既有公开 State 属性）----
@@ -552,6 +560,14 @@ class AppViewModel(
         }
         viewModelScope.launch {
             runCatching { store.themeVariant.collect { _themeVariant.value = it } }
+        }
+        viewModelScope.launch {
+            runCatching {
+                store.appLanguage.collect {
+                    _appLanguage.value = it
+                    assistant.refreshWelcomeIfEmpty()
+                }
+            }
         }
         viewModelScope.launch {
             runCatching {
@@ -891,6 +907,13 @@ class AppViewModel(
     }
 
     // ---- 主题与目标 ----
+
+    fun setAppLanguage(language: com.screentrace.app.data.prefs.AppLanguage) {
+        if (language == _appLanguage.value) return
+        _appLanguage.value = language
+        persist { it.setAppLanguage(language) }
+        onLanguageChanged?.invoke(language)
+    }
 
     fun setThemeVariant(variant: ThemeVariant) {
         _themeVariant.value = variant

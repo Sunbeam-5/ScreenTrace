@@ -31,6 +31,8 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.res.stringResource
+import com.screentrace.app.R
 import com.screentrace.app.theme.FreshType
 import com.screentrace.app.theme.LocalFreshPalette
 import com.screentrace.app.theme.ScreenTimeTheme
@@ -89,24 +91,30 @@ fun MetricValueText(
         )
         return
     }
+    val hourUnit = stringResource(R.string.unit_hour)
+    val minuteUnit = stringResource(R.string.unit_minute)
     val parts = when (value) {
         is MetricValue.Number -> listOf(MetricPart(value.text, isUnit = false))
-        is MetricValue.Duration -> durationParts(if (smooth) animatedMinutes else value.minutes)
+        is MetricValue.Duration -> durationParts(
+            minutes = if (smooth) animatedMinutes else value.minutes,
+            hourUnit = hourUnit,
+            minuteUnit = minuteUnit
+        )
     }
     MetricText(parts, numberColor, unitColor, modifier, numberFontSize)
 }
 
 /** §5.3：≥1h「X小时Y分钟」（整小时省略 0 分钟）、<1h「X分钟」、0「0分钟」。 */
-private fun durationParts(minutes: Int): List<MetricPart> {
+private fun durationParts(minutes: Int, hourUnit: String, minuteUnit: String): List<MetricPart> {
     val h = minutes / 60
     val m = minutes % 60
     return when {
-        minutes <= 0 -> listOf(MetricPart("0", false), MetricPart("分钟", true))
-        h == 0 -> listOf(MetricPart("$m", false), MetricPart("分钟", true))
-        m == 0 -> listOf(MetricPart("$h", false), MetricPart("小时", true))
+        minutes <= 0 -> listOf(MetricPart("0", false), MetricPart(minuteUnit, true))
+        h == 0 -> listOf(MetricPart("$m", false), MetricPart(minuteUnit, true))
+        m == 0 -> listOf(MetricPart("$h", false), MetricPart(hourUnit, true))
         else -> listOf(
-            MetricPart("$h", false), MetricPart("小时", true),
-            MetricPart("$m", false), MetricPart("分钟", true)
+            MetricPart("$h", false), MetricPart(hourUnit, true),
+            MetricPart("$m", false), MetricPart(minuteUnit, true)
         )
     }
 }
