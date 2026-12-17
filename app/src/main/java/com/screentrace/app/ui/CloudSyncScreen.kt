@@ -1,15 +1,24 @@
 package com.screentrace.app.ui
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import com.screentrace.app.data.backup.BackupFile
 import com.screentrace.app.data.backup.BackupRepository
 import com.screentrace.app.data.backup.BackupSummary
 import com.screentrace.app.data.prefs.SyncFrequency
+import com.screentrace.app.data.sync.GoogleDriveTokenManager
+import com.screentrace.app.data.sync.SyncBackend
 import com.screentrace.app.data.sync.SyncManager
 import com.screentrace.app.data.sync.SyncResult
 import kotlinx.coroutines.launch
@@ -17,9 +26,8 @@ import kotlinx.coroutines.launch
 /**
  * §5.10 云端同步二级页（真机反馈 #3：配置项多，不平铺在设置页）。
  *
- * 页面 = WebDAV 配置与操作（[CloudSyncGroup]）+ 下载后的恢复策略（复用本地恢复的
- * 同一个 [RestoreSheet]，8b 硬原则：远端数据经 `BackupRepository.restore` 统一入口）。
- * 顶部「返回 + 标题」由 AppNav 的二级页壳提供；转场走容器变换（§5.5）。
+ * Phase 4：顶部提供 WebDAV / Google Drive 双后端切换，两套配置、加密口令、自动同步频率、
+ * 上次同步状态与设备列表完全隔离，下载后的恢复策略共用同一个 [RestoreSheet]（8b 硬原则）。
  */
 @Composable
 fun CloudSyncScreen(
@@ -33,6 +41,42 @@ fun CloudSyncScreen(
     lastAt: Long?,
     lastOk: Boolean?,
     lastMessage: String,
+    // 批 8b-2：Google Drive 独立状态与回调
+    googleDriveClientId: String = "",
+    googleDriveAccountEmail: String = "",
+    googleDriveConnected: Boolean = false,
+    googleDriveAuthBusy: Boolean = false,
+    googleDrivePassphraseSaved: Boolean = false,
+    googleDriveFrequency: SyncFrequency = SyncFrequency.OFF,
+    googleDriveWifiOnly: Boolean = true,
+    googleDriveLastAt: Long? = null,
+    googleDriveLastOk: Boolean? = null,
+    googleDriveLastMessage: String = "",
+    onGoogleDriveClientIdSave: (String) -> Unit = {},
+    onPrepareGoogleDriveAuth: (String) -> GoogleDriveTokenManager.AuthStartResult = {
+        GoogleDriveTokenManager.AuthStartResult.Invalid("Google Drive 模块未装配")
+    },
+    onDisconnectGoogleDrive: suspend () -> Unit = {},
+    onGoogleDrivePassphraseSet: (String) -> Unit = {},
+    onGoogleDriveFrequencyChange: (SyncFrequency) -> Unit = {},
+    onGoogleDriveWifiOnlyChange: (Boolean) -> Unit = {},
+    onTestGoogleDriveConnection: suspend () -> SyncResult = {
+        SyncResult.Err(com.screentrace.app.data.sync.SyncFailure.UNKNOWN, "同步模块未装配")
+    },
+    onUploadGoogleDrive: suspend () -> SyncResult = {
+        SyncResult.Err(com.screentrace.app.data.sync.SyncFailure.UNKNOWN, "同步模块未装配")
+    },
+    onDownloadGoogleDrive: suspend () -> SyncManager.DownloadedBackup = {
+        SyncManager.DownloadedBackup()
+    },
+    onListGoogleDriveDevices: suspend () -> SyncManager.DevicesResult = {
+        SyncManager.DevicesResult(emptyList())
+    },
+    onInspectGoogleDriveDevice: suspend (String) -> SyncManager.DownloadedBackup = {
+        SyncManager.DownloadedBackup()
+    },
+    onSwitchGoogleDriveDevice: suspend (String) -> String = { "切换设备功能未装配" },
+    onMergeGoogleDriveDevice: suspend (String) -> String = { "合并功能未装配" },
     appVersion: String,
     onConfigChange: (String, String, String) -> Unit,
     onPasswordSet: (String) -> Unit,
@@ -57,37 +101,92 @@ fun CloudSyncScreen(
 ) {
     val scope = rememberCoroutineScope()
     var candidate by remember { mutableStateOf<Pair<BackupFile, BackupSummary>?>(null) }
+    var selectedBackendName by rememberSaveable { mutableStateOf(SyncBackend.WEBDAV.name) }
+    val selectedBackend = SyncBackend.entries.firstOrNull { it.name == selectedBackendName }
+        ?: SyncBackend.WEBDAV
 
-    CloudSyncGroup(
-        webdavUrl = webdavUrl,
-        webdavUsername = webdavUsername,
-        webdavRemoteDir = webdavRemoteDir,
-        passwordSaved = passwordSaved,
-        passphraseSaved = passphraseSaved,
-        syncFrequency = syncFrequency,
-        syncWifiOnly = syncWifiOnly,
-        lastAt = lastAt,
-        lastOk = lastOk,
-        lastMessage = lastMessage,
-        onConfigChange = onConfigChange,
-        onPasswordSet = onPasswordSet,
-        onPassphraseSet = onPassphraseSet,
-        onFrequencyChange = onFrequencyChange,
-        onWifiOnlyChange = onWifiOnlyChange,
-        onTestConnection = onTestConnection,
-        onUpload = onUpload,
-        onDownload = onDownload,
-        onDownloadedReady = { file, summary -> candidate = file to summary },
-        deviceNickname = deviceNickname,
-        deviceIdShort = deviceIdShort,
-        onDeviceNicknameChange = onDeviceNicknameChange,
-        onListDevices = onListDevices,
-        onInspectDevice = onInspectDevice,
-        currentDeviceId = currentDeviceId,
-        onSwitchDevice = onSwitchDevice,
-        onMergeDevice = onMergeDevice,
-        onNotice = onNotice
-    )
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ChoiceChip(
+                label = "WebDAV",
+                selected = selectedBackend == SyncBackend.WEBDAV,
+                onClick = { selectedBackendName = SyncBackend.WEBDAV.name }
+            )
+            ChoiceChip(
+                label = if (googleDriveConnected) "Google Drive · 已连接" else "Google Drive",
+                selected = selectedBackend == SyncBackend.GOOGLE_DRIVE,
+                onClick = { selectedBackendName = SyncBackend.GOOGLE_DRIVE.name }
+            )
+        }
+
+        if (selectedBackend == SyncBackend.WEBDAV) {
+            CloudSyncGroup(
+                webdavUrl = webdavUrl,
+                webdavUsername = webdavUsername,
+                webdavRemoteDir = webdavRemoteDir,
+                passwordSaved = passwordSaved,
+                passphraseSaved = passphraseSaved,
+                syncFrequency = syncFrequency,
+                syncWifiOnly = syncWifiOnly,
+                lastAt = lastAt,
+                lastOk = lastOk,
+                lastMessage = lastMessage,
+                onConfigChange = onConfigChange,
+                onPasswordSet = onPasswordSet,
+                onPassphraseSet = onPassphraseSet,
+                onFrequencyChange = onFrequencyChange,
+                onWifiOnlyChange = onWifiOnlyChange,
+                onTestConnection = onTestConnection,
+                onUpload = onUpload,
+                onDownload = onDownload,
+                onDownloadedReady = { file, summary -> candidate = file to summary },
+                deviceNickname = deviceNickname,
+                deviceIdShort = deviceIdShort,
+                onDeviceNicknameChange = onDeviceNicknameChange,
+                onListDevices = onListDevices,
+                onInspectDevice = onInspectDevice,
+                currentDeviceId = currentDeviceId,
+                onSwitchDevice = onSwitchDevice,
+                onMergeDevice = onMergeDevice,
+                onNotice = onNotice
+            )
+        } else {
+            GoogleDriveSyncGroup(
+                clientId = googleDriveClientId,
+                accountEmail = googleDriveAccountEmail,
+                connected = googleDriveConnected,
+                authBusy = googleDriveAuthBusy,
+                passphraseSaved = googleDrivePassphraseSaved,
+                syncFrequency = googleDriveFrequency,
+                syncWifiOnly = googleDriveWifiOnly,
+                lastAt = googleDriveLastAt,
+                lastOk = googleDriveLastOk,
+                lastMessage = googleDriveLastMessage,
+                onClientIdSave = onGoogleDriveClientIdSave,
+                onPrepareAuth = onPrepareGoogleDriveAuth,
+                onDisconnect = onDisconnectGoogleDrive,
+                onPassphraseSet = onGoogleDrivePassphraseSet,
+                onFrequencyChange = onGoogleDriveFrequencyChange,
+                onWifiOnlyChange = onGoogleDriveWifiOnlyChange,
+                onTestConnection = onTestGoogleDriveConnection,
+                onUpload = onUploadGoogleDrive,
+                onDownload = onDownloadGoogleDrive,
+                onDownloadedReady = { file, summary -> candidate = file to summary },
+                deviceNickname = deviceNickname,
+                deviceIdShort = deviceIdShort,
+                onDeviceNicknameChange = onDeviceNicknameChange,
+                onListDevices = onListGoogleDriveDevices,
+                onInspectDevice = onInspectGoogleDriveDevice,
+                currentDeviceId = currentDeviceId,
+                onSwitchDevice = onSwitchGoogleDriveDevice,
+                onMergeDevice = onMergeGoogleDriveDevice,
+                onNotice = onNotice
+            )
+        }
+    }
 
     // 云端下载候选 → 同一套「摘要 → 策略二选一」恢复流程（与本地文件恢复一致）
     candidate?.let { (file, summary) ->

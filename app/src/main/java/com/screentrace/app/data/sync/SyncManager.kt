@@ -36,7 +36,9 @@ class SyncManager(
         DeviceInfo(SyncPaths.LEGACY_DEVICE_ID, "未知设备", "")
     },
     /** 批 14f：可选云端加密口令提供方；返回 null 或空串则保持明文 JSON，向后兼容。 */
-    private val encryptionPassphrase: () -> String? = { null }
+    private val encryptionPassphrase: () -> String? = { null },
+    /** Phase 4 / P1-1：所属同步后端，用于按后端隔离自动同步频率与上次同步状态。 */
+    val backend: SyncBackend = SyncBackend.WEBDAV
 ) {
 
     private val timeFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyyMMdd-HHmm")
@@ -309,7 +311,7 @@ class SyncManager(
 
     /** 当前频率是否应触发自动同步（「每次拉取后」/按天窗口，§5.10）。 */
     suspend fun shouldAutoSync(lastSyncAt: Long?): Boolean {
-        val frequency = settings.syncFrequency.first()
+        val frequency = settings.syncFrequency(backend).first()
         return when (frequency) {
             SyncFrequency.OFF -> false
             SyncFrequency.EVERY_PULL -> true
@@ -320,12 +322,17 @@ class SyncManager(
         }
     }
 
+    /** 退出登录 / 断开连接：仅委托当前 provider 清理本后端令牌与缓存。 */
+    suspend fun disconnect() {
+        provider.disconnect()
+    }
+
     private suspend fun record(result: SyncResult) {
         val message = when (result) {
             is SyncResult.Ok, is SyncResult.Listed -> "成功"
             is SyncResult.Err -> result.kind.userMessage()
         }
-        settings.recordSync(System.currentTimeMillis(), result is SyncResult.Ok, message)
+        settings.recordSync(backend, System.currentTimeMillis(), result is SyncResult.Ok, message)
     }
 
     /** 设备列表里的一行；[latestName] 为 null 表示该设备还没有任何备份。 */

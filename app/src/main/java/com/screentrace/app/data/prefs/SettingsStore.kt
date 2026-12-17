@@ -478,22 +478,96 @@ class SettingsStore(
     val webdavRemoteDir: Flow<String> = dataStore.data.map { it[WEBDAV_REMOTE_DIR] ?: "/screen-time/" }
     suspend fun setWebdavRemoteDir(value: String) = dataStore.edit { it[WEBDAV_REMOTE_DIR] = value }
 
-    /** 自动同步频率（默认关闭，§5.10）。 */
-    val syncFrequency: Flow<SyncFrequency> = dataStore.data.map { SyncFrequency.of(it[SYNC_FREQUENCY]) }
-    suspend fun setSyncFrequency(value: SyncFrequency) = dataStore.edit { it[SYNC_FREQUENCY] = value.name }
+    /** 批 8b-2：Google Drive 用户配置的 GCP Android OAuth Client ID（非机密，不进备份 JSON）。 */
+    val googleDriveClientId: Flow<String> = dataStore.data.map { it[GDRIVE_CLIENT_ID] ?: "" }
+    suspend fun setGoogleDriveClientId(value: String) = dataStore.edit { it[GDRIVE_CLIENT_ID] = value.trim() }
 
-    /** 仅 Wi-Fi 同步（默认开启，§5.10）。 */
-    val syncWifiOnly: Flow<Boolean> = dataStore.data.map { it[SYNC_WIFI_ONLY] ?: true }
-    suspend fun setSyncWifiOnly(value: Boolean) = dataStore.edit { it[SYNC_WIFI_ONLY] = value }
+    /** 批 8b-2：已授权的 Google 账号邮箱展示用（退出登录清除，不进备份 JSON）。 */
+    val googleDriveAccountEmail: Flow<String> = dataStore.data.map { it[GDRIVE_ACCOUNT_EMAIL] ?: "" }
+    suspend fun setGoogleDriveAccountEmail(value: String) = dataStore.edit {
+        val clean = value.trim()
+        if (clean.isEmpty()) it.remove(GDRIVE_ACCOUNT_EMAIL) else it[GDRIVE_ACCOUNT_EMAIL] = clean
+    }
 
-    /** 上次同步时间与结果（失败静默写状态，设置页展示，§5.10）。 */
-    val syncLastAt: Flow<Long?> = dataStore.data.map { it[SYNC_LAST_AT] }
-    val syncLastOk: Flow<Boolean?> = dataStore.data.map { it[SYNC_LAST_OK] }
-    val syncLastMessage: Flow<String> = dataStore.data.map { it[SYNC_LAST_MESSAGE] ?: "" }
-    suspend fun recordSync(atMs: Long, ok: Boolean, message: String) = dataStore.edit {
-        it[SYNC_LAST_AT] = atMs
-        it[SYNC_LAST_OK] = ok
-        it[SYNC_LAST_MESSAGE] = message
+    /** Phase 4 / P1-1：按同步后端隔离的自动同步频率（默认关闭，§5.10）。 */
+    fun syncFrequency(backend: com.screentrace.app.data.sync.SyncBackend): Flow<SyncFrequency> =
+        dataStore.data.map { SyncFrequency.of(it[syncFrequencyKey(backend)]) }
+
+    suspend fun setSyncFrequency(
+        backend: com.screentrace.app.data.sync.SyncBackend,
+        value: SyncFrequency
+    ) = dataStore.edit { it[syncFrequencyKey(backend)] = value.name }
+
+    /** Phase 4 / P1-1：按同步后端隔离的仅 Wi-Fi 开关（默认开启，§5.10）。 */
+    fun syncWifiOnly(backend: com.screentrace.app.data.sync.SyncBackend): Flow<Boolean> =
+        dataStore.data.map { it[syncWifiOnlyKey(backend)] ?: true }
+
+    suspend fun setSyncWifiOnly(
+        backend: com.screentrace.app.data.sync.SyncBackend,
+        value: Boolean
+    ) = dataStore.edit { it[syncWifiOnlyKey(backend)] = value }
+
+    /** Phase 4 / P1-1：按同步后端隔离的上次同步时间与结果（失败静默写状态，§5.10）。 */
+    fun syncLastAt(backend: com.screentrace.app.data.sync.SyncBackend): Flow<Long?> =
+        dataStore.data.map { it[syncLastAtKey(backend)] }
+
+    fun syncLastOk(backend: com.screentrace.app.data.sync.SyncBackend): Flow<Boolean?> =
+        dataStore.data.map { it[syncLastOkKey(backend)] }
+
+    fun syncLastMessage(backend: com.screentrace.app.data.sync.SyncBackend): Flow<String> =
+        dataStore.data.map { it[syncLastMessageKey(backend)] ?: "" }
+
+    suspend fun recordSync(
+        backend: com.screentrace.app.data.sync.SyncBackend,
+        atMs: Long,
+        ok: Boolean,
+        message: String
+    ) = dataStore.edit {
+        it[syncLastAtKey(backend)] = atMs
+        it[syncLastOkKey(backend)] = ok
+        it[syncLastMessageKey(backend)] = message
+    }
+
+    /** 自动同步频率（默认关闭，§5.10；WebDAV 兼容入口）。 */
+    val syncFrequency: Flow<SyncFrequency> = syncFrequency(com.screentrace.app.data.sync.SyncBackend.WEBDAV)
+    suspend fun setSyncFrequency(value: SyncFrequency) =
+        setSyncFrequency(com.screentrace.app.data.sync.SyncBackend.WEBDAV, value)
+
+    /** 仅 Wi-Fi 同步（默认开启，§5.10；WebDAV 兼容入口）。 */
+    val syncWifiOnly: Flow<Boolean> = syncWifiOnly(com.screentrace.app.data.sync.SyncBackend.WEBDAV)
+    suspend fun setSyncWifiOnly(value: Boolean) =
+        setSyncWifiOnly(com.screentrace.app.data.sync.SyncBackend.WEBDAV, value)
+
+    /** 上次同步时间与结果（失败静默写状态，设置页展示，§5.10；WebDAV 兼容入口）。 */
+    val syncLastAt: Flow<Long?> = syncLastAt(com.screentrace.app.data.sync.SyncBackend.WEBDAV)
+    val syncLastOk: Flow<Boolean?> = syncLastOk(com.screentrace.app.data.sync.SyncBackend.WEBDAV)
+    val syncLastMessage: Flow<String> = syncLastMessage(com.screentrace.app.data.sync.SyncBackend.WEBDAV)
+    suspend fun recordSync(atMs: Long, ok: Boolean, message: String) =
+        recordSync(com.screentrace.app.data.sync.SyncBackend.WEBDAV, atMs, ok, message)
+
+    private fun syncFrequencyKey(backend: com.screentrace.app.data.sync.SyncBackend) = when (backend) {
+        com.screentrace.app.data.sync.SyncBackend.WEBDAV -> SYNC_FREQUENCY
+        com.screentrace.app.data.sync.SyncBackend.GOOGLE_DRIVE -> GDRIVE_SYNC_FREQUENCY
+    }
+
+    private fun syncWifiOnlyKey(backend: com.screentrace.app.data.sync.SyncBackend) = when (backend) {
+        com.screentrace.app.data.sync.SyncBackend.WEBDAV -> SYNC_WIFI_ONLY
+        com.screentrace.app.data.sync.SyncBackend.GOOGLE_DRIVE -> GDRIVE_SYNC_WIFI_ONLY
+    }
+
+    private fun syncLastAtKey(backend: com.screentrace.app.data.sync.SyncBackend) = when (backend) {
+        com.screentrace.app.data.sync.SyncBackend.WEBDAV -> SYNC_LAST_AT
+        com.screentrace.app.data.sync.SyncBackend.GOOGLE_DRIVE -> GDRIVE_SYNC_LAST_AT
+    }
+
+    private fun syncLastOkKey(backend: com.screentrace.app.data.sync.SyncBackend) = when (backend) {
+        com.screentrace.app.data.sync.SyncBackend.WEBDAV -> SYNC_LAST_OK
+        com.screentrace.app.data.sync.SyncBackend.GOOGLE_DRIVE -> GDRIVE_SYNC_LAST_OK
+    }
+
+    private fun syncLastMessageKey(backend: com.screentrace.app.data.sync.SyncBackend) = when (backend) {
+        com.screentrace.app.data.sync.SyncBackend.WEBDAV -> SYNC_LAST_MESSAGE
+        com.screentrace.app.data.sync.SyncBackend.GOOGLE_DRIVE -> GDRIVE_SYNC_LAST_MESSAGE
     }
 
     // ---- CR-30 §7-30：周期总结提醒（每周一 / 每月 1 日 20:00，默认全部关闭）----
@@ -650,6 +724,14 @@ class SettingsStore(
         private val SYNC_LAST_AT = androidx.datastore.preferences.core.longPreferencesKey("sync_last_at")
         private val SYNC_LAST_OK = booleanPreferencesKey("sync_last_ok")
         private val SYNC_LAST_MESSAGE = stringPreferencesKey("sync_last_message")
+        // 批 8b-2：Google Drive 非机密配置与独立同步状态（与 WebDAV 彻底隔离）
+        private val GDRIVE_CLIENT_ID = stringPreferencesKey("gdrive_client_id")
+        private val GDRIVE_ACCOUNT_EMAIL = stringPreferencesKey("gdrive_account_email")
+        private val GDRIVE_SYNC_FREQUENCY = stringPreferencesKey("gdrive_sync_frequency")
+        private val GDRIVE_SYNC_WIFI_ONLY = booleanPreferencesKey("gdrive_sync_wifi_only")
+        private val GDRIVE_SYNC_LAST_AT = androidx.datastore.preferences.core.longPreferencesKey("gdrive_sync_last_at")
+        private val GDRIVE_SYNC_LAST_OK = booleanPreferencesKey("gdrive_sync_last_ok")
+        private val GDRIVE_SYNC_LAST_MESSAGE = stringPreferencesKey("gdrive_sync_last_message")
         private val DEVICE_ID = stringPreferencesKey("device_id")
         private val DEVICE_NICKNAME = stringPreferencesKey("device_nickname")
         // CR-21 ②③：当前设备指针 + 跨设备合并记账（都不进备份 JSON）

@@ -72,6 +72,20 @@
             </intent-filter>
         </activity>
 
+        <!-- 批 8b-2（P1-1）：Google Drive OAuth 2.0 PKCE 固定重定向回调入口（零 GMS） -->
+        <activity
+            android:name=".data.sync.GoogleDriveAuthActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="com.screentrace.app" />
+            </intent-filter>
+        </activity>
+
         <!-- 14a 余项（v4）：私有缓存目录分享长图（仅授权临时读取，零存储权限） -->
         <provider
             android:name="androidx.core.content.FileProvider"

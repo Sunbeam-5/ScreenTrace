@@ -11,6 +11,7 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import androidx.work.workDataOf
 import com.screentrace.app.ScreenTraceApp
 import com.screentrace.app.data.prefs.SettingsStore
 import com.screentrace.app.data.prefs.SyncFrequency
@@ -38,6 +39,13 @@ import kotlinx.coroutines.flow.first
 object AutoSyncScheduler {
 
     const val WORK_NAME = "screentrace-auto-sync"
+    const val KEY_BACKEND = "sync_backend"
+
+    /** 按同步后端隔离 WorkManager 唯一任务名；WebDAV 沿用旧名保证升级无缝替换。 */
+    fun workNameFor(backend: SyncBackend): String = when (backend) {
+        SyncBackend.WEBDAV -> WORK_NAME
+        SyncBackend.GOOGLE_DRIVE -> "$WORK_NAME-${backend.id}"
+    }
 
     /** 「指数退避重试最多 3 次」= 首次失败后最多再试 3 次（共 4 次执行）。 */
     const val MAX_RETRIES = 3
@@ -46,36 +54,60 @@ object AutoSyncScheduler {
     const val BACKOFF_MINUTES = 10L
 
     /**
-     * 拉取成功钩子入口：频率窗口在这里判，OFF 与「每 1/3/7 天」未到期都不排任务。
-     *
-     * 窗口基准是 `syncLastAt`（上次同步**尝试**时间，成败都记，[SyncManager.record]）：
-     * 失败过 3 次后本窗口内不再打扰，等下一窗口或下档频率再试——静默是 §7-15 的要求。
-     *
-     * [schedule] 默认即 [enqueue]；测试注入替身以钉住门限逻辑（不必初始化 WorkManager）。
+     * 拉取成功钩子入口（单后端兼容版）：频率窗口在这里判，OFF 与「每 1/3/7 天」未到期都不排任务。
      */
     suspend fun onPullSuccess(
         context: Context,
         sync: SyncManager,
         settings: SettingsStore,
-        schedule: (wifiOnly: Boolean) -> Unit = { enqueue(context, it) }
+        schedule: (wifiOnly: Boolean) -> Unit = { enqueue(context, sync.backend, it) }
     ) {
-        if (!sync.shouldAutoSync(settings.syncLastAt.first())) return
-        schedule(settings.syncWifiOnly.first())
+        if (!sync.shouldAutoSync(settings.syncLastAt(sync.backend).first())) return
+        schedule(settings.syncWifiOnly(sync.backend).first())
     }
 
     /**
-     * 排一次自动上传。REPLACE：窗口内重复拉取成功只保留最新一份待执行任务，
-     * 约束也随最新的「仅 Wi-Fi」开关刷新。
+     * Phase 4 / P1-1：多后端独立调度入口。逐后端判断各自频率窗口与仅 Wi-Fi 约束，
+     * 单个后端失败或未配置不影响其他后端。
+     */
+    suspend fun onPullSuccess(
+        context: Context,
+        syncManagers: Map<SyncBackend, SyncManager>,
+        settings: SettingsStore,
+        schedule: (backend: SyncBackend, wifiOnly: Boolean) -> Unit = { backend, wifiOnly ->
+            enqueue(context, backend, wifiOnly)
+        }
+    ) {
+        syncManagers.forEach { (backend, sync) ->
+            runCatching {
+                if (sync.shouldAutoSync(settings.syncLastAt(backend).first())) {
+                    schedule(backend, settings.syncWifiOnly(backend).first())
+                }
+            }
+        }
+    }
+
+    /**
+     * 排一次自动上传（WebDAV 兼容重载）。
      */
     fun enqueue(context: Context, wifiOnly: Boolean) {
+        enqueue(context, SyncBackend.WEBDAV, wifiOnly)
+    }
+
+    /**
+     * 按后端排一次自动上传。REPLACE：窗口内重复拉取成功只保留该后端最新一份待执行任务，
+     * 约束也随该后端最新的「仅 Wi-Fi」开关刷新。
+     */
+    fun enqueue(context: Context, backend: SyncBackend, wifiOnly: Boolean) {
         val request = OneTimeWorkRequestBuilder<AutoSyncWorker>()
+            .setInputData(workDataOf(KEY_BACKEND to backend.id))
             .setConstraints(
                 Constraints.Builder().setRequiredNetworkType(networkType(wifiOnly)).build()
             )
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, BACKOFF_MINUTES, TimeUnit.MINUTES)
             .build()
         WorkManager.getInstance(context)
-            .enqueueUniqueWork(WORK_NAME, ExistingWorkPolicy.REPLACE, request)
+            .enqueueUniqueWork(workNameFor(backend), ExistingWorkPolicy.REPLACE, request)
     }
 
     /** 约束映射（纯函数）：「仅 Wi-Fi」→ 不计费网络（UNMETERED），否则联网即可。 */
@@ -97,19 +129,21 @@ class AutoSyncWorker(
 
     override suspend fun doWork(): Result {
         val app = applicationContext as? ScreenTraceApp ?: return Result.success()
+        val backendId = inputData.getString(AutoSyncScheduler.KEY_BACKEND)
+        val backend = SyncBackend.entries.firstOrNull { it.id == backendId } ?: SyncBackend.WEBDAV
         val settings = app.container.settings
-        if (settings.syncFrequency.first() == SyncFrequency.OFF) return Result.success()
+        if (settings.syncFrequency(backend).first() == SyncFrequency.OFF) return Result.success()
 
         // 入队后才打开「仅 Wi-Fi」：按新约束重新排队（本任务约束可能还是 CONNECTED，
         // 直接跑会违反开关；直接放弃又会让这次触发彻底丢失）。静默换约束，不弹窗。
-        if (settings.syncWifiOnly.first() && isMetered(applicationContext)) {
-            AutoSyncScheduler.enqueue(applicationContext, wifiOnly = true)
+        if (settings.syncWifiOnly(backend).first() && isMetered(applicationContext)) {
+            AutoSyncScheduler.enqueue(applicationContext, backend, wifiOnly = true)
             return Result.success()
         }
 
-        val sync = app.container.syncManager
+        val sync = app.container.syncManagerFor(backend) ?: return Result.success()
         // 执行窗口再判：入队后用户手动上传过 → 本窗口已同步，不重复传
-        if (!sync.shouldAutoSync(settings.syncLastAt.first())) return Result.success()
+        if (!sync.shouldAutoSync(settings.syncLastAt(backend).first())) return Result.success()
 
         return when (sync.uploadAuto(appVersion())) {
             is SyncResult.Ok -> Result.success()

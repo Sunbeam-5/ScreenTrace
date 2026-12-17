@@ -42,6 +42,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.screentrace.app.data.sync.SyncBackend
 import com.screentrace.app.data.sync.SyncManager
 import com.screentrace.app.data.sync.deviceBackupSummary
 import com.screentrace.app.data.sync.userMessage
@@ -68,6 +69,10 @@ fun DevicePanel(
     onSwitchDevice: suspend (String) -> String,
     /** CR-21 ②：合并到本机；返回一句给用户看的结果文案。 */
     onMergeDevice: suspend (String) -> String,
+    /** Phase 4：多云后端支持；Google Drive 已连接时展示后端切换胶囊。 */
+    googleDriveConnected: Boolean = false,
+    selectedBackend: SyncBackend = SyncBackend.WEBDAV,
+    onSelectBackend: (SyncBackend) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val palette = LocalFreshPalette.current
@@ -79,13 +84,16 @@ fun DevicePanel(
     var actionMessage by remember { mutableStateOf<String?>(null) }
     var mergeTarget by remember { mutableStateOf<SyncManager.DeviceBackup?>(null) }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(selectedBackend) {
         busy = true
+        summary = null
+        actionMessage = null
         val result = onListDevices()
         busy = false
         val err = result.error
         if (err != null) {
             error = err.kind.userMessage()
+            devices = null
         } else {
             error = null
             devices = result.devices
@@ -180,6 +188,21 @@ fun DevicePanel(
                     contentDescription = null,
                     tint = palette.onSurface,
                     modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+
+        if (googleDriveConnected) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ChoiceChip(
+                    label = "WebDAV",
+                    selected = selectedBackend == SyncBackend.WEBDAV,
+                    onClick = { onSelectBackend(SyncBackend.WEBDAV) }
+                )
+                ChoiceChip(
+                    label = "Google Drive",
+                    selected = selectedBackend == SyncBackend.GOOGLE_DRIVE,
+                    onClick = { onSelectBackend(SyncBackend.GOOGLE_DRIVE) }
                 )
             }
         }

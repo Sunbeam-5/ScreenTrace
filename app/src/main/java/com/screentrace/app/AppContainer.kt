@@ -87,7 +87,7 @@ class AppContainer(context: Context) {
         onSuccess = { outcome ->
             com.screentrace.app.data.sync.AutoSyncScheduler.onPullSuccess(
                 context = appContext,
-                sync = syncManager,
+                syncManagers = syncManagers,
                 settings = settings
             )
             com.screentrace.app.widget.ScreenTraceWidgetUpdater.refreshAll(appContext)
@@ -140,7 +140,7 @@ class AppContainer(context: Context) {
         )
     }
 
-    /** 批 8b：云同步编排（WebDAV 首个 provider；Google Drive 8b-2）。 */
+    /** 批 8b：云同步编排（WebDAV 首个 provider）。 */
     val syncManager by lazy {
         val provider = com.screentrace.app.data.sync.WebDavProvider(config = {
             com.screentrace.app.data.sync.WebDavConfig(
@@ -155,13 +155,41 @@ class AppContainer(context: Context) {
             backups = backup,
             settings = settings,
             device = { settings.currentDevice() },
-            encryptionPassphrase = { syncCredentials.encryptionPassphrase }
+            encryptionPassphrase = { syncCredentials.encryptionPassphrase },
+            backend = com.screentrace.app.data.sync.SyncBackend.WEBDAV
         )
     }
 
-    /** Phase 1B / P1-1：按后端类型隔离的云同步路由表（WebDAV 与 Google Drive 互不耦合）。 */
+    /** 批 8b-2：Google Drive OAuth PKCE 令牌管理器（独立于 WebDAV）。 */
+    val googleDriveTokenManager by lazy {
+        com.screentrace.app.data.sync.GoogleDriveTokenManager(
+            credentials = syncCredentials,
+            clientIdProvider = { settings.googleDriveClientId.first() }
+        )
+    }
+
+    /** 批 8b-2：Google Drive appDataFolder 云同步编排（独立口令与状态域）。 */
+    val googleDriveSyncManager by lazy {
+        val provider = com.screentrace.app.data.sync.GoogleDriveProvider(
+            tokenManager = googleDriveTokenManager,
+            onAccountEmailResolved = { email -> settings.setGoogleDriveAccountEmail(email) }
+        )
+        com.screentrace.app.data.sync.SyncManager(
+            provider = provider,
+            backups = backup,
+            settings = settings,
+            device = { settings.currentDevice() },
+            encryptionPassphrase = { syncCredentials.googleDrivePassphrase },
+            backend = com.screentrace.app.data.sync.SyncBackend.GOOGLE_DRIVE
+        )
+    }
+
+    /** Phase 1B / Phase 4：按后端类型隔离的云同步路由表（WebDAV 与 Google Drive 互不耦合）。 */
     val syncManagers: Map<com.screentrace.app.data.sync.SyncBackend, com.screentrace.app.data.sync.SyncManager> by lazy {
-        mapOf(com.screentrace.app.data.sync.SyncBackend.WEBDAV to syncManager)
+        mapOf(
+            com.screentrace.app.data.sync.SyncBackend.WEBDAV to syncManager,
+            com.screentrace.app.data.sync.SyncBackend.GOOGLE_DRIVE to googleDriveSyncManager
+        )
     }
 
     fun syncManagerFor(
@@ -169,27 +197,36 @@ class AppContainer(context: Context) {
     ): com.screentrace.app.data.sync.SyncManager? = syncManagers[backend]
 
     /**
-     * CR-21 ②③：切换设备与跨设备合并的编排（两处 UI 入口共用这一份逻辑）。
+     * Phase 4 / CR-21 ②③：按同步后端隔离的设备切换与跨设备合并编排映射。
      */
-    val deviceOperations: DeviceOperations by lazy {
-        DeviceOperations(
-            sync = syncManager,
-            localBackups = backup,
-            deviceBackups = { id ->
-                BackupRepository(
-                    db = databases.forDevice(id),
-                    settings = settings,
-                    device = { settings.currentDevice() },
-                    // CR-28：副本库的行归属该副本所属设备（不是本机）
-                    sourceDeviceId = { id }
-                )
-            },
-            copyHasData = { id -> copyHasData(id) },
-            settings = settings,
-            onSwitch = { id -> setCurrentDevice(id) },
-            uploadAfterMerge = { uploadAfterMerge() }
-        )
+    val deviceOperationsMap: Map<com.screentrace.app.data.sync.SyncBackend, DeviceOperations> by lazy {
+        syncManagers.mapValues { (_, manager) -> buildDeviceOperations(manager) }
     }
+
+    /** 兼容入口：默认指向 WebDAV 后端的设备编排。 */
+    val deviceOperations: DeviceOperations by lazy {
+        deviceOperationsMap.getValue(com.screentrace.app.data.sync.SyncBackend.WEBDAV)
+    }
+
+    private fun buildDeviceOperations(
+        manager: com.screentrace.app.data.sync.SyncManager
+    ): DeviceOperations = DeviceOperations(
+        sync = manager,
+        localBackups = backup,
+        deviceBackups = { id ->
+            BackupRepository(
+                db = databases.forDevice(id),
+                settings = settings,
+                device = { settings.currentDevice() },
+                // CR-28：副本库的行归属该副本所属设备（不是本机）
+                sourceDeviceId = { id }
+            )
+        },
+        copyHasData = { id -> copyHasData(id) },
+        settings = settings,
+        onSwitch = { id -> setCurrentDevice(id) },
+        uploadAfterMerge = { manager.uploadManual(appVersion = "app") is SyncResult.Ok }
+    )
 
     val repository: UsageRepository = RoomUsageRepository(
         // CR-21 ③：按「当前库」逐次解析——切换设备后读到的是那台设备自己的库
@@ -256,13 +293,4 @@ class AppContainer(context: Context) {
             copy.appUsageDao().count() > 0 ||
             copy.hourUsageDao().count() > 0
     }
-
-    /**
-     * CR-21 ②：合并成功后自动上传一次，让新机的云端备份立刻含旧数据。
-     *
-     * 上传内容源恒为**本机采集库**（与当前显示哪台设备无关）；失败只提示，
-     * 不回滚已完成的本地合并（§5.10）。
-     */
-    private suspend fun uploadAfterMerge(): Boolean =
-        syncManager.uploadManual(appVersion = "app") is SyncResult.Ok
 }

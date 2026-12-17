@@ -160,11 +160,11 @@ fun AppNav(
                     pulls = container.pullCoordinator,
                     settings = container.settings,
                     backups = container.backup,
-                    sync = container.syncManager,
                     syncManagers = container.syncManagers,
-                    // CR-21 ②③：切换设备 / 跨设备合并（两处 UI 入口共用同一份逻辑）
-                    deviceOperations = container.deviceOperations,
+                    // Phase 4 / CR-21 ②③：按后端隔离的切换设备与跨设备合并编排
+                    deviceOperationsMap = container.deviceOperationsMap,
                     syncCredentials = container.syncCredentials,
+                    googleDriveTokenManager = container.googleDriveTokenManager,
                     wallpaperStore = container.wallpaperStore,
                     // 改拉取频率后立即重排后台任务（§5.8）：等下次冷启动才生效
                     // 在用户看来就是「改了没用」。
@@ -313,6 +313,16 @@ fun AppNav(
     val currentDeviceId by viewModel.currentDeviceId
     val syncLastOk by viewModel.syncLastOk
     val syncLastMessage by viewModel.syncLastMessage
+    val googleDriveClientId by viewModel.googleDriveClientId
+    val googleDriveAccountEmail by viewModel.googleDriveAccountEmail
+    val googleDriveConnected by viewModel.googleDriveConnected
+    val googleDriveAuthBusy by viewModel.googleDriveAuthBusy
+    val googleDrivePassphraseSaved by viewModel.googleDrivePassphraseSaved
+    val googleDriveFrequency by viewModel.googleDriveFrequency
+    val googleDriveWifiOnly by viewModel.googleDriveWifiOnly
+    val googleDriveLastAt by viewModel.googleDriveLastAt
+    val googleDriveLastOk by viewModel.googleDriveLastOk
+    val googleDriveLastMessage by viewModel.googleDriveLastMessage
     val aiEnabled by viewModel.aiEnabled
     val aiActivePreset by viewModel.aiActivePreset
     val aiProtocol by viewModel.aiProtocol
@@ -1138,11 +1148,15 @@ fun AppNav(
                                     onRestoreBackup = { file, overwrite, importSettings ->
                                         viewModel.restoreBackup(file, overwrite, importSettings)
                                     },
-                                    cloudSummary = if (syncLastAt != null) {
-                                        "上次同步：" + syncLastMessage.ifEmpty { if (syncLastOk == true) "成功" else "失败" }
-                                    } else {
-                                        "未配置"
-                                    },
+                                    cloudSummary = buildCloudSummary(
+                                        webdavLastAt = syncLastAt,
+                                        webdavLastOk = syncLastOk,
+                                        webdavLastMessage = syncLastMessage,
+                                        googleDriveConnected = googleDriveConnected,
+                                        googleDriveLastAt = googleDriveLastAt,
+                                        googleDriveLastOk = googleDriveLastOk,
+                                        googleDriveLastMessage = googleDriveLastMessage
+                                    ),
                                     onOpenCloudSync = viewModel::openCloudSync,
                                     currentDeviceLabel = deviceNickname.ifBlank { "本机" },
                                     onOpenDevicePanel = { showDevicePanel = true },
@@ -1200,6 +1214,70 @@ fun AppNav(
                                     lastAt = syncLastAt,
                                     lastOk = syncLastOk,
                                     lastMessage = syncLastMessage,
+                                    googleDriveClientId = googleDriveClientId,
+                                    googleDriveAccountEmail = googleDriveAccountEmail,
+                                    googleDriveConnected = googleDriveConnected,
+                                    googleDriveAuthBusy = googleDriveAuthBusy,
+                                    googleDrivePassphraseSaved = googleDrivePassphraseSaved,
+                                    googleDriveFrequency = googleDriveFrequency,
+                                    googleDriveWifiOnly = googleDriveWifiOnly,
+                                    googleDriveLastAt = googleDriveLastAt,
+                                    googleDriveLastOk = googleDriveLastOk,
+                                    googleDriveLastMessage = googleDriveLastMessage,
+                                    onGoogleDriveClientIdSave = viewModel::setGoogleDriveClientId,
+                                    onPrepareGoogleDriveAuth = viewModel::prepareGoogleDriveAuth,
+                                    onDisconnectGoogleDrive = viewModel::disconnectGoogleDrive,
+                                    onGoogleDrivePassphraseSet = viewModel::setGoogleDrivePassphrase,
+                                    onGoogleDriveFrequencyChange = {
+                                        viewModel.setSyncFrequency(
+                                            com.screentrace.app.data.sync.SyncBackend.GOOGLE_DRIVE,
+                                            it
+                                        )
+                                    },
+                                    onGoogleDriveWifiOnlyChange = {
+                                        viewModel.setSyncWifiOnly(
+                                            com.screentrace.app.data.sync.SyncBackend.GOOGLE_DRIVE,
+                                            it
+                                        )
+                                    },
+                                    onTestGoogleDriveConnection = {
+                                        viewModel.testCloudConnection(
+                                            com.screentrace.app.data.sync.SyncBackend.GOOGLE_DRIVE
+                                        )
+                                    },
+                                    onUploadGoogleDrive = {
+                                        viewModel.uploadToCloud(
+                                            com.screentrace.app.data.sync.SyncBackend.GOOGLE_DRIVE
+                                        )
+                                    },
+                                    onDownloadGoogleDrive = {
+                                        viewModel.downloadFromCloud(
+                                            com.screentrace.app.data.sync.SyncBackend.GOOGLE_DRIVE
+                                        )
+                                    },
+                                    onListGoogleDriveDevices = {
+                                        viewModel.listCloudDevices(
+                                            com.screentrace.app.data.sync.SyncBackend.GOOGLE_DRIVE
+                                        )
+                                    },
+                                    onInspectGoogleDriveDevice = { id ->
+                                        viewModel.inspectCloudDevice(
+                                            com.screentrace.app.data.sync.SyncBackend.GOOGLE_DRIVE,
+                                            id
+                                        )
+                                    },
+                                    onSwitchGoogleDriveDevice = { id ->
+                                        viewModel.switchToDevice(
+                                            com.screentrace.app.data.sync.SyncBackend.GOOGLE_DRIVE,
+                                            id
+                                        )
+                                    },
+                                    onMergeGoogleDriveDevice = { id ->
+                                        viewModel.mergeDeviceIntoLocal(
+                                            com.screentrace.app.data.sync.SyncBackend.GOOGLE_DRIVE,
+                                            id
+                                        )
+                                    },
                                     appVersion = appVersion,
                                     onConfigChange = viewModel::setWebdavConfig,
                                     onPasswordSet = viewModel::setWebdavPassword,
@@ -1389,18 +1467,38 @@ fun AppNav(
             }
 
             // ---- §5.2 CR-20 ①：设备列表面板浮层（最上层，盖住导航胶囊与提示条）----
+            var devicePanelBackend by rememberSaveable {
+                mutableStateOf("")
+            }
+            val defaultPanelBackend =
+                if (googleDriveConnected && webdavUsername.isBlank() && !webdavPasswordSaved) {
+                    com.screentrace.app.data.sync.SyncBackend.GOOGLE_DRIVE
+                } else {
+                    com.screentrace.app.data.sync.SyncBackend.WEBDAV
+                }
+            val activePanelBackend =
+                if (googleDriveConnected) {
+                    com.screentrace.app.data.sync.SyncBackend.entries
+                        .firstOrNull { it.name == devicePanelBackend }
+                        ?: defaultPanelBackend
+                } else {
+                    com.screentrace.app.data.sync.SyncBackend.WEBDAV
+                }
             DevicePanelOverlay(
                 visible = showDevicePanel,
                 headerBottomPx = headerBottomPx,
                 reduceMotion = reduceMotion,
                 onDismiss = { showDevicePanel = false },
-                onListDevices = { viewModel.listCloudDevices(forceRefresh = false) },
-                onRefreshDevices = { viewModel.listCloudDevices(forceRefresh = true) },
-                onInspectDevice = { id -> viewModel.inspectCloudDevice(id) },
+                googleDriveConnected = googleDriveConnected,
+                selectedBackend = activePanelBackend,
+                onSelectBackend = { devicePanelBackend = it.name },
+                onListDevices = { viewModel.listCloudDevices(activePanelBackend, forceRefresh = false) },
+                onRefreshDevices = { viewModel.listCloudDevices(activePanelBackend, forceRefresh = true) },
+                onInspectDevice = { id -> viewModel.inspectCloudDevice(activePanelBackend, id) },
                 // CR-21 ②③：切换设备 / 合并到本机（与云同步页同一套逻辑）
                 currentDeviceId = currentDeviceId,
-                onSwitchDevice = { id -> viewModel.switchToDevice(id) },
-                onMergeDevice = { id -> viewModel.mergeDeviceIntoLocal(id) }
+                onSwitchDevice = { id -> viewModel.switchToDevice(activePanelBackend, id) },
+                onMergeDevice = { id -> viewModel.mergeDeviceIntoLocal(activePanelBackend, id) }
             )
 
             // ---- 14a 余项（v4）：分享长图实时预览页（全屏，盖住底栏，带柔和滑入/淡出过渡消除硬切闪烁）----
@@ -1650,6 +1748,9 @@ private fun DevicePanelOverlay(
     headerBottomPx: Float,
     reduceMotion: Boolean,
     onDismiss: () -> Unit,
+    googleDriveConnected: Boolean,
+    selectedBackend: com.screentrace.app.data.sync.SyncBackend,
+    onSelectBackend: (com.screentrace.app.data.sync.SyncBackend) -> Unit,
     onListDevices: suspend () -> SyncManager.DevicesResult,
     onRefreshDevices: suspend () -> SyncManager.DevicesResult,
     onInspectDevice: suspend (String) -> SyncManager.DownloadedBackup,
@@ -1700,11 +1801,40 @@ private fun DevicePanelOverlay(
                     onInspectDevice = onInspectDevice,
                     currentDeviceId = currentDeviceId,
                     onSwitchDevice = onSwitchDevice,
-                    onMergeDevice = onMergeDevice
+                    onMergeDevice = onMergeDevice,
+                    googleDriveConnected = googleDriveConnected,
+                    selectedBackend = selectedBackend,
+                    onSelectBackend = onSelectBackend
                 )
             }
         }
     }
+}
+
+private fun buildCloudSummary(
+    webdavLastAt: Long?,
+    webdavLastOk: Boolean?,
+    webdavLastMessage: String,
+    googleDriveConnected: Boolean,
+    googleDriveLastAt: Long?,
+    googleDriveLastOk: Boolean?,
+    googleDriveLastMessage: String
+): String {
+    val parts = mutableListOf<String>()
+    if (webdavLastAt != null) {
+        val st = webdavLastMessage.ifEmpty { if (webdavLastOk == true) "成功" else "失败" }
+        parts += "WebDAV：$st"
+    }
+    if (googleDriveConnected || googleDriveLastAt != null) {
+        val st = when {
+            googleDriveLastAt != null ->
+                googleDriveLastMessage.ifEmpty { if (googleDriveLastOk == true) "成功" else "失败" }
+            googleDriveConnected -> "已连接"
+            else -> "未连接"
+        }
+        parts += "Google Drive：$st"
+    }
+    return if (parts.isEmpty()) "未配置" else parts.joinToString(" · ")
 }
 
 /** 二级页层级深度：用于二级页互切（如 全部应用→应用详情、设置→应用分类/统计排除）判定推入还是返回方向。 */

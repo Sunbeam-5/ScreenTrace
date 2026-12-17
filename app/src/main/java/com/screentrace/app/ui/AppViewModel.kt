@@ -101,6 +101,11 @@ class AppViewModel(
     /** Phase 1B / P1-1：按后端类型路由的多云同步管理器映射；默认由单一 [sync] 推导以保持向后兼容。 */
     private val syncManagers: Map<SyncBackend, SyncManager> =
         sync?.let { mapOf(SyncBackend.WEBDAV to it) } ?: emptyMap(),
+    /** Phase 4：按后端隔离的设备切换与合并编排映射；默认由单一 [deviceOperations] 推导保持向后兼容。 */
+    private val deviceOperationsMap: Map<SyncBackend, DeviceOperations> =
+        deviceOperations?.let { mapOf(SyncBackend.WEBDAV to it) } ?: emptyMap(),
+    /** Phase 4（批 8b-2）：Google Drive OAuth 令牌管理器（单测可不传）。 */
+    private val googleDriveTokenManager: com.screentrace.app.data.sync.GoogleDriveTokenManager? = null,
     /** Phase 2（P1-3）：冷启动数据库维护协调器；当维护实际改写库数据时自动刷新界面。 */
     private val startupMaintenance: com.screentrace.app.data.StartupMaintenance? = null,
     /** 批 14b（§5.11）：AI API Key 凭据与多协议接口适配器（单测可注入假实现）。 */
@@ -120,6 +125,13 @@ class AppViewModel(
             syncManagers + (SyncBackend.WEBDAV to sync)
         } else {
             syncManagers
+        }
+
+    private val resolvedDeviceOperationsMap: Map<SyncBackend, DeviceOperations> =
+        if (deviceOperations != null && SyncBackend.WEBDAV !in deviceOperationsMap) {
+            deviceOperationsMap + (SyncBackend.WEBDAV to deviceOperations)
+        } else {
+            deviceOperationsMap
         }
 
     private var lastObservedToday: LocalDate = todayProvider()
@@ -294,13 +306,15 @@ class AppViewModel(
         settings = settings,
         backups = backups,
         syncManagers = resolvedSyncManagers,
-        deviceOperations = deviceOperations,
+        deviceOperationsMap = resolvedDeviceOperationsMap,
         syncCredentials = syncCredentials,
+        googleDriveTokenManager = googleDriveTokenManager,
         backupPassphrase = backupPassphrase,
         pulls = pulls,
         onUpdateCoverage = { pullDiagnostics.updateCoverage(it) },
         onReloadAll = { loadAll() },
-        onDeviceSwitched = ::handleDeviceSwitched
+        onDeviceSwitched = ::handleDeviceSwitched,
+        onNotice = ::showNotice
     )
 
     private val posterBuilder = PosterDataBuilder(
@@ -360,6 +374,16 @@ class AppViewModel(
     val syncLastMessage: State<String> get() = backupSync.syncLastMessage
     val webdavPasswordSaved: State<Boolean> get() = backupSync.webdavPasswordSaved
     val webdavPassphraseSaved: State<Boolean> get() = backupSync.webdavPassphraseSaved
+    val googleDriveClientId: State<String> get() = backupSync.googleDriveClientId
+    val googleDriveAccountEmail: State<String> get() = backupSync.googleDriveAccountEmail
+    val googleDriveConnected: State<Boolean> get() = backupSync.googleDriveConnected
+    val googleDrivePassphraseSaved: State<Boolean> get() = backupSync.googleDrivePassphraseSaved
+    val googleDriveFrequency: State<SyncFrequency> get() = backupSync.googleDriveFrequency
+    val googleDriveWifiOnly: State<Boolean> get() = backupSync.googleDriveWifiOnly
+    val googleDriveLastAt: State<Long?> get() = backupSync.googleDriveLastAt
+    val googleDriveLastOk: State<Boolean?> get() = backupSync.googleDriveLastOk
+    val googleDriveLastMessage: State<String> get() = backupSync.googleDriveLastMessage
+    val googleDriveAuthBusy: State<Boolean> get() = backupSync.googleDriveAuthBusy
     val deviceNickname: State<String> get() = backupSync.deviceNickname
     val deviceIdShort: State<String> get() = backupSync.deviceIdShort
     val currentDeviceId: State<String> get() = backupSync.currentDeviceId
@@ -1028,9 +1052,30 @@ class AppViewModel(
 
     fun setWebdavPassphrase(passphrase: String) = backupSync.setWebdavPassphrase(passphrase)
 
-    fun setSyncFrequency(frequency: SyncFrequency) = backupSync.setSyncFrequency(frequency)
+    fun setSyncFrequency(frequency: SyncFrequency) =
+        backupSync.setSyncFrequency(SyncBackend.WEBDAV, frequency)
 
-    fun setSyncWifiOnly(enabled: Boolean) = backupSync.setSyncWifiOnly(enabled)
+    fun setSyncFrequency(backend: SyncBackend, frequency: SyncFrequency) =
+        backupSync.setSyncFrequency(backend, frequency)
+
+    fun setSyncWifiOnly(enabled: Boolean) =
+        backupSync.setSyncWifiOnly(SyncBackend.WEBDAV, enabled)
+
+    fun setSyncWifiOnly(backend: SyncBackend, enabled: Boolean) =
+        backupSync.setSyncWifiOnly(backend, enabled)
+
+    fun setGoogleDriveClientId(clientId: String) =
+        backupSync.setGoogleDriveClientId(clientId)
+
+    fun setGoogleDrivePassphrase(passphrase: String) =
+        backupSync.setGoogleDrivePassphrase(passphrase)
+
+    fun prepareGoogleDriveAuth(
+        clientId: String
+    ): com.screentrace.app.data.sync.GoogleDriveTokenManager.AuthStartResult =
+        backupSync.prepareGoogleDriveAuth(clientId)
+
+    suspend fun disconnectGoogleDrive() = backupSync.disconnectGoogleDrive()
 
     suspend fun testCloudConnection(): SyncResult =
         backupSync.testCloudConnection(SyncBackend.WEBDAV)
@@ -1082,22 +1127,22 @@ class AppViewModel(
     suspend fun setDeviceNickname(value: String) = backupSync.setDeviceNickname(value)
 
     suspend fun listCloudDevices(forceRefresh: Boolean = false): SyncManager.DevicesResult =
-        backupSync.listCloudDevices(forceRefresh = forceRefresh, backend = SyncBackend.WEBDAV)
+        backupSync.listCloudDevices(backend = SyncBackend.WEBDAV, forceRefresh = forceRefresh)
 
     suspend fun listCloudDevices(
         backend: SyncBackend,
         forceRefresh: Boolean = false
     ): SyncManager.DevicesResult =
-        backupSync.listCloudDevices(forceRefresh = forceRefresh, backend = backend)
+        backupSync.listCloudDevices(backend = backend, forceRefresh = forceRefresh)
 
     suspend fun inspectCloudDevice(
         deviceId: String,
         forceRefresh: Boolean = false
     ): SyncManager.DownloadedBackup =
         backupSync.inspectCloudDevice(
+            backend = SyncBackend.WEBDAV,
             deviceId = deviceId,
-            forceRefresh = forceRefresh,
-            backend = SyncBackend.WEBDAV
+            forceRefresh = forceRefresh
         )
 
     suspend fun inspectCloudDevice(
@@ -1106,12 +1151,16 @@ class AppViewModel(
         forceRefresh: Boolean = false
     ): SyncManager.DownloadedBackup =
         backupSync.inspectCloudDevice(
+            backend = backend,
             deviceId = deviceId,
-            forceRefresh = forceRefresh,
-            backend = backend
+            forceRefresh = forceRefresh
         )
 
-    suspend fun switchToDevice(deviceId: String): String = backupSync.switchToDevice(deviceId)
+    suspend fun switchToDevice(deviceId: String): String =
+        backupSync.switchToDevice(deviceId, SyncBackend.WEBDAV)
+
+    suspend fun switchToDevice(backend: SyncBackend, deviceId: String): String =
+        backupSync.switchToDevice(deviceId, backend)
 
     private suspend fun handleDeviceSwitched(deviceId: String): String {
         val today = todayProvider()
@@ -1148,7 +1197,10 @@ class AppViewModel(
     }
 
     suspend fun mergeDeviceIntoLocal(deviceId: String): String =
-        backupSync.mergeDeviceIntoLocal(deviceId)
+        backupSync.mergeDeviceIntoLocal(deviceId, SyncBackend.WEBDAV)
+
+    suspend fun mergeDeviceIntoLocal(backend: SyncBackend, deviceId: String): String =
+        backupSync.mergeDeviceIntoLocal(deviceId, backend)
 
     suspend fun buildBackupJson(
         appVersion: String,
