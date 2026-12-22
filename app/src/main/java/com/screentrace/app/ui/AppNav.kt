@@ -461,9 +461,9 @@ fun AppNav(
         showDevicePanel = false
         showSharePoster = false
         when (launchDebugRoute) {
-            DebugLaunchRoute.TODAY -> viewModel.selectMain(AppPage.Today)
-            DebugLaunchRoute.STATS -> viewModel.selectMain(AppPage.Stats)
-            DebugLaunchRoute.CALENDAR -> viewModel.selectMain(AppPage.Calendar)
+            DebugLaunchRoute.TODAY -> viewModel.returnToMain(AppPage.Today)
+            DebugLaunchRoute.STATS -> viewModel.returnToMain(AppPage.Stats)
+            DebugLaunchRoute.CALENDAR -> viewModel.returnToMain(AppPage.Calendar)
             DebugLaunchRoute.SETTINGS_HOME -> viewModel.openSettings()
             DebugLaunchRoute.SETTINGS_DATA -> {
                 viewModel.openSettings()
@@ -500,13 +500,13 @@ fun AppNav(
                 showSharePoster = true
             }
             DebugLaunchRoute.DATE_SHEET -> {
-                viewModel.selectMain(AppPage.Stats)
+                viewModel.returnToMain(AppPage.Stats)
                 kotlinx.coroutines.delay(150L)
                 dateSheetMode = DateSheetMode.RANGE.name
                 showDateSheet = true
             }
             DebugLaunchRoute.DATE_SHEET_DAY -> {
-                viewModel.selectMain(AppPage.Today)
+                viewModel.returnToMain(AppPage.Today)
                 kotlinx.coroutines.delay(150L)
                 dateSheetMode = DateSheetMode.DAY.name
                 showDateSheet = true

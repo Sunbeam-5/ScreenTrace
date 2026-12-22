@@ -215,8 +215,10 @@ class AppViewModel(
     private val _themeVariant = mutableStateOf(ThemeVariant.MINT)
     val themeVariant: State<ThemeVariant> = _themeVariant
 
+    private val initialAppLanguage = initialLanguage
     private val _appLanguage = mutableStateOf(initialLanguage)
     val appLanguage: State<com.screentrace.app.data.prefs.AppLanguage> = _appLanguage
+    private var languageExplicitlySet = false
 
     private val _themeMode = mutableStateOf(ThemeMode.SYSTEM)
     val themeMode: State<ThemeMode> = _themeMode
@@ -569,8 +571,19 @@ class AppViewModel(
         }
         viewModelScope.launch {
             runCatching {
-                store.appLanguage.collect {
-                    _appLanguage.value = it
+                var firstEmission = true
+                store.appLanguage.collect { stored ->
+                    val isFirst = firstEmission
+                    firstEmission = false
+                    if (languageExplicitlySet) return@collect
+                    if (isFirst &&
+                        stored == com.screentrace.app.data.prefs.AppLanguage.SYSTEM &&
+                        initialAppLanguage != com.screentrace.app.data.prefs.AppLanguage.SYSTEM
+                    ) {
+                        persist { it.setAppLanguage(initialAppLanguage) }
+                        return@collect
+                    }
+                    _appLanguage.value = stored
                     assistant.refreshWelcomeIfEmpty()
                 }
             }
@@ -919,9 +932,12 @@ class AppViewModel(
     // ---- 主题与目标 ----
 
     fun setAppLanguage(language: com.screentrace.app.data.prefs.AppLanguage) {
-        if (language == _appLanguage.value) return
+        val changed = language != _appLanguage.value
+        languageExplicitlySet = true
         _appLanguage.value = language
-        assistant.refreshWelcomeIfEmpty()
+        if (changed) {
+            assistant.refreshWelcomeIfEmpty()
+        }
         persist { it.setAppLanguage(language) }
         onLanguageChanged?.invoke(language)
     }

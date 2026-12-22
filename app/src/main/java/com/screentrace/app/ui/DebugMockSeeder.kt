@@ -230,12 +230,18 @@ object DebugMockSeeder {
 
             // 最近 14 天生成解锁与通知事件明细
             if (offset < EVENT_DAYS) {
-                val maxTs = if (offset == 0) (nowMs - 60_000L).coerceAtLeast(dayStartMs + 10_000L)
+                val maxTs = if (offset == 0) (nowMs - 60_000L).coerceAtLeast(dayStartMs + 60_000L)
                 else dayStartMs + 23L * 3600_000L + 50L * 60_000L
-                val eventSpanMs = (maxTs - (dayStartMs + 8L * 3600_000L)).coerceAtLeast(60_000L)
+                val preferredStartMs = dayStartMs + 8L * 3600_000L
+                val eventStartMs = if (preferredStartMs < maxTs) {
+                    preferredStartMs
+                } else {
+                    (maxTs - 4L * 3600_000L).coerceAtLeast(dayStartMs)
+                }
+                val eventSpanMs = (maxTs - eventStartMs).coerceAtLeast(1_000L)
 
                 for (i in 0 until unlockCount) {
-                    val ts = dayStartMs + 8L * 3600_000L + (eventSpanMs * i) / unlockCount.coerceAtLeast(1)
+                    val ts = eventStartMs + (eventSpanMs * i) / unlockCount.coerceAtLeast(1)
                     if (ts <= maxTs) {
                         unlocks += UnlockEventEntity(
                             occurredAtMs = ts,
@@ -248,7 +254,7 @@ object DebugMockSeeder {
                 val interruptions = (42 + ((offset * 19) % 58))
                 for (i in 0 until interruptions) {
                     val app = notifyApps[(i + offset) % notifyApps.size]
-                    val ts = dayStartMs + 8L * 3600_000L + (eventSpanMs * i) / interruptions.coerceAtLeast(1)
+                    val ts = eventStartMs + (eventSpanMs * i) / interruptions.coerceAtLeast(1)
                     if (ts <= maxTs) {
                         notifications += NotificationEventEntity(
                             occurredAtMs = ts,

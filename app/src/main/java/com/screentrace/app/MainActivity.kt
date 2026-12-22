@@ -68,12 +68,12 @@ class MainActivity : ComponentActivity() {
             isDebug = true
         )
         if (debugLang != null) {
-            intent.removeExtra(DebugLaunchRoute.EXTRA_DEBUG_LANG)
             if (AppLocale.readSaved(applicationContext) != debugLang) {
                 AppLocale.saveSync(applicationContext, debugLang)
                 recreate()
                 return true
             }
+            intent.removeExtra(DebugLaunchRoute.EXTRA_DEBUG_LANG)
             pendingDebugLanguage.value = debugLang
         }
         val debugRoute = DebugLaunchRoute.parseRoute(

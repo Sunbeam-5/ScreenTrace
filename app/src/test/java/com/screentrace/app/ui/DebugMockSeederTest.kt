@@ -40,6 +40,24 @@ class DebugMockSeederTest {
     }
 
     @Test
+    fun `buildDataset generates today unlock and notification events before 8am`() {
+        val zone = ZoneId.of("UTC")
+        val today = LocalDate.of(2026, 12, 22)
+        val dayStartMs = today.atStartOfDay(zone).toInstant().toEpochMilli()
+        val nowMs = today.atTime(7, 15).atZone(zone).toInstant().toEpochMilli()
+        val deviceId = "emu-early-device"
+
+        val ds = DebugMockSeeder.buildDataset(today, nowMs, deviceId, zone)
+        val todayUnlocks = ds.unlocks.filter { it.occurredAtMs in dayStartMs..nowMs }
+        val todayNotifs = ds.notifications.filter { it.occurredAtMs in dayStartMs..nowMs }
+
+        assertTrue("Expected non-empty today unlocks before 8am", todayUnlocks.isNotEmpty())
+        assertTrue("Expected non-empty today notifications before 8am", todayNotifs.isNotEmpty())
+        assertTrue(todayUnlocks.all { it.occurredAtMs in dayStartMs..nowMs })
+        assertTrue(todayNotifs.all { it.occurredAtMs in dayStartMs..nowMs })
+    }
+
+    @Test
     fun `parseSeedMock is strictly disabled in release mode`() {
         assertFalse(DebugLaunchRoute.parseSeedMock(true, isDebug = false))
         assertFalse(DebugLaunchRoute.parseSeedMock(false, isDebug = false))
