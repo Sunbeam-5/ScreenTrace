@@ -140,6 +140,7 @@ fun AssistantScreen(
         )
         AssistantChatBody(
             messages = messages,
+            onlineReady = onlineReady,
             busy = busy,
             quickPrompts = quickPrompts,
             includeAppNames = includeAppNames,
@@ -172,6 +173,7 @@ internal fun AssistantChatBody(
     onOpenAiSettings: () -> Unit,
     onBuildOfflinePrompt: suspend (String) -> String,
     onNotice: (String) -> Unit = {},
+    onlineReady: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalFreshPalette.current
@@ -196,6 +198,40 @@ internal fun AssistantChatBody(
     }
 
     Column(modifier = modifier.fillMaxSize()) {
+        if (!onlineReady) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 600.dp)
+                    .align(Alignment.CenterHorizontally)
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                Row(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(palette.primaryContainer.copy(alpha = 0.72f))
+                        .clickable(onClick = onOpenAiSettings)
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(palette.primary)
+                    )
+                    Text(
+                        text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.assistant_offline_pill),
+                        style = FreshType.label,
+                        color = palette.onPrimaryContainer,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
 
         LazyColumn(
             state = listState,

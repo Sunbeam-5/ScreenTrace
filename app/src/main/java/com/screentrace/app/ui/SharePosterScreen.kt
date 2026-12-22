@@ -187,6 +187,10 @@ fun SharePosterScreen(
         backgroundMode = backgroundMode
     )
 
+    val previewScrollState = rememberScrollState()
+    LaunchedEffect(range) {
+        previewScrollState.scrollTo(0)
+    }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -257,7 +261,7 @@ fun SharePosterScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
+                        .verticalScroll(previewScrollState)
                         .padding(vertical = 16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
@@ -378,6 +382,8 @@ fun SharePosterScreen(
                             label = stringResource(module.labelRes()),
                             checked = checked,
                             onToggle = { on ->
+                                // B-08：至少保留 1 个模块，防止预览区塌陷为空白
+                                if (!on && selectedModules.size <= 1) return@TogglePillChip
                                 selectedModules = if (on) {
                                     selectedModules + module
                                 } else {

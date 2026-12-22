@@ -251,7 +251,12 @@ fun SettingsScreen(
         String,
         String?,
         com.screentrace.app.data.ai.AiApiProtocol
-    ) -> Unit = { _, _, _ -> }
+    ) -> Unit = { _, _, _ -> },
+    /** F-02：轻量 GitHub Releases 检查更新（默认关闭自动检查）。 */
+    autoCheckUpdate: Boolean = false,
+    onAutoCheckUpdateChange: (Boolean) -> Unit = {},
+    updateStatus: AppViewModel.UpdateUiStatus = AppViewModel.UpdateUiStatus.IDLE,
+    onCheckForUpdates: () -> Unit = {}
 ) {
     val reduceMotion = com.screentrace.app.uikit.rememberReduceMotion()
     androidx.compose.animation.AnimatedContent(
@@ -304,6 +309,10 @@ fun SettingsScreen(
             )
     } else when (activeCategory) {
         SettingsCategory.DATA -> {
+            PermissionHealthBanner(
+                checkNotifications = false,
+                checkBattery = true
+            )
             GoalGroup(
                 dailyGoalMin = dailyGoalMin,
                 onDailyGoalChange = onDailyGoalChange,
@@ -345,6 +354,10 @@ fun SettingsScreen(
         }
 
         SettingsCategory.REMINDERS -> {
+            PermissionHealthBanner(
+                checkNotifications = true,
+                checkBattery = true
+            )
             ReminderGroup(
                 weeklyEnabled = weeklyReminderEnabled,
                 onWeeklyChange = onWeeklyReminderChange,
@@ -427,7 +440,13 @@ fun SettingsScreen(
                 onRefreshStatuses = onRefreshStatuses,
                 onNotice = onNotice
             )
-            AboutGroup(coverage = coverage, appVersion = appVersion)
+            AboutGroup(
+                appVersion = appVersion,
+                autoCheckUpdate = autoCheckUpdate,
+                onAutoCheckUpdateChange = onAutoCheckUpdateChange,
+                updateStatus = updateStatus,
+                onCheckForUpdates = onCheckForUpdates
+            )
         }
     }
     }
@@ -1990,7 +2009,13 @@ private fun DiagnosticMetricTile(
 // ---------------------------------------------------------------- 关于（品牌卡片 + 折叠 FAQ）
 
 @Composable
-private fun AboutGroup(coverage: HistoryCoverage?, appVersion: String) {
+private fun AboutGroup(
+    appVersion: String,
+    autoCheckUpdate: Boolean = false,
+    onAutoCheckUpdateChange: (Boolean) -> Unit = {},
+    updateStatus: AppViewModel.UpdateUiStatus = AppViewModel.UpdateUiStatus.IDLE,
+    onCheckForUpdates: () -> Unit = {}
+) {
     val palette = LocalFreshPalette.current
     var showPrivacyPolicy by remember { mutableStateOf(false) }
 
@@ -2030,7 +2055,11 @@ private fun AboutGroup(coverage: HistoryCoverage?, appVersion: String) {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(text = "屏迹 ScreenTrace", style = FreshType.sectionTitle, color = palette.onSurface)
+                    Text(
+                        text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.about_brand_title),
+                        style = FreshType.sectionTitle,
+                        color = palette.onSurface
+                    )
                     Box(
                         modifier = Modifier
                             .clip(CircleShape)
@@ -2041,16 +2070,59 @@ private fun AboutGroup(coverage: HistoryCoverage?, appVersion: String) {
                     }
                 }
                 Text(
-                    text = "本地优先 · 开源透明的屏幕时间记录",
+                    text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.about_brand_subtitle),
                     style = FreshType.label,
                     color = palette.onSurfaceVariant
                 )
             }
         }
         FreshDivider()
+        val updateValue = when (updateStatus) {
+            AppViewModel.UpdateUiStatus.CHECKING ->
+                androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.update_status_checking)
+            AppViewModel.UpdateUiStatus.UP_TO_DATE ->
+                androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.update_status_up_to_date)
+            AppViewModel.UpdateUiStatus.AVAILABLE ->
+                androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.update_status_available)
+            AppViewModel.UpdateUiStatus.ERROR ->
+                androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.update_status_error)
+            AppViewModel.UpdateUiStatus.IDLE -> "v$appVersion"
+        }
         ActionRow(
-            label = "隐私政策与开源说明",
-            value = "查看",
+            label = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.update_check_row_title),
+            value = updateValue,
+            onClick = { if (updateStatus != AppViewModel.UpdateUiStatus.CHECKING) onCheckForUpdates() }
+        )
+        FreshDivider()
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.update_auto_check_title),
+                    style = FreshType.body,
+                    color = palette.onSurface
+                )
+                Text(
+                    text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.update_auto_check_desc),
+                    style = FreshType.label,
+                    color = palette.onSurfaceVariant
+                )
+            }
+            FreshSwitch(
+                checked = autoCheckUpdate,
+                onCheckedChange = onAutoCheckUpdateChange
+            )
+        }
+        FreshDivider()
+        ActionRow(
+            label = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.about_privacy_row_title),
+            value = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.about_privacy_row_value),
             onClick = { showPrivacyPolicy = true }
         )
     }

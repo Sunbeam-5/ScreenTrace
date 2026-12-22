@@ -922,4 +922,27 @@
     <string name="collect_action_diagnostics">查看诊断</string>
     <string name="collect_action_retry">重试</string>
     <string name="collect_action_pull_now">立即拉取</string>
+
+    <!-- Batch D2：B-13 助手离线胶囊、F-02 轻量检查更新、F-03 系统权限巡检、关于页收口 -->
+    <string name="assistant_offline_pill">本地离线分析 · 去配置云端 AI</string>
+    <string name="about_brand_title">屏迹 ScreenTrace</string>
+    <string name="about_brand_subtitle">本地优先 · 开源透明的屏幕时间记录</string>
+    <string name="about_privacy_row_title">隐私政策与开源说明</string>
+    <string name="about_privacy_row_value">查看</string>
+    <string name="update_check_row_title">检查更新</string>
+    <string name="update_status_checking">检查中…</string>
+    <string name="update_status_up_to_date">已是最新</string>
+    <string name="update_status_available">发现新版</string>
+    <string name="update_status_error">检查失败</string>
+    <string name="update_auto_check_title">启动时自动检查更新</string>
+    <string name="update_auto_check_desc">默认关闭；开启后冷启动每 24 小时最多检查一次</string>
+    <string name="update_dialog_title">发现新版本 %1$s</string>
+    <string name="update_dialog_no_notes">暂无更新说明，可前往 Release 页面查看详情。</string>
+    <string name="update_dialog_download">前往下载</string>
+    <string name="update_dialog_later">稍后提醒</string>
+    <string name="update_dialog_ignore">忽略此版本</string>
+    <string name="perm_health_title">后台与提醒权限巡检</string>
+    <string name="perm_health_notif_desc">未开启通知权限，周期总结与断连提醒可能无法送达</string>
+    <string name="perm_health_battery_desc">未豁免电池优化，后台定时拉取与提醒可能被系统延迟</string>
+    <string name="perm_health_action_fix">去开启</string>
 </resources>

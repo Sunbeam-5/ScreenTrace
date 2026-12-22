@@ -702,6 +702,19 @@ class SettingsStore(
     suspend fun setAiPrivacyConfirmed(confirmed: Boolean) =
         dataStore.edit { it[AI_PRIVACY_CONFIRMED] = confirmed }
 
+    // F-02：检查更新配置（默认关闭，严格遵守零静默联网红线）
+    val autoCheckUpdate: Flow<Boolean> = dataStore.data.map { it[AUTO_CHECK_UPDATE] ?: false }
+    suspend fun setAutoCheckUpdate(enabled: Boolean) =
+        dataStore.edit { it[AUTO_CHECK_UPDATE] = enabled }
+
+    val lastUpdateCheckAtMs: Flow<Long> = dataStore.data.map { it[LAST_UPDATE_CHECK_AT_MS] ?: 0L }
+    suspend fun setLastUpdateCheckAtMs(timestampMs: Long) =
+        dataStore.edit { it[LAST_UPDATE_CHECK_AT_MS] = timestampMs }
+
+    val ignoredUpdateTag: Flow<String> = dataStore.data.map { it[IGNORED_UPDATE_TAG].orEmpty() }
+    suspend fun setIgnoredUpdateTag(tag: String) =
+        dataStore.edit { it[IGNORED_UPDATE_TAG] = tag.trim() }
+
     companion object {
         /** §5.8 设置默认值：每日目标 240 分钟（与 AppViewModel.DEFAULT_GOAL_MIN 一致）。 */
         const val DEFAULT_GOAL_MIN = 240
@@ -770,6 +783,10 @@ class SettingsStore(
         private val AI_ANALYSIS_STYLE = stringPreferencesKey("ai_analysis_style")
         private val AI_CUSTOM_INSTRUCTION = stringPreferencesKey("ai_custom_instruction")
         private val AI_PRIVACY_CONFIRMED = booleanPreferencesKey("ai_privacy_confirmed")
+        // F-02：检查更新（默认关闭）
+        private val AUTO_CHECK_UPDATE = booleanPreferencesKey("auto_check_update")
+        private val LAST_UPDATE_CHECK_AT_MS = androidx.datastore.preferences.core.longPreferencesKey("last_update_check_at_ms")
+        private val IGNORED_UPDATE_TAG = stringPreferencesKey("ignored_update_tag")
     }
 }
 

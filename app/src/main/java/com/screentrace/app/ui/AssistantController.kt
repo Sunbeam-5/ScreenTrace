@@ -192,15 +192,16 @@ internal class AssistantController(
         streamJob = null
         active?.cancel()
         _busy.value = false
-        _messages.value = _messages.value.map { msg ->
+        _messages.value = _messages.value.mapNotNull { msg ->
             if (!msg.isStreaming) {
                 msg
+            } else if (msg.text.isBlank()) {
+                // B-13：未输出任何内容时直接移除空占位气泡
+                null
             } else {
-                val fallback = msg.text.ifBlank {
-                    if (appLanguageProvider().isEnglish()) "Generation stopped" else "已停止生成"
-                }
+                val stoppedTag = if (appLanguageProvider().isEnglish()) "\n\n(Stopped)" else "\n\n（已停止）"
                 msg.copy(
-                    text = fallback,
+                    text = msg.text + stoppedTag,
                     isStreaming = false,
                     isThinking = false
                 )

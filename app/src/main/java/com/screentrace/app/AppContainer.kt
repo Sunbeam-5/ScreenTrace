@@ -168,7 +168,10 @@ class AppContainer(context: Context) {
     val googleDriveTokenManager by lazy {
         com.screentrace.app.data.sync.GoogleDriveTokenManager(
             credentials = syncCredentials,
-            clientIdProvider = { settings.googleDriveClientId.first() }
+            clientIdProvider = {
+                settings.googleDriveClientId.first()
+                    .ifBlank { BuildConfig.GOOGLE_DRIVE_CLIENT_ID }
+            }
         )
     }
 

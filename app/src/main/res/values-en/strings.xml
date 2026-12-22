@@ -922,4 +922,27 @@
     <string name="collect_action_diagnostics">Diagnostics</string>
     <string name="collect_action_retry">Retry</string>
     <string name="collect_action_pull_now">Pull now</string>
+
+    <!-- Batch D2: B-13 offline pill, F-02 update checker, F-03 permission health banner, About localization -->
+    <string name="assistant_offline_pill">Offline mode · Set up cloud AI</string>
+    <string name="about_brand_title">ScreenTrace</string>
+    <string name="about_brand_subtitle">Local-first · Open-source screen time tracker</string>
+    <string name="about_privacy_row_title">Privacy &amp; Open Source</string>
+    <string name="about_privacy_row_value">View</string>
+    <string name="update_check_row_title">Check for Updates</string>
+    <string name="update_status_checking">Checking…</string>
+    <string name="update_status_up_to_date">Up to date</string>
+    <string name="update_status_available">New version</string>
+    <string name="update_status_error">Check failed</string>
+    <string name="update_auto_check_title">Auto-check on startup</string>
+    <string name="update_auto_check_desc">Off by default; checks at most once every 24h when enabled</string>
+    <string name="update_dialog_title">New version %1$s</string>
+    <string name="update_dialog_no_notes">No release notes provided. Visit the release page for details.</string>
+    <string name="update_dialog_download">Go to Download</string>
+    <string name="update_dialog_later">Remind Later</string>
+    <string name="update_dialog_ignore">Ignore Version</string>
+    <string name="perm_health_title">Permission &amp; Battery Check</string>
+    <string name="perm_health_notif_desc">Notifications are disabled; period summaries and alerts may not appear</string>
+    <string name="perm_health_battery_desc">Battery optimization is on; background pulls and reminders may be delayed</string>
+    <string name="perm_health_action_fix">Fix</string>
 </resources>

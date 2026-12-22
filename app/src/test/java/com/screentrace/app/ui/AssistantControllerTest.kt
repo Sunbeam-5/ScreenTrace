@@ -262,6 +262,8 @@ class AssistantControllerTest {
             advanceUntilIdle()
             assertFalse(controller.busy.value)
             assertFalse(controller.messages.value.last().isStreaming)
+            // B-13: empty streaming placeholder bubble is removed rather than left blank
+            assertEquals(AssistantMsgRole.USER, controller.messages.value.last().role)
         } finally {
             Dispatchers.resetMain()
         }

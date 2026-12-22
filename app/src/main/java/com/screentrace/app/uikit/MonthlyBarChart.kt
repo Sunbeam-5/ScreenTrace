@@ -213,12 +213,8 @@ fun MonthlyBarChart(
 /** 细柱宽度：12 根柱时可读性优先，但不超过槽宽的 55%。 */
 private fun barWidthFor(slotDp: Float): Float = (slotDp * 0.55f).coerceIn(6f, 28f)
 
-/** 刻度文案：与 CapsuleBarChart 的 axisLabel 同规则（整点小时 / 分钟）。 */
-private fun axisLabelOf(minutes: Int): String = when {
-    minutes <= 0 -> "0"
-    minutes % 60 == 0 -> "${minutes / 60}h"
-    else -> "${minutes}m"
-}
+/** 刻度文案：与 CapsuleBarChart 共用 ChartAxisFormat（B-06）。 */
+private fun axisLabelOf(minutes: Int): String = ChartAxisFormat.formatMinutes(minutes)
 
 /**
  * 月份标签层：把「1月」「6月」「12月」按槽心摆放并夹在边界内。

@@ -117,7 +117,9 @@ fun SelectableMonthGrid(
     modifier: Modifier = Modifier,
     cellSize: Dp = 40.dp,
     gap: Dp = 4.dp,
-    today: LocalDate = LocalDate.now()
+    today: LocalDate = LocalDate.now(),
+    /** B-10：单日模式下禁用无记录且非今天的日期，并降透明度至 0.38f。 */
+    disableUnrecorded: Boolean = false
 ) {
     val palette = LocalFreshPalette.current
     val view = LocalView.current
@@ -254,9 +256,10 @@ fun SelectableMonthGrid(
                     Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
                         week.forEach { cell ->
                             val isFuture = cell.date.isAfter(today)
-                            val selectable = cell.inMonth && !isFuture
                             val isToday = cell.date == today
                             val hasRecord = cell.inMonth && cell.date in recordedDates
+                            val unrecordedBlocked = disableUnrecorded && !isRangeMode && !hasRecord && !isToday
+                            val selectable = cell.inMonth && !isFuture && !unrecordedBlocked
 
                             val isStart = selectable && selectedStart != null && cell.date == selectedStart
                             val isEnd = selectable && isRangeMode && selectedEnd != null && cell.date == selectedEnd
@@ -282,6 +285,7 @@ fun SelectableMonthGrid(
 
                             val textColor = when {
                                 !cell.inMonth || isFuture -> palette.onSurfaceVariant.copy(alpha = 0.35f)
+                                unrecordedBlocked -> palette.onSurfaceVariant.copy(alpha = 0.38f)
                                 isEndpoint -> palette.onPrimary
                                 isInRange -> palette.onPrimaryContainer
                                 else -> palette.onSurface

@@ -32,6 +32,12 @@ android {
         System.getenv(envKey)?.takeIf { it.isNotBlank() }
             ?: keystoreProps.getProperty(propKey)?.takeIf { it.isNotBlank() }
 
+    // F-01 钩子预留（v1.2.0 默认空串，待 v1.3.0 完成 GCP OAuth 审核后注入正式 Client ID）
+    val googleDriveClientId = (signingValue("SCREENTRACE_GOOGLE_DRIVE_CLIENT_ID", "googleDriveClientId") ?: "")
+        .replace("\\", "\\\\")
+        .replace("\"", "\\\"")
+    defaultConfig.buildConfigField("String", "GOOGLE_DRIVE_CLIENT_ID", "\"$googleDriveClientId\"")
+
     val releaseStorePath = signingValue("SCREENTRACE_KEYSTORE_PATH", "storeFile")
     val releaseStorePassword = signingValue("SCREENTRACE_KEYSTORE_PASSWORD", "storePassword")
     val releaseKeyAlias = signingValue("SCREENTRACE_KEY_ALIAS", "keyAlias")

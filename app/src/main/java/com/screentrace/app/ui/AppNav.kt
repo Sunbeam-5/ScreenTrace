@@ -33,7 +33,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
@@ -373,6 +375,9 @@ fun AppNav(
     val assistantModeSubtitle = viewModel.assistantModeSubtitle
     val assistantQuickPrompts = viewModel.assistantQuickPrompts
     val assistantHasConversation = viewModel.assistantHasConversation
+    val autoCheckUpdate by viewModel.autoCheckUpdate
+    val updateStatus by viewModel.updateStatus
+    val availableUpdate by viewModel.availableUpdate
 
     // 云端恢复流在 CloudSyncScreen 二级页内（复用同一个 RestoreSheet）
 
@@ -399,6 +404,11 @@ fun AppNav(
     // 向导第 2 步要显示真实授权状态，进向导时就探一次
     LaunchedEffect(onboardingDone) {
         if (onboardingDone == false) viewModel.refreshChannelStatuses()
+    }
+
+    // F-02：冷启动检查更新（严格默认关闭，开启后 24h 冷却静默检测一次）
+    LaunchedEffect(Unit) {
+        viewModel.maybeAutoCheckUpdatesOnLaunch()
     }
 
     // U-04：切换页面时自动清理非拉取错误类的页面级提示，杜绝跨页残留
@@ -1239,6 +1249,7 @@ fun AppNav(
                         if (detail is AppPage.Assistant) {
                             AssistantChatBody(
                                 messages = assistantMessages,
+                                onlineReady = assistantOnlineReady,
                                 busy = assistantBusy,
                                 quickPrompts = assistantQuickPrompts,
                                 includeAppNames = aiIncludeAppNames,
@@ -1384,7 +1395,11 @@ fun AppNav(
                                     onSaveAiConfig = viewModel::saveAiConfig,
                                     onClearAiApiKey = viewModel::clearAiApiKey,
                                     onTestAiConnection = viewModel::testAiConnection,
-                                    onFetchAiModels = viewModel::fetchAiModels
+                                    onFetchAiModels = viewModel::fetchAiModels,
+                                    autoCheckUpdate = autoCheckUpdate,
+                                    onAutoCheckUpdateChange = viewModel::setAutoCheckUpdate,
+                                    updateStatus = updateStatus,
+                                    onCheckForUpdates = { viewModel.checkForUpdatesManual(appVersion) }
                                 )
                                 is AppPage.CloudSync -> CloudSyncScreen(
                                     webdavUrl = webdavUrl,
@@ -1509,7 +1524,8 @@ fun AppNav(
                                     onSetCategory = viewModel::setAppCategory,
                                     onSetCustomCategory = viewModel::setAppCustomCategory,
                                     onSetExcluded = viewModel::setPackageExcluded,
-                                    onRetry = { viewModel.loadAppDetail(detail.pkg, appDetailDays) }
+                                    onRetry = { viewModel.loadAppDetail(detail.pkg, appDetailDays) },
+                                    anchorDate = detail.anchorDate
                                 )
                                 is AppPage.UnlockDetail -> UnlockDetailScreen(
                                     state = unlockDetail,
@@ -1744,6 +1760,83 @@ fun AppNav(
                     onDismiss = { showWallpaperEditor = false }
                 )
             }
+        }
+
+        availableUpdate?.let { release ->
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = viewModel::dismissAvailableUpdate,
+                title = {
+                    Text(
+                        text = androidx.compose.ui.res.stringResource(
+                            com.screentrace.app.R.string.update_dialog_title,
+                            release.tagName
+                        ),
+                        style = com.screentrace.app.theme.FreshType.sectionTitle,
+                        color = palette.onSurface
+                    )
+                },
+                text = {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = release.releaseNotes.ifBlank {
+                                androidx.compose.ui.res.stringResource(
+                                    com.screentrace.app.R.string.update_dialog_no_notes
+                                )
+                            },
+                            style = com.screentrace.app.theme.FreshType.bodySmall,
+                            color = palette.onSurfaceVariant
+                        )
+                    }
+                },
+                confirmButton = {
+                    androidx.compose.material3.TextButton(
+                        onClick = {
+                            runCatching {
+                                val intent = android.content.Intent(
+                                    android.content.Intent.ACTION_VIEW,
+                                    android.net.Uri.parse(release.downloadUrl)
+                                ).apply {
+                                    addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                }
+                                context.startActivity(intent)
+                            }
+                            viewModel.dismissAvailableUpdate()
+                        }
+                    ) {
+                        Text(
+                            text = androidx.compose.ui.res.stringResource(
+                                com.screentrace.app.R.string.update_dialog_download
+                            ),
+                            color = palette.primary
+                        )
+                    }
+                },
+                dismissButton = {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        androidx.compose.material3.TextButton(onClick = viewModel::ignoreAvailableUpdate) {
+                            Text(
+                                text = androidx.compose.ui.res.stringResource(
+                                    com.screentrace.app.R.string.update_dialog_ignore
+                                ),
+                                color = palette.onSurfaceVariant
+                            )
+                        }
+                        androidx.compose.material3.TextButton(onClick = viewModel::dismissAvailableUpdate) {
+                            Text(
+                                text = androidx.compose.ui.res.stringResource(
+                                    com.screentrace.app.R.string.update_dialog_later
+                                ),
+                                color = palette.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            )
         }
 
         if (showDateSheet) {

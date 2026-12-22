@@ -27,6 +27,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -34,8 +35,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalView
@@ -79,7 +86,9 @@ fun CapsuleBarChart(
     /** 置位键变化时回到默认选中（页面切走 / 换区间，Pager 常驻不销毁组合）。 */
     resetKey: Any? = null,
     /** 单应用详情/周期总结等不展示每日 Top3 明细的场景传 false，避免出现「（该日无应用明细）」矛盾文案。 */
-    showDayApps: Boolean = true
+    showDayApps: Boolean = true,
+    /** B-09：入口锚点日期（若存在且有记录则默认高亮该日；否则回退到最后一个有记录日）。 */
+    initialSelectedDate: LocalDate? = null
 ) {
     val palette = LocalFreshPalette.current
     if (points.isEmpty()) {
@@ -96,16 +105,18 @@ fun CapsuleBarChart(
     val scrollable = TrendChartMath.scrollable(count)
     val plotHeight = 150.dp
     val labelRowHeight = 20.dp
-    val axisWidth = 32.dp
+    val axisWidth = 42.dp
     val labelIndices = TrendChartMath.labelIndices(count)
     val reduceMotion = rememberReduceMotion()
     val view = LocalView.current
 
-    // §4.5：默认选中最后一天；切主页面时回到默认，避免切走再回来还停在几天前。
-    // 只用 remember 的 key 做「换数据/切页回到默认」，**不要再配一个 LaunchedEffect 重置**：
-    // effect 会在 key 变化的那一帧之后把用户刚点中的柱子立刻改回最后一天（真机实测点柱无效）。
-    var selectedIndex by remember(points, resetKey) {
-        mutableStateOf(TrendSelectionMath.defaultIndex(count))
+    // §4.5 / B-09：优先选中入口锚点日（若在当前数据窗内且有记录），否则回退最后一个有记录日，最后回退末位。
+    var selectedIndex by remember(points, resetKey, initialSelectedDate) {
+        val anchorIdx = initialSelectedDate?.let { target ->
+            points.indexOfFirst { it.date == target && it.recorded }.takeIf { it >= 0 }
+        }
+        val lastRecordedIdx = points.indexOfLast { it.recorded }.takeIf { it >= 0 }
+        mutableStateOf(anchorIdx ?: lastRecordedIdx ?: TrendSelectionMath.defaultIndex(count))
     }
     val currentIndex by rememberUpdatedState(selectedIndex)
     // ReviewFix：用 rememberUpdatedState 包装写入口，避免切 Tab 重建 selectedIndex 时
@@ -114,6 +125,14 @@ fun CapsuleBarChart(
         selectedIndex = next
     }
     val scrollState = rememberScrollState()
+    // B-07：可横向滚动时（如 365 天）首帧定位到最新数据，避免打开只看到一年前的空白柱。
+    var didAutoScroll by remember(points, resetKey) { mutableStateOf(false) }
+    LaunchedEffect(points, resetKey, scrollable, scrollState.maxValue) {
+        if (scrollable && !didAutoScroll && scrollState.maxValue > 0) {
+            scrollState.scrollTo(scrollState.maxValue)
+            didAutoScroll = true
+        }
+    }
 
     // CR-17 ③：入场生长只在**首次组合**播一次。原 `remember(points)` 会在每次切区间
     // 把 started 重置成 false、柱子从 0 重新长（真机中间帧柱图几乎空白）。换数据的
@@ -160,15 +179,18 @@ fun CapsuleBarChart(
                 Box(modifier = Modifier.width(axisWidth).height(plotHeight)) {
                     Text(
                         text = axisLabel(scaleMax), style = FreshType.label,
-                        color = palette.onSurfaceVariant, modifier = Modifier.align(Alignment.TopStart)
+                        color = palette.onSurfaceVariant, maxLines = 1, softWrap = false,
+                        modifier = Modifier.align(Alignment.TopStart)
                     )
                     Text(
                         text = axisLabel(scaleMax / 2), style = FreshType.label,
-                        color = palette.onSurfaceVariant, modifier = Modifier.align(Alignment.CenterStart)
+                        color = palette.onSurfaceVariant, maxLines = 1, softWrap = false,
+                        modifier = Modifier.align(Alignment.CenterStart)
                     )
                     Text(
                         text = "0", style = FreshType.label,
-                        color = palette.onSurfaceVariant, modifier = Modifier.align(Alignment.BottomStart)
+                        color = palette.onSurfaceVariant, maxLines = 1, softWrap = false,
+                        modifier = Modifier.align(Alignment.BottomStart)
                     )
                 }
 
@@ -233,7 +255,39 @@ fun CapsuleBarChart(
                         modifier = Modifier
                             .fillMaxSize()
                             .then(
-                                if (scrollable) Modifier.horizontalScroll(scrollState) else Modifier
+                                if (scrollable) {
+                                    Modifier
+                                        .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                                        .drawWithContent {
+                                            drawContent()
+                                            val fadePx = 24.dp.toPx().coerceAtMost(size.width / 4f)
+                                            if (scrollState.value > 0 && fadePx > 0f) {
+                                                drawRect(
+                                                    brush = Brush.horizontalGradient(
+                                                        0f to Color.Transparent,
+                                                        1f to Color.Black,
+                                                        startX = 0f,
+                                                        endX = fadePx
+                                                    ),
+                                                    blendMode = BlendMode.DstIn
+                                                )
+                                            }
+                                            if (scrollState.value < scrollState.maxValue && fadePx > 0f) {
+                                                drawRect(
+                                                    brush = Brush.horizontalGradient(
+                                                        0f to Color.Black,
+                                                        1f to Color.Transparent,
+                                                        startX = size.width - fadePx,
+                                                        endX = size.width
+                                                    ),
+                                                    blendMode = BlendMode.DstIn
+                                                )
+                                            }
+                                        }
+                                        .horizontalScroll(scrollState)
+                                } else {
+                                    Modifier
+                                }
                             )
                     ) {
                         Column(modifier = Modifier.width(contentWidth)) {
@@ -242,14 +296,15 @@ fun CapsuleBarChart(
                                 verticalAlignment = Alignment.Bottom
                             ) {
                                 points.forEachIndexed { index, point ->
+                                    key(point.date) {
                                     val growth by animateFloatAsState(
                                         targetValue = if (started || reduceMotion) 1f else 0f,
                                         animationSpec = tween(
                                             durationMillis = 500,
-                                            delayMillis = if (reduceMotion) 0 else index * 30,
+                                            delayMillis = if (reduceMotion) 0 else (index * 30).coerceAtMost(360),
                                             easing = FastOutSlowInEasing
                                         ),
-                                        label = "barGrow$index"
+                                        label = "barGrow${point.date}"
                                     )
                                     val animatedMinutes by animateFloatAsState(
                                         targetValue = point.minutes.toFloat(),
@@ -257,7 +312,7 @@ fun CapsuleBarChart(
                                             durationMillis = if (reduceMotion) 0 else 320,
                                             easing = FastOutSlowInEasing
                                         ),
-                                        label = "barValue$index"
+                                        label = "barValue${point.date}"
                                     )
                                     val selected = selectedIndex == index
                                     Box(
@@ -298,6 +353,7 @@ fun CapsuleBarChart(
                                                     )
                                             )
                                         }
+                                    }
                                     }
                                 }
                             }
@@ -446,13 +502,8 @@ private val DATE_LABEL: DateTimeFormatter = DateTimeFormatter.ofPattern("M/d")
 private val WEEKDAYS = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
 private fun weekdayLabel(date: LocalDate): String = WEEKDAYS[date.dayOfWeek.value - 1]
 
-/** §5.3 轴标：整小时 `Nh`，非整小时最多两位小数 `N.Nh`，其余 `Nmin`。 */
-private fun axisLabel(minutes: Int): String = when {
-    minutes == 0 -> "0"
-    minutes % 60 == 0 -> "${minutes / 60}h"
-    minutes % 15 == 0 -> "${minutes / 60}.${(minutes % 60) * 10 / 60}h"
-    else -> "${minutes}min"
-}
+/** §5.3 / B-06 轴标：与 MonthlyBarChart 共用 ChartAxisFormat（修复 330m 与 1h15m -> 1.2h）。 */
+private fun axisLabel(minutes: Int): String = ChartAxisFormat.formatMinutes(minutes)
 
 private fun previewPoints(days: Int): List<DailyPoint> {
     val today = LocalDate.of(2026, 11, 12)

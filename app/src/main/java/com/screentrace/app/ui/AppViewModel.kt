@@ -252,6 +252,19 @@ class AppViewModel(
     private val _onboardingDone = mutableStateOf<Boolean?>(null)
     val onboardingDone: State<Boolean?> = _onboardingDone
 
+    // F-02：轻量 GitHub Releases 检查更新状态（默认关闭自动检查）
+    enum class UpdateUiStatus { IDLE, CHECKING, UP_TO_DATE, AVAILABLE, ERROR }
+
+    private val _autoCheckUpdate = mutableStateOf(false)
+    val autoCheckUpdate: State<Boolean> = _autoCheckUpdate
+    private val _updateStatus = mutableStateOf(UpdateUiStatus.IDLE)
+    val updateStatus: State<UpdateUiStatus> = _updateStatus
+    private val _availableUpdate = mutableStateOf<com.screentrace.app.data.update.ReleaseUpdate?>(null)
+    val availableUpdate: State<com.screentrace.app.data.update.ReleaseUpdate?> = _availableUpdate
+    private var lastUpdateCheckAtMs: Long = 0L
+    private var ignoredUpdateTag: String = ""
+    private var didAutoCheckThisSession = false
+
     private val recordedDatesCache = mutableMapOf<YearMonth, Set<LocalDate>>()
     private val _recordedDatesByMonth = mutableStateOf<Map<YearMonth, Set<LocalDate>>>(emptyMap())
     val recordedDatesByMonth: State<Map<YearMonth, Set<LocalDate>>> = _recordedDatesByMonth
@@ -615,6 +628,15 @@ class AppViewModel(
         }
         viewModelScope.launch {
             runCatching { store.customThemeSeed.collect { _customThemeSeed.value = it } }
+        }
+        viewModelScope.launch {
+            runCatching { store.autoCheckUpdate.collect { _autoCheckUpdate.value = it } }
+        }
+        viewModelScope.launch {
+            runCatching { store.lastUpdateCheckAtMs.collect { lastUpdateCheckAtMs = it } }
+        }
+        viewModelScope.launch {
+            runCatching { store.ignoredUpdateTag.collect { ignoredUpdateTag = it } }
         }
 
         categoryExclusion.observeSettings(store)
@@ -1069,12 +1091,90 @@ class AppViewModel(
 
     fun deleteCustomCategory(name: String) = categoryExclusion.deleteCustomCategory(name)
 
-    /** 批 14d（1A）：打开单应用详情页（默认近 7 天）。 */
+    /** 批 14d（1A）：打开单应用详情页（默认近 7 天），透传当前日期锚点（B-09）。 */
     fun openAppDetail(pkg: String, name: String) {
         if (pkg.isBlank()) return
+        val anchor = currentSelection().endDate
         categoryExclusion.prepareOpenAppDetail(pkg)
-        _page.value = AppPage.AppDetail(pkg = pkg, name = name, returnTo = _page.value)
+        _page.value = AppPage.AppDetail(
+            pkg = pkg,
+            name = name,
+            returnTo = _page.value,
+            anchorDate = anchor
+        )
         categoryExclusion.loadAppDetail(pkg, 7)
+    }
+
+    // ---- F-02：检查更新 ----
+
+    fun setAutoCheckUpdate(enabled: Boolean) {
+        _autoCheckUpdate.value = enabled
+        persist { it.setAutoCheckUpdate(enabled) }
+    }
+
+    fun checkForUpdatesManual(currentVersion: String = com.screentrace.app.BuildConfig.VERSION_NAME) {
+        if (_updateStatus.value == UpdateUiStatus.CHECKING) return
+        viewModelScope.launch {
+            _updateStatus.value = UpdateUiStatus.CHECKING
+            val now = System.currentTimeMillis()
+            val result = com.screentrace.app.data.update.UpdateChecker.checkLatest(
+                currentVersion = currentVersion,
+                ignoredTag = ignoredUpdateTag,
+                ignoreFilter = true
+            )
+            lastUpdateCheckAtMs = now
+            persist { it.setLastUpdateCheckAtMs(now) }
+            when (result) {
+                is com.screentrace.app.data.update.UpdateCheckResult.Available -> {
+                    _availableUpdate.value = result.release
+                    _updateStatus.value = UpdateUiStatus.AVAILABLE
+                }
+                is com.screentrace.app.data.update.UpdateCheckResult.UpToDate -> {
+                    _updateStatus.value = UpdateUiStatus.UP_TO_DATE
+                }
+                is com.screentrace.app.data.update.UpdateCheckResult.Error -> {
+                    _updateStatus.value = UpdateUiStatus.ERROR
+                }
+            }
+        }
+    }
+
+    fun maybeAutoCheckUpdatesOnLaunch(currentVersion: String = com.screentrace.app.BuildConfig.VERSION_NAME) {
+        if (didAutoCheckThisSession) return
+        didAutoCheckThisSession = true
+        val store = settings ?: return
+        viewModelScope.launch {
+            val enabled = runCatching { store.autoCheckUpdate.first() }.getOrDefault(false)
+            val lastMs = runCatching { store.lastUpdateCheckAtMs.first() }.getOrDefault(0L)
+            val ignored = runCatching { store.ignoredUpdateTag.first() }.getOrDefault("")
+            val now = System.currentTimeMillis()
+            if (!com.screentrace.app.data.update.UpdateChecker.shouldAutoCheck(enabled, lastMs, now)) {
+                return@launch
+            }
+            val result = com.screentrace.app.data.update.UpdateChecker.checkLatest(
+                currentVersion = currentVersion,
+                ignoredTag = ignored,
+                ignoreFilter = false
+            )
+            lastUpdateCheckAtMs = now
+            runCatching { store.setLastUpdateCheckAtMs(now) }
+            if (result is com.screentrace.app.data.update.UpdateCheckResult.Available) {
+                _availableUpdate.value = result.release
+                _updateStatus.value = UpdateUiStatus.AVAILABLE
+            }
+        }
+    }
+
+    fun dismissAvailableUpdate() {
+        _availableUpdate.value = null
+    }
+
+    fun ignoreAvailableUpdate() {
+        val tag = _availableUpdate.value?.tagName ?: return
+        ignoredUpdateTag = tag
+        _availableUpdate.value = null
+        _updateStatus.value = UpdateUiStatus.IDLE
+        persist { it.setIgnoredUpdateTag(tag) }
     }
 
     fun setAppDetailDays(days: Int) = categoryExclusion.setAppDetailDays(days)

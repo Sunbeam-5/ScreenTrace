@@ -89,7 +89,12 @@ sealed interface AppPage {
     data class CloudSync(val returnTo: AppPage = Today) : AppPage
 
     /** 批 14d（1A）：单应用详情页（可从今日页应用构成、排行页或排除列表进入）。 */
-    data class AppDetail(val pkg: String, val name: String, val returnTo: AppPage = Today) : AppPage
+    data class AppDetail(
+        val pkg: String,
+        val name: String,
+        val returnTo: AppPage = Today,
+        val anchorDate: java.time.LocalDate? = null
+    ) : AppPage
 
     /** 批 14d（2A）：统计排除列表管理页（从设置 -> 采集与数据进入）。 */
     data class ExcludedApps(val returnTo: AppPage = Settings()) : AppPage

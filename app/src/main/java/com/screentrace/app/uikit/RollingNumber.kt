@@ -13,6 +13,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -36,7 +37,7 @@ fun RollingNumberText(
     style: TextStyle,
     color: Color,
     modifier: Modifier = Modifier,
-    rollDurationMillis: Int = 420,
+    rollDurationMillis: Int = 280,
     maxLines: Int = 1
 ) {
     if (rememberReduceMotion()) {
@@ -52,22 +53,23 @@ fun RollingNumberText(
         text.forEachIndexed { index, ch ->
             AnimatedContent(
                 targetState = ch,
+                modifier = Modifier.clipToBounds(),
                 transitionSpec = {
                     when (RollingNumberMath.rollDirection(initialState, targetState)) {
-                        // 数值增大：新字符从下方滑入、旧字符向上滑出（里程表正向）
+                        // 数值增大：新字符从下方半行距滑入、旧字符向上滑出（B-11）
                         1 -> (
-                            slideInVertically(tween(rollDurationMillis, easing = FastOutSlowInEasing)) { it } +
+                            slideInVertically(tween(rollDurationMillis, easing = FastOutSlowInEasing)) { it / 2 } +
                                 fadeIn(tween(rollDurationMillis / 2))
                             ).togetherWith(
-                            slideOutVertically(tween(rollDurationMillis, easing = FastOutSlowInEasing)) { -it } +
+                            slideOutVertically(tween(rollDurationMillis, easing = FastOutSlowInEasing)) { -it / 2 } +
                                 fadeOut(tween(rollDurationMillis / 2))
                         )
                         // 数值减小：反向
                         -1 -> (
-                            slideInVertically(tween(rollDurationMillis, easing = FastOutSlowInEasing)) { -it } +
+                            slideInVertically(tween(rollDurationMillis, easing = FastOutSlowInEasing)) { -it / 2 } +
                                 fadeIn(tween(rollDurationMillis / 2))
                             ).togetherWith(
-                            slideOutVertically(tween(rollDurationMillis, easing = FastOutSlowInEasing)) { it } +
+                            slideOutVertically(tween(rollDurationMillis, easing = FastOutSlowInEasing)) { it / 2 } +
                                 fadeOut(tween(rollDurationMillis / 2))
                         )
                         // 非数字（冒号 / 单位 / 首次出现）：交叉淡入淡出

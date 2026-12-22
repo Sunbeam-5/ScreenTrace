@@ -36,6 +36,8 @@ import kotlinx.coroutines.withContext
  * 进程级图标内存缓存：避免每次打开「应用分类 / 统计排除 / 全部应用」时在主线程同步解码
  * 上百个应用图标导致页面卡顿 1 秒。
  */
+private val MASKED_PKG_REGEX = Regex("^_masked_(\\d+)_$")
+
 private object AppIconCache {
     private val bitmaps = object : LruCache<String, ImageBitmap>(256) {}
     private val missing = ConcurrentHashMap.newKeySet<String>()
@@ -68,6 +70,33 @@ fun AppIcon(
     size: Dp = 42.dp
 ) {
     val palette = LocalFreshPalette.current
+    val shape = RoundedCornerShape(size * 0.36f)
+    // B-08：脱敏包名（_masked_N_）直接渲染柔和主色圆底序号徽章（1 / 2 / 3…），不显示裸汉字「应」
+    val maskedRank = remember(pkg) {
+        MASKED_PKG_REGEX.matchEntire(pkg)?.groupValues?.getOrNull(1)
+    }
+    if (maskedRank != null) {
+        Box(
+            modifier = modifier
+                .size(size)
+                .clip(shape)
+                .background(palette.primary.copy(alpha = 0.12f))
+                .border(1.dp, palette.primary.copy(alpha = 0.24f), shape),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = maskedRank,
+                style = FreshType.label.copy(
+                    fontSize = (size.value * 0.42f).coerceIn(11f, 20f).sp,
+                    fontWeight = FontWeight.SemiBold
+                ),
+                color = palette.primary,
+                maxLines = 1
+            )
+        }
+        return
+    }
+
     val context = LocalContext.current
     val px = (size.value * 2).toInt().coerceIn(48, 192)
     val cacheKey = "$pkg:$px"
@@ -93,7 +122,6 @@ fun AppIcon(
         }
     }
 
-    val shape = RoundedCornerShape(size * 0.36f)
     val bmp = bitmap
     Box(
         modifier = modifier

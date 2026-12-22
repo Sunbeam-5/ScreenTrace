@@ -330,6 +330,7 @@ private fun SingleDayPicker(
         isRangeMode = false,
         onDateClick = { selectedDate = it },
         today = today,
+        disableUnrecorded = true,
         modifier = Modifier.padding(horizontal = 16.dp)
     )
 

@@ -64,7 +64,8 @@ fun AppDetailScreen(
     onSetCategory: (String, AppCategory) -> Unit,
     onSetCustomCategory: (String, String) -> Unit = { _, _ -> },
     onSetExcluded: (String, Boolean) -> Unit,
-    onRetry: () -> Unit
+    onRetry: () -> Unit,
+    anchorDate: java.time.LocalDate? = null
 ) {
     when {
         state.data != null -> AppDetailContent(
@@ -74,7 +75,8 @@ fun AppDetailScreen(
             onDaysChange = onDaysChange,
             onSetCategory = onSetCategory,
             onSetCustomCategory = onSetCustomCategory,
-            onSetExcluded = onSetExcluded
+            onSetExcluded = onSetExcluded,
+            anchorDate = anchorDate
         )
         state.loading -> LoadingSkeleton()
         state.error != null -> ErrorRetry(message = state.error, onRetry = onRetry)
@@ -94,7 +96,8 @@ private fun AppDetailContent(
     onDaysChange: (Int) -> Unit,
     onSetCategory: (String, AppCategory) -> Unit,
     onSetCustomCategory: (String, String) -> Unit,
-    onSetExcluded: (String, Boolean) -> Unit
+    onSetExcluded: (String, Boolean) -> Unit,
+    anchorDate: java.time.LocalDate? = null
 ) {
     val palette = LocalFreshPalette.current
     val view = LocalView.current
@@ -227,7 +230,8 @@ private fun AppDetailContent(
                     )
                 },
                 resetKey = "${data.pkg}-$days",
-                showDayApps = false
+                showDayApps = false,
+                initialSelectedDate = anchorDate
             )
         }
 
