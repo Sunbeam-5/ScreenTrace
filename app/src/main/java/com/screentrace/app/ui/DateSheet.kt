@@ -13,24 +13,20 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,6 +35,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
@@ -120,7 +117,7 @@ fun dateSheetModeFor(page: AppPage?): DateSheetMode = when {
  * v1.1.0：用自研 [SelectableMonthGrid] 替换 M3 DatePicker / DateRangePicker，
  * 在有记录日期下方标注主题色指示点，彻底避免盲选空日期，且原生适配 360dp 窄屏。
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DateSheet(
     current: DateSelection,
@@ -143,7 +140,6 @@ fun DateSheet(
         modifier = Modifier.statusBarsPadding(),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         containerColor = palette.panelSurface,
-        windowInsets = WindowInsets(0, 0, 0, 0),
         dragHandle = {
             Box(
                 Modifier
@@ -158,11 +154,11 @@ fun DateSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = screenHeight * 0.86f)
+                .heightIn(max = screenHeight * 0.88f)
+                .imePadding()
                 .verticalScroll(rememberScrollState())
-                .padding(bottom = 28.dp)
-                .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars)),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
                 text = stringResource(R.string.date_sheet_title),
@@ -198,31 +194,7 @@ fun DateSheet(
                 }
 
                 DateSheetMode.RANGE -> {
-                    FlowRow(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        QuickChip(stringResource(R.string.stats_last_7_days)) { onApply(DateSelection.lastDays(7)) }
-                        QuickChip(stringResource(R.string.stats_last_30_days)) { onApply(DateSelection.lastDays(30)) }
-                        QuickChip(stringResource(R.string.date_this_week)) { onApply(DateSelection.thisWeek()) }
-                        QuickChip(stringResource(R.string.date_this_month)) {
-                            val today = LocalDate.now()
-                            onApply(
-                                DateSelection.Range(
-                                    YearMonth.from(today).atDay(1),
-                                    YearMonth.from(today).atEndOfMonth()
-                                )
-                            )
-                        }
-                    }
-                    Text(
-                        text = stringResource(R.string.date_custom_range),
-                        style = FreshType.sectionTitle,
-                        color = palette.onSurface,
-                        modifier = Modifier.padding(horizontal = 20.dp)
-                    )
+                    RangeQuickPresetRow(onApply = onApply)
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         RangePicker(
                             current = current,
@@ -242,24 +214,7 @@ fun DateSheet(
                         QuickChip(stringResource(R.string.action_today)) { onApply(DateSelection.today()) }
                         QuickChip(stringResource(R.string.date_yesterday)) { onApply(DateSelection.Day(LocalDate.now().minusDays(1))) }
                     }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        QuickChip(stringResource(R.string.stats_last_7_days)) { onApply(DateSelection.lastDays(7)) }
-                        QuickChip(stringResource(R.string.stats_last_30_days)) { onApply(DateSelection.lastDays(30)) }
-                        QuickChip(stringResource(R.string.date_this_month)) {
-                            val today = LocalDate.now()
-                            onApply(
-                                DateSelection.Range(
-                                    YearMonth.from(today).atDay(1),
-                                    YearMonth.from(today).atEndOfMonth()
-                                )
-                            )
-                        }
-                    }
+                    RangeQuickPresetRow(onApply = onApply)
 
                     SegmentedControl(
                         items = listOf(stringResource(R.string.date_pick_single), stringResource(R.string.date_custom_range)),
@@ -307,6 +262,24 @@ fun DateSheet(
 }
 
 @Composable
+private fun RangeQuickPresetRow(onApply: (DateSelection) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        QuickChip(stringResource(R.string.stats_last_7_days)) { onApply(DateSelection.lastDays(7)) }
+        QuickChip(stringResource(R.string.stats_last_30_days)) { onApply(DateSelection.lastDays(30)) }
+        QuickChip(stringResource(R.string.date_this_week)) { onApply(DateSelection.thisWeek()) }
+        QuickChip(stringResource(R.string.date_this_month)) { onApply(DateSelection.thisMonth()) }
+        QuickChip(stringResource(R.string.date_last_month)) { onApply(DateSelection.lastMonth()) }
+        QuickChip(stringResource(R.string.date_this_year)) { onApply(DateSelection.thisYear()) }
+    }
+}
+
+@Composable
 private fun QuickChip(label: String, onClick: () -> Unit) {
     val palette = LocalFreshPalette.current
     Box(
@@ -315,10 +288,16 @@ private fun QuickChip(label: String, onClick: () -> Unit) {
             .clip(CircleShape)
             .background(palette.buttonSurface)
             .clickable(onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 11.dp),
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(text = label, style = FreshType.button, color = palette.onSurface)
+        Text(
+            text = label,
+            style = FreshType.button,
+            color = palette.onSurface,
+            maxLines = 1,
+            softWrap = false
+        )
     }
 }
 
@@ -396,6 +375,7 @@ private fun RangePicker(
         mutableStateOf(TextFieldValue(text, TextRange(text.length)))
     }
 
+    var manualInputOpen by rememberSaveable { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
     fun syncCalendarFromInputs() {
         val s = DateInput.parse(startText.text)
@@ -428,46 +408,127 @@ private fun RangePicker(
         }
     }
 
+    // U-15：标题行 + 右上角手输切换铅笔按钮
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        DateInputField(
-            label = stringResource(R.string.date_start_label),
-            value = startText,
-            error = dateErrorText(DateInput.errorKind(startText.text)),
-            imeAction = ImeAction.Next,
-            onImeAction = {
-                padStartIfNeeded()
-                focusManager.moveFocus(FocusDirection.Next)
-            },
-            onBlur = ::padStartIfNeeded,
-            modifier = Modifier.weight(1f),
-            onValueChange = { input ->
-                val (text, caret) = DateInput.normalizeInput(input.text)
-                startText = TextFieldValue(text, TextRange(caret))
-                syncCalendarFromInputs()
-            }
+        Text(
+            text = stringResource(R.string.date_custom_range),
+            style = FreshType.sectionTitle,
+            color = palette.onSurface,
+            modifier = Modifier.weight(1f)
         )
-        DateInputField(
-            label = stringResource(R.string.date_end_label),
-            value = endText,
-            error = dateErrorText(DateInput.errorKind(endText.text)),
-            imeAction = ImeAction.Done,
-            onImeAction = {
-                padEndIfNeeded()
-                focusManager.clearFocus()
-            },
-            onBlur = ::padEndIfNeeded,
-            modifier = Modifier.weight(1f),
-            onValueChange = { input ->
-                val (text, caret) = DateInput.normalizeInput(input.text)
-                endText = TextFieldValue(text, TextRange(caret))
-                syncCalendarFromInputs()
-            }
+        val toggleCd = stringResource(
+            if (manualInputOpen) R.string.date_hide_manual_cd else R.string.date_toggle_manual_cd
         )
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .semantics {
+                    role = Role.Button
+                    contentDescription = toggleCd
+                }
+                .clickable { manualInputOpen = !manualInputOpen },
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(if (manualInputOpen) palette.primaryContainer else palette.buttonSurface),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = if (manualInputOpen) Icons.Default.Close else Icons.Outlined.Edit,
+                    contentDescription = null,
+                    tint = if (manualInputOpen) palette.onPrimaryContainer else palette.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+    }
+
+    // 默认展示双态只读胶囊；点铅笔或点胶囊按需展开手输框
+    if (!manualInputOpen) {
+        val awaitingEnd = rangeStart != null && rangeEnd == null
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            RangeReadOnlyCapsule(
+                label = stringResource(R.string.date_start_label),
+                value = rangeStart?.toString()
+                    ?: stringResource(R.string.date_pick_placeholder),
+                hasValue = rangeStart != null,
+                highlighted = rangeStart == null,
+                onClick = { manualInputOpen = true },
+                modifier = Modifier.weight(1f)
+            )
+            RangeReadOnlyCapsule(
+                label = stringResource(R.string.date_end_label),
+                value = rangeEnd?.toString()
+                    ?: stringResource(R.string.date_pick_placeholder),
+                hasValue = rangeEnd != null,
+                highlighted = awaitingEnd,
+                onClick = { manualInputOpen = true },
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+
+    AnimatedVisibility(
+        visible = manualInputOpen,
+        enter = expandVertically(tween(180)) + fadeIn(tween(160)),
+        exit = shrinkVertically(tween(150)) + fadeOut(tween(120))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            DateInputField(
+                label = stringResource(R.string.date_start_label),
+                value = startText,
+                error = dateErrorText(DateInput.errorKind(startText.text)),
+                imeAction = ImeAction.Next,
+                onImeAction = {
+                    padStartIfNeeded()
+                    focusManager.moveFocus(FocusDirection.Next)
+                },
+                onBlur = ::padStartIfNeeded,
+                modifier = Modifier.weight(1f),
+                onValueChange = { input ->
+                    val (text, caret) = DateInput.normalizeInput(input.text)
+                    startText = TextFieldValue(text, TextRange(caret))
+                    syncCalendarFromInputs()
+                }
+            )
+            DateInputField(
+                label = stringResource(R.string.date_end_label),
+                value = endText,
+                error = dateErrorText(DateInput.errorKind(endText.text)),
+                imeAction = ImeAction.Done,
+                onImeAction = {
+                    padEndIfNeeded()
+                    focusManager.clearFocus()
+                },
+                onBlur = ::padEndIfNeeded,
+                modifier = Modifier.weight(1f),
+                onValueChange = { input ->
+                    val (text, caret) = DateInput.normalizeInput(input.text)
+                    endText = TextFieldValue(text, TextRange(caret))
+                    syncCalendarFromInputs()
+                }
+            )
+        }
     }
 
     SelectableMonthGrid(
@@ -509,7 +570,9 @@ private fun RangePicker(
             modifier = Modifier.padding(horizontal = 20.dp)
         )
         rangeRes.incompleteHint -> Text(
-            text = stringResource(R.string.date_err_incomplete),
+            text = stringResource(
+                if (manualInputOpen) R.string.date_err_incomplete else R.string.date_tap_end_hint
+            ),
             style = FreshType.label,
             color = palette.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 20.dp)
@@ -533,6 +596,45 @@ private fun RangePicker(
             .fillMaxWidth()
             .padding(horizontal = 20.dp)
     )
+}
+
+@Composable
+private fun RangeReadOnlyCapsule(
+    label: String,
+    value: String,
+    hasValue: Boolean,
+    highlighted: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalFreshPalette.current
+    val bg = when {
+        highlighted -> palette.primaryContainer.copy(alpha = 0.42f)
+        else -> palette.buttonSurface
+    }
+    Column(
+        modifier = modifier
+            .defaultMinSize(minHeight = 52.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(bg)
+            .semantics { role = Role.Button }
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 9.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Text(
+            text = label,
+            style = FreshType.label,
+            color = if (highlighted) palette.primary else palette.onSurfaceVariant,
+            maxLines = 1
+        )
+        Text(
+            text = value,
+            style = FreshType.body,
+            color = if (hasValue) palette.onSurface else palette.onSurfaceVariant.copy(alpha = 0.75f),
+            maxLines = 1
+        )
+    }
 }
 
 @Composable

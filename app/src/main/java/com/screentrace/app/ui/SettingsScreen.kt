@@ -48,13 +48,20 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
+import com.screentrace.app.data.wallpaper.WallpaperCropMath
+import com.screentrace.app.theme.LocalWallpaper
 import com.screentrace.app.uikit.AssistantIcon
 import com.screentrace.app.uikit.CloudBackupIcon
+import com.screentrace.app.uikit.DangerButton
 import com.screentrace.app.uikit.FreshChevron
+import com.screentrace.app.uikit.FreshDivider
+import com.screentrace.app.uikit.FreshSlider
+import com.screentrace.app.uikit.FreshSwitch
+import com.screentrace.app.uikit.HelpSheetTrigger
 import com.screentrace.app.uikit.TargetGaugeIcon
 import com.screentrace.app.uikit.ThemeDotsIcon
 import androidx.compose.runtime.Composable
@@ -271,7 +278,7 @@ fun SettingsScreen(
     ) { activeCategory ->
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
     if (activeCategory == null) {
             SettingsCategoryHome(
@@ -289,7 +296,6 @@ fun SettingsScreen(
                 dynamicColor = dynamicColor,
                 wallpaperConfig = wallpaperConfig,
                 themeMode = themeMode,
-                darkTheme = darkTheme,
                 aiEnabled = aiEnabled,
                 aiConfigured = aiConfigured,
                 aiActivePreset = aiActivePreset,
@@ -488,7 +494,6 @@ private fun SettingsCategoryHome(
     dynamicColor: Boolean,
     wallpaperConfig: WallpaperConfig,
     themeMode: com.screentrace.app.data.prefs.ThemeMode,
-    darkTheme: Boolean,
     aiEnabled: Boolean,
     aiConfigured: Boolean,
     aiActivePreset: com.screentrace.app.data.ai.AiProviderPreset =
@@ -742,13 +747,7 @@ private fun SettingsNavCard(
                 }
             }
             if (idx < categories.lastIndex) {
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(start = 50.dp)
-                        .height(1.dp)
-                        .background(palette.track)
-                )
+                FreshDivider(modifier = Modifier.padding(start = 50.dp))
             }
         }
     }
@@ -879,7 +878,7 @@ private fun GoalGroup(
             color = palette.onSurfaceVariant
         )
 
-        Box(Modifier.fillMaxWidth().height(1.dp).background(palette.track))
+        FreshDivider()
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -992,7 +991,7 @@ private fun PermissionGroup(
             }
         )
 
-        Box(Modifier.fillMaxWidth().height(1.dp).background(palette.track))
+        FreshDivider()
 
         val usageOk = usageStats == ProviderStatus.AVAILABLE
         DiagnosticChannelTile(
@@ -1037,7 +1036,7 @@ private fun PermissionGroup(
             modifier = Modifier.fillMaxWidth()
         )
 
-        Box(Modifier.fillMaxWidth().height(1.dp).background(palette.track))
+        FreshDivider()
 
         ActionRow(
             label = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_app_categories),
@@ -1045,7 +1044,7 @@ private fun PermissionGroup(
             onClick = onOpenAppCategories
         )
 
-        Box(Modifier.fillMaxWidth().height(1.dp).background(palette.track))
+        FreshDivider()
 
         ActionRow(
             label = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_excluded_apps),
@@ -1057,7 +1056,7 @@ private fun PermissionGroup(
             onClick = onOpenExcludedApps
         )
 
-        Box(Modifier.fillMaxWidth().height(1.dp).background(palette.track))
+        FreshDivider()
 
         Text(
             text = localizedCoverageText(coverage),
@@ -1190,6 +1189,7 @@ private fun AppearanceGroup(
             value = styleValue,
             onClick = onOpenStyleSheet
         )
+        FreshDivider()
         ActionRow(
             label = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_custom_theme),
             value = androidx.compose.ui.res.stringResource(
@@ -1202,6 +1202,7 @@ private fun AppearanceGroup(
             ),
             onClick = onOpenCustomTheme
         )
+        FreshDivider()
         Text(
             text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_theme_mode),
             style = FreshType.body,
@@ -1211,29 +1212,21 @@ private fun AppearanceGroup(
             selected = themeMode,
             onSelect = onThemeModeChange
         )
+        FreshDivider()
         SettingSwitchRow(
             label = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_dynamic_color),
+            subtitle = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_dynamic_color_desc),
             checked = dynamicColor,
             onCheckedChange = onDynamicColorChange
         )
-        Text(
-            text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_dynamic_color_desc),
-            style = FreshType.label,
-            color = palette.onSurfaceVariant
-        )
+    }
 
-        // §5.4 批 E：自定义壁纸（入口就在「外观」组内，不新增页面、不并入 StyleSheet）
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(1.dp)
-                .background(palette.track)
-        )
-        Text(
-            text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_wallpaper_title),
-            style = FreshType.body,
-            color = palette.onSurface
-        )
+    // U-07 / U-10 / U-11：自定义壁纸拆为独立分组卡片 + 轻量实时预览卡 + `?` 帮助说明
+    SettingsGroup(
+        title = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_wallpaper_group_title),
+        helpTitle = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_wallpaper_help_title),
+        helpBody = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_wallpaper_help_body)
+    ) {
         Text(
             text = androidx.compose.ui.res.stringResource(
                 if (wallpaperConfig.enabled) com.screentrace.app.R.string.settings_wallpaper_on
@@ -1245,49 +1238,55 @@ private fun AppearanceGroup(
         val pickWallpaper = rememberLauncherForActivityResult(
             ActivityResultContracts.PickVisualMedia()
         ) { uri -> onWallpaperPicked(uri) }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            SecondaryButton(
-                text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_wallpaper_pick),
-                onClick = {
-                    pickWallpaper.launch(
-                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                    )
-                },
-                modifier = Modifier.weight(1f)
-            )
-            SecondaryButton(
-                text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_wallpaper_reset),
-                enabled = wallpaperConfig.enabled,
-                onClick = onClearWallpaper,
-                modifier = Modifier.weight(1f)
-            )
-        }
-        // §5.4 CR-19 ②：当前壁纸缩略预览（启用时才显示）
-        if (wallpaperBitmap != null && wallpaperConfig.enabled) {
-            Image(
-                bitmap = wallpaperBitmap,
-                contentDescription = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_wallpaper_title),
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(72.dp)
-                    .clip(RoundedCornerShape(18.dp))
-            )
-            SecondaryButton(
-                text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_wallpaper_crop),
-                enabled = wallpaperConfig.enabled,
-                onClick = onOpenWallpaperEditor,
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
         var dimSlider by remember(wallpaperConfig.dimPercent) {
             mutableFloatStateOf(wallpaperConfig.dimPercent.toFloat())
         }
         var blurSlider by remember(wallpaperConfig.blurDp) {
             mutableFloatStateOf(wallpaperConfig.blurDp.toFloat())
         }
-        ExpressivePillSlider(
-            label = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_wallpaper_dim, WallpaperTuning.DIM_MAX),
+
+        // U-07：壁纸轻量静态实时预览卡（所见即所得）
+        if (wallpaperBitmap != null && wallpaperConfig.enabled) {
+            WallpaperLivePreviewCard(
+                fallbackBitmap = wallpaperBitmap,
+                dimPercent = dimSlider.toInt(),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SecondaryButton(
+                    text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_wallpaper_pick),
+                    onClick = {
+                        pickWallpaper.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+                SecondaryButton(
+                    text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_wallpaper_crop),
+                    onClick = onOpenWallpaperEditor,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            DangerButton(
+                text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_wallpaper_reset),
+                onClick = onClearWallpaper,
+                modifier = Modifier.fillMaxWidth()
+            )
+        } else {
+            PrimaryButton(
+                text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_wallpaper_pick),
+                onClick = {
+                    pickWallpaper.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                    )
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+        FreshSlider(
+            label = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_wallpaper_dim_short),
             valueLabel = "${dimSlider.toInt()}%",
             value = dimSlider,
             valueRange = WallpaperTuning.DIM_MIN.toFloat()..WallpaperTuning.DIM_MAX.toFloat(),
@@ -1301,8 +1300,8 @@ private fun AppearanceGroup(
                 scope.launch { onWallpaperDimChange(dimSlider.toInt()) }
             }
         )
-        ExpressivePillSlider(
-            label = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_wallpaper_blur, WallpaperTuning.BLUR_MAX),
+        FreshSlider(
+            label = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_wallpaper_blur_short),
             valueLabel = if (blurSupported) "${blurSlider.toInt()}dp" else androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_need_android_12),
             value = blurSlider,
             valueRange = WallpaperTuning.BLUR_MIN.toFloat()..WallpaperTuning.BLUR_MAX.toFloat(),
@@ -1321,14 +1320,9 @@ private fun AppearanceGroup(
                 scope.launch { onWallpaperBlurChange(blurSlider.toInt()) }
             }
         )
-        Text(
-            text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_wallpaper_privacy),
-            style = FreshType.label,
-            color = palette.onSurfaceVariant
-        )
-        // §5.4 CR-20 ②：壁纸配色范围两套方案——负责人要看真机对比，所以做成可切换。
-        // 只在启用壁纸时出现（没壁纸时卡片走原主题色，这个开关没有意义）。
+        // §5.4 CR-20 ②：壁纸配色范围两套方案（详细说明收进卡片右上角 `?` 弹窗）
         if (wallpaperConfig.enabled) {
+            FreshDivider()
             Text(
                 text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_wallpaper_scope),
                 style = FreshType.body,
@@ -1344,17 +1338,128 @@ private fun AppearanceGroup(
                 },
                 modifier = Modifier.fillMaxWidth()
             )
-            Text(
-                text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_wallpaper_scope_desc),
-                style = FreshType.label,
-                color = palette.onSurfaceVariant
-            )
         }
         wallpaperMessage?.let { message ->
             Text(text = message, style = FreshType.label, color = palette.primary)
             LaunchedEffect(message) {
                 kotlinx.coroutines.delay(2500L)
                 onConsumeWallpaperMessage()
+            }
+        }
+    }
+}
+
+/** U-07：外观页轻量静态实时预览卡（复用当前壁纸、遮罩、U-05 顶栏渐变与微缩毛玻璃卡）。 */
+@Composable
+private fun WallpaperLivePreviewCard(
+    fallbackBitmap: androidx.compose.ui.graphics.ImageBitmap,
+    dimPercent: Int,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalFreshPalette.current
+    val liveWallpaper = LocalWallpaper.current
+    val previewBmp = liveWallpaper?.blurred ?: fallbackBitmap
+    val dimAlpha = liveWallpaper?.dimAlpha ?: (dimPercent.coerceIn(0, 100) / 100f)
+    val themeScrimAlpha = liveWallpaper?.themeScrimAlpha ?: 0f
+
+    Box(
+        modifier = modifier
+            .height(128.dp)
+            .clip(RoundedCornerShape(20.dp))
+    ) {
+        Image(
+            bitmap = previewBmp,
+            contentDescription = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_wallpaper_title),
+            contentScale = if (liveWallpaper != null) ContentScale.Fit else ContentScale.Crop,
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxHeight()
+                .then(
+                    if (liveWallpaper != null) {
+                        val bmpW = previewBmp.width.toFloat()
+                        val bmpH = previewBmp.height.toFloat()
+                        Modifier.graphicsLayer {
+                            val geo = WallpaperCropMath.geometry(bmpW, bmpH, size.width, size.height)
+                            val zoom = if (geo != null) maxOf(liveWallpaper.cropScale, geo.minZoom) else liveWallpaper.cropScale
+                            scaleX = zoom
+                            scaleY = zoom
+                            translationX = liveWallpaper.cropOffsetX * size.width
+                            translationY = liveWallpaper.cropOffsetY * size.height
+                        }
+                    } else Modifier
+                )
+        )
+        if (dimAlpha > 0f) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .fillMaxHeight()
+                    .background(palette.scrim.copy(alpha = dimAlpha))
+            )
+        }
+        if (themeScrimAlpha > 0f) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .fillMaxHeight()
+                    .background(palette.background.copy(alpha = themeScrimAlpha))
+            )
+        }
+        // U-05 同款顶栏渐变保护
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(64.dp)
+                .background(
+                    Brush.verticalGradient(
+                        0f to palette.background.copy(alpha = 0.55f),
+                        0.7f to palette.background.copy(alpha = 0.20f),
+                        1f to Color.Transparent
+                    )
+                )
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxHeight()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(
+                    text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.app_name),
+                    style = FreshType.sectionTitle,
+                    color = palette.onSurface,
+                    maxLines = 1
+                )
+                Text(
+                    text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_wallpaper_preview_sub),
+                    style = FreshType.label,
+                    color = palette.onSurfaceVariant,
+                    maxLines = 1
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(palette.surface)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_wallpaper_preview_card),
+                    style = FreshType.label,
+                    color = palette.onSurfaceVariant,
+                    maxLines = 1
+                )
+                Text(
+                    text = "3h 24m",
+                    style = FreshType.numberSection,
+                    color = palette.primary,
+                    maxLines = 1
+                )
             }
         }
     }
@@ -1436,14 +1541,14 @@ private fun ReminderGroup(
             checked = weeklyEnabled,
             onCheckedChange = { toggleWithPermission("WEEK", it, onWeeklyChange) }
         )
-        Box(Modifier.fillMaxWidth().height(1.dp).background(palette.track))
+        FreshDivider()
         SettingSwitchRow(
             label = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_monthly_summary),
             subtitle = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_monthly_summary_sub),
             checked = monthlyEnabled,
             onCheckedChange = { toggleWithPermission("MONTH", it, onMonthlyChange) }
         )
-        Box(Modifier.fillMaxWidth().height(1.dp).background(palette.track))
+        FreshDivider()
         ActionRow(
             label = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_reminder_time),
             value = timeLabel,
@@ -1697,7 +1802,7 @@ private fun CollectionDiagnosticsGroup(
             }
         )
 
-        Box(Modifier.fillMaxWidth().height(1.dp).background(palette.track))
+        FreshDivider()
 
         val usageOk = usageStats == ProviderStatus.AVAILABLE
         DiagnosticChannelTile(
@@ -1944,7 +2049,7 @@ private fun AboutGroup(coverage: HistoryCoverage?, appVersion: String) {
                 )
             }
         }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(palette.track))
+        FreshDivider()
         ActionRow(
             label = "隐私政策与开源说明",
             value = "查看",
@@ -1966,7 +2071,7 @@ private fun AboutGroup(coverage: HistoryCoverage?, appVersion: String) {
         )
         faqs.forEachIndexed { index, (q, a) ->
             if (index > 0) {
-                Box(Modifier.fillMaxWidth().height(1.dp).background(palette.track))
+                FreshDivider()
             }
             ExpandableFaqRow(title = q, body = a)
         }
@@ -2019,10 +2124,7 @@ private fun ExpandableFaqRow(title: String, body: String) {
     }
 }
 
-/**
- * 现代胶囊滑块（Fushi / Material 3 Expressive 风格）：
- * 粗胶囊轨 + 右上角数值徽章 + 快捷预设胶囊，替代传统细线 Android Slider。
- */
+/** U-12：细轨道轻量化滑块代理（保持内部调用方零改动）。 */
 @Composable
 internal fun ExpressivePillSlider(
     label: String,
@@ -2034,129 +2136,27 @@ internal fun ExpressivePillSlider(
     onValueChange: (Float) -> Unit,
     onValueChangeFinished: () -> Unit
 ) {
-    val palette = LocalFreshPalette.current
-    val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(1f)
-    val fraction = ((value - valueRange.start) / span).coerceIn(0f, 1f)
-    var trackWidthPx by remember { mutableStateOf(1f) }
-
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = label,
-                style = FreshType.body,
-                color = if (enabled) palette.onSurface else palette.onSurfaceMuted
-            )
-            Box(
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(if (enabled) palette.primaryContainer else palette.track)
-                    .padding(horizontal = 10.dp, vertical = 3.dp)
-            ) {
-                Text(
-                    text = valueLabel,
-                    style = FreshType.label,
-                    color = if (enabled) palette.onPrimaryContainer else palette.onSurfaceMuted
-                )
-            }
-        }
-
-        // 粗胶囊交互轨（点击定位 + 水平拖拽）
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(30.dp)
-                .clip(CircleShape)
-                .background(palette.track.copy(alpha = if (enabled) 1f else 0.5f))
-                .onSizeChanged { size ->
-                    if (size.width > 0) trackWidthPx = size.width.toFloat()
-                }
-                .then(
-                    if (enabled) {
-                        Modifier
-                            .pointerInput(valueRange) {
-                                detectTapGestures { offset ->
-                                    val ratio = (offset.x / trackWidthPx).coerceIn(0f, 1f)
-                                    onValueChange(valueRange.start + ratio * span)
-                                    onValueChangeFinished()
-                                }
-                            }
-                            .pointerInput(valueRange) {
-                                detectHorizontalDragGestures(
-                                    onDragEnd = { onValueChangeFinished() },
-                                    onDragCancel = { onValueChangeFinished() }
-                                ) { change, _ ->
-                                    change.consume()
-                                    val ratio = (change.position.x / trackWidthPx).coerceIn(0f, 1f)
-                                    onValueChange(valueRange.start + ratio * span)
-                                }
-                            }
-                    } else Modifier
-                )
-        ) {
-            val fillFraction = fraction.coerceAtLeast(0.08f)
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(fillFraction)
-                    .fillMaxHeight()
-                    .clip(CircleShape)
-                    .background(if (enabled) palette.primary else palette.onSurfaceMuted.copy(alpha = 0.3f)),
-                contentAlignment = Alignment.CenterEnd
-            ) {
-                // 右端微缩白条指示器
-                Box(
-                    modifier = Modifier
-                        .padding(end = 6.dp)
-                        .width(3.dp)
-                        .height(14.dp)
-                        .clip(CircleShape)
-                        .background(palette.onPrimary.copy(alpha = if (enabled) 0.9f else 0.4f))
-                )
-            }
-        }
-
-        if (presets.isNotEmpty() && enabled) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                presets.forEach { (presetVal, presetText) ->
-                    val selected = kotlin.math.abs(value.toInt() - presetVal) <= 1
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(CircleShape)
-                            .background(if (selected) palette.primaryContainer else palette.surfaceVariant.copy(alpha = 0.65f))
-                            .clickable {
-                                onValueChange(presetVal.toFloat())
-                                onValueChangeFinished()
-                            }
-                            .padding(vertical = 6.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = presetText,
-                            style = FreshType.label,
-                            color = if (selected) palette.onPrimaryContainer else palette.onSurfaceVariant,
-                            maxLines = 1
-                        )
-                    }
-                }
-            }
-        }
-    }
+    FreshSlider(
+        label = label,
+        valueLabel = valueLabel,
+        value = value,
+        valueRange = valueRange,
+        enabled = enabled,
+        presets = presets,
+        onValueChange = onValueChange,
+        onValueChangeFinished = onValueChangeFinished
+    )
 }
 
 // ---------------------------------------------------------------- 通用小件
 
 @Composable
-internal fun SettingsGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
+internal fun SettingsGroup(
+    title: String,
+    helpTitle: String? = null,
+    helpBody: String? = null,
+    content: @Composable ColumnScope.() -> Unit
+) {
     val palette = LocalFreshPalette.current
     Column(
         modifier = Modifier
@@ -2166,7 +2166,21 @@ internal fun SettingsGroup(title: String, content: @Composable ColumnScope.() ->
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text(text = title, style = FreshType.sectionTitle, color = palette.onSurface)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = title,
+                style = FreshType.sectionTitle,
+                color = palette.onSurface,
+                modifier = Modifier.weight(1f)
+            )
+            if (!helpTitle.isNullOrBlank() && !helpBody.isNullOrBlank()) {
+                HelpSheetTrigger(title = helpTitle, body = helpBody)
+            }
+        }
         content()
     }
 }
@@ -2217,7 +2231,7 @@ internal fun SettingSwitchRow(
                 )
             }
         }
-        Switch(
+        FreshSwitch(
             checked = checked,
             onCheckedChange = null,
             modifier = Modifier.clearAndSetSemantics {}
@@ -2350,8 +2364,8 @@ private fun ThemeModePreviewRow(
                     .weight(1f)
                     .clip(RoundedCornerShape(16.dp))
                     .border(
-                        width = if (isSelected) 2.dp else 1.dp,
-                        color = if (isSelected) palette.primary else palette.track,
+                        width = if (isSelected) 2.dp else 0.dp,
+                        color = if (isSelected) palette.primary else Color.Transparent,
                         shape = RoundedCornerShape(16.dp)
                     )
                     .background(if (isSelected) palette.primaryContainer.copy(alpha = 0.25f) else palette.track.copy(alpha = 0.45f))

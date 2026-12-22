@@ -814,4 +814,34 @@
     <string name="notice_no_data_in_range">No data in this period yet. Pull data first</string>
     <string name="notice_dismiss_cd">Dismiss notice</string>
     <string name="notice_action_cd">%1$s: %2$s</string>
+
+    <!-- Batch B2: range presets, help sheets, sync status cards, wallpaper preview & backup grouping -->
+    <string name="date_last_month">Last Month</string>
+    <string name="date_this_year">This Year</string>
+    <string name="date_toggle_manual_cd">Enter dates manually</string>
+    <string name="date_hide_manual_cd">Hide manual input</string>
+    <string name="date_pick_placeholder">Tap calendar</string>
+    <string name="date_tap_end_hint">Tap an end date on the calendar</string>
+    <string name="help_button_cd">View help</string>
+    <string name="sync_edit_config_btn">Edit Config</string>
+    <string name="sync_done_editing_btn">Done</string>
+    <string name="sync_e2e_badge">E2E Encrypted</string>
+    <string name="sync_webdav_help_title">WebDAV Setup Guide</string>
+    <string name="sync_webdav_help_body">1. Server URL: Use %1$s for Jianguoyun, or your provider\'s WebDAV root URL.\n\n2. Credentials: Use a dedicated app-specific password rather than your account password. Credentials are stored encrypted on this device only.\n\n3. E2E Passphrase (optional): Encrypts backups locally before upload. Lost passphrases cannot be recovered.\n\n4. Auto Sync: Runs silently in the background on your chosen schedule, Wi-Fi only by default.</string>
+    <string name="sync_gdrive_help_title">Google Drive Setup Guide</string>
+    <string name="sync_gdrive_help_body">%1$s\n\nE2E Passphrase (optional): Independent from WebDAV. When set, backups are encrypted locally before uploading to Google Drive\'s hidden appDataFolder.</string>
+    <string name="sync_ai_help_title">Online AI &amp; Privacy</string>
+    <string name="sync_ai_help_body">1. Privacy boundary: Online mode sends only aggregated usage stats to your configured endpoint, never package names or raw event timestamps.\n\n2. Key security: Your API key is stored encrypted on-device and is excluded from exports and cloud backups.\n\n3. Offline fallback: When disabled or offline, Assistant switches automatically to instant local analysis.</string>
+    <string name="settings_wallpaper_group_title">Custom Wallpaper</string>
+    <string name="settings_wallpaper_help_title">Wallpaper &amp; Tinting</string>
+    <string name="settings_wallpaper_help_body">1. Private storage: Wallpaper images stay in private local app storage and are excluded from backups and cloud sync. Scrims adapt automatically to light and dark modes.\n\n2. Card tinting scope: Cards Only tints card surfaces from the wallpaper while keeping your theme accents; Full Theme derives primary, chart, and heatmap colors from the wallpaper.</string>
+    <string name="settings_wallpaper_preview_sub">Header scrim &amp; glass preview</string>
+    <string name="settings_wallpaper_preview_card">Today Screen Time</string>
+    <string name="settings_wallpaper_dim_short">Wallpaper Dim</string>
+    <string name="settings_wallpaper_blur_short">Gaussian Blur</string>
+    <string name="backup_grp_cloud_devices">Cloud &amp; Devices</string>
+    <string name="backup_help_title">Export &amp; Restore Guide</string>
+    <string name="backup_help_body">1. Export formats: JSON stores a full backup for device migration; CSV bundles overview and detail tables into a single ZIP for spreadsheets.\n\n2. Restore strategy: Merge (default) keeps existing local days and fills gaps; Overwrite replaces local data and requires two-step confirmation.</string>
+    <string name="backup_export_short_desc">Export a JSON backup or CSV spreadsheet archive</string>
+    <string name="backup_restore_short_desc">Verify backup integrity or restore from a file</string>
 </resources>

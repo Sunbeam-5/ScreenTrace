@@ -7,13 +7,19 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.draw.clip
+import com.screentrace.app.uikit.DangerButton
+import com.screentrace.app.uikit.FreshDivider
+import com.screentrace.app.uikit.FreshSwitch
 import com.screentrace.app.uikit.FreshTextField
+import com.screentrace.app.uikit.PrimaryButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -92,9 +98,9 @@ fun GoogleDriveSyncGroup(
     var busy by remember { mutableStateOf(false) }
     var lastResult by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
 
+    var editingConfig by remember(connected) { mutableStateOf(!connected) }
     var clientIdDraft by remember(clientId) { mutableStateOf(clientId) }
     var clientIdError by remember { mutableStateOf<String?>(null) }
-    var showGuide by remember { mutableStateOf(false) }
     var confirmDisconnect by remember { mutableStateOf(false) }
 
     var passphrase by remember { mutableStateOf("") }
@@ -110,22 +116,120 @@ fun GoogleDriveSyncGroup(
     var inspectText by remember { mutableStateOf<String?>(null) }
     var mergeTarget by remember { mutableStateOf<SyncManager.DeviceBackup?>(null) }
 
-    SettingsGroup(stringResource(R.string.sync_gdrive_group_title)) {
-        // ---- OAuth Client ID 配置与指引 ----
-        FreshTextField(
-            value = clientIdDraft,
-            onValueChange = {
-                clientIdDraft = it
-                clientIdError = null
-            },
-            label = "GCP Android OAuth Client ID",
-            singleLine = true,
-            isError = clientIdError != null,
-            errorText = clientIdError,
-            supportingText = stringResource(R.string.sync_gdrive_client_hint),
-            modifier = Modifier.fillMaxWidth()
+    // 卡片 1：连接状态卡（已连接默认折叠，U-06）或按需展开的编辑表单
+    SettingsGroup(
+        title = stringResource(R.string.sync_gdrive_group_title),
+        helpTitle = stringResource(R.string.sync_gdrive_help_title),
+        helpBody = stringResource(
+            R.string.sync_gdrive_help_body,
+            stringResource(R.string.sync_gdrive_guide_text, GoogleDriveOAuth.REDIRECT_URI)
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    ) {
+        if (connected && !editingConfig) {
+            val statusOk = lastOk != false
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(palette.surfaceVariant.copy(alpha = 0.55f))
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = if (accountEmail.isNotBlank()) maskAccountLabel(accountEmail)
+                        else stringResource(R.string.sync_gdrive_status_connected),
+                        style = FreshType.body,
+                        color = palette.onSurface,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(
+                                if (statusOk) palette.primaryContainer
+                                else palette.error.copy(alpha = 0.14f)
+                            )
+                            .padding(horizontal = 10.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            text = stringResource(
+                                if (statusOk) R.string.cloud_status_connected else R.string.cloud_status_fail
+                            ),
+                            style = FreshType.label,
+                            color = if (statusOk) palette.onPrimaryContainer else palette.error
+                        )
+                    }
+                }
+                Text(
+                    text = buildString {
+                        append(
+                            if (lastAt == null) stringResource(R.string.sync_never)
+                            else formatDriveSyncTime(lastAt)
+                        )
+                        if (passphraseSaved) {
+                            append(" · ")
+                            append(stringResource(R.string.sync_e2e_badge))
+                        }
+                    },
+                    style = FreshType.label,
+                    color = if (lastOk == false) palette.error else palette.onSurfaceVariant
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SecondaryButton(
+                    text = stringResource(if (busy) R.string.sync_please_wait else R.string.sync_test_btn),
+                    enabled = !busy && !authBusy,
+                    onClick = {
+                        scope.launch {
+                            busy = true
+                            val result = onTestConnection()
+                            busy = false
+                            if (result is SyncResult.Ok) {
+                                lastResult = null
+                                onNotice(context.getString(R.string.sync_gdrive_test_ok))
+                            } else {
+                                val msg = context.getString(
+                                    R.string.sync_test_failed,
+                                    (result as SyncResult.Err).kind.localizedMessage(context)
+                                )
+                                lastResult = msg to false
+                                onNotice(msg)
+                            }
+                        }
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+                SecondaryButton(
+                    text = stringResource(R.string.sync_edit_config_btn),
+                    onClick = { editingConfig = true },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            DangerButton(
+                text = stringResource(R.string.sync_sign_out),
+                enabled = !busy && !authBusy,
+                onClick = { confirmDisconnect = true },
+                modifier = Modifier.fillMaxWidth()
+            )
+        } else {
+            // ---- OAuth Client ID 配置 ----
+            FreshTextField(
+                value = clientIdDraft,
+                onValueChange = {
+                    clientIdDraft = it
+                    clientIdError = null
+                },
+                label = "GCP Android OAuth Client ID",
+                singleLine = true,
+                isError = clientIdError != null,
+                errorText = clientIdError,
+                modifier = Modifier.fillMaxWidth()
+            )
             SecondaryButton(
                 text = stringResource(R.string.sync_gdrive_save_client_id),
                 onClick = {
@@ -138,39 +242,23 @@ fun GoogleDriveSyncGroup(
                     onClientIdSave(clientIdDraft.trim())
                     onNotice(context.getString(R.string.sync_gdrive_client_saved))
                 },
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.fillMaxWidth()
             )
-            SecondaryButton(
-                text = stringResource(
-                    if (showGuide) R.string.sync_gdrive_hide_guide else R.string.sync_gdrive_show_guide
-                ),
-                onClick = { showGuide = !showGuide },
-                modifier = Modifier.weight(1f)
-            )
-        }
-        if (showGuide) {
-            Text(
-                text = stringResource(R.string.sync_gdrive_guide_text, GoogleDriveOAuth.REDIRECT_URI),
-                style = FreshType.label,
-                color = palette.onSurfaceVariant
-            )
-        }
 
-        // ---- 授权状态与登录/退出 ----
-        Text(
-            text = when {
-                authBusy -> stringResource(R.string.sync_gdrive_status_busy)
-                connected && accountEmail.isNotBlank() ->
-                    stringResource(R.string.sync_gdrive_status_email, accountEmail)
-                connected -> stringResource(R.string.sync_gdrive_status_connected)
-                else -> stringResource(R.string.sync_gdrive_status_disconnected)
-            },
-            style = FreshType.body,
-            color = if (connected) palette.primary else palette.onSurfaceVariant
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // ---- 授权状态与登录/退出 ----
+            Text(
+                text = when {
+                    authBusy -> stringResource(R.string.sync_gdrive_status_busy)
+                    connected && accountEmail.isNotBlank() ->
+                        stringResource(R.string.sync_gdrive_status_email, accountEmail)
+                    connected -> stringResource(R.string.sync_gdrive_status_connected)
+                    else -> stringResource(R.string.sync_gdrive_status_disconnected)
+                },
+                style = FreshType.label,
+                color = if (connected) palette.primary else palette.onSurfaceVariant
+            )
             if (!connected) {
-                SecondaryButton(
+                PrimaryButton(
                     text = stringResource(
                         if (authBusy) R.string.sync_please_wait else R.string.sync_sign_in_google
                     ),
@@ -195,113 +283,113 @@ fun GoogleDriveSyncGroup(
                     modifier = Modifier.fillMaxWidth()
                 )
             } else {
-                SecondaryButton(
-                    text = stringResource(
-                        if (busy) R.string.sync_please_wait else R.string.sync_test_btn
-                    ),
-                    enabled = !busy && !authBusy,
-                    onClick = {
-                        scope.launch {
-                            busy = true
-                            val result = onTestConnection()
-                            busy = false
-                            if (result is SyncResult.Ok) {
-                                lastResult = null
-                                onNotice(context.getString(R.string.sync_gdrive_test_ok))
-                            } else {
-                                val msg = context.getString(
-                                    R.string.sync_test_failed,
-                                    (result as SyncResult.Err).kind.localizedMessage(context)
-                                )
-                                lastResult = msg to false
-                                onNotice(msg)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SecondaryButton(
+                        text = stringResource(
+                            if (busy) R.string.sync_please_wait else R.string.sync_test_btn
+                        ),
+                        enabled = !busy && !authBusy,
+                        onClick = {
+                            scope.launch {
+                                busy = true
+                                val result = onTestConnection()
+                                busy = false
+                                if (result is SyncResult.Ok) {
+                                    lastResult = null
+                                    onNotice(context.getString(R.string.sync_gdrive_test_ok))
+                                } else {
+                                    val msg = context.getString(
+                                        R.string.sync_test_failed,
+                                        (result as SyncResult.Err).kind.localizedMessage(context)
+                                    )
+                                    lastResult = msg to false
+                                    onNotice(msg)
+                                }
                             }
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    DangerButton(
+                        text = stringResource(R.string.sync_sign_out),
+                        enabled = !busy && !authBusy,
+                        onClick = { confirmDisconnect = true },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+
+            FreshDivider()
+
+            // ---- Google Drive 独立端到端加密口令 ----
+            FreshTextField(
+                value = passphrase,
+                onValueChange = {
+                    passphrase = it
+                    passphraseError = null
+                },
+                label = stringResource(
+                    if (passphraseSaved) R.string.sync_gdrive_pass_saved else R.string.sync_gdrive_pass_label
+                ),
+                singleLine = true,
+                isError = passphraseError != null,
+                errorText = passphraseError,
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SecondaryButton(
+                    text = stringResource(R.string.sync_gdrive_save_pass),
+                    enabled = passphrase.isNotEmpty(),
+                    onClick = {
+                        val err = BackupCrypto.validatePassphrase(passphrase)
+                        if (err != null) {
+                            passphraseError = err
+                            onNotice(err)
+                            return@SecondaryButton
+                        }
+                        if (passphraseSaved) {
+                            pendingReplacePassphrase = passphrase
+                        } else {
+                            onPassphraseSet(passphrase)
+                            passphrase = ""
+                            onNotice(context.getString(R.string.sync_gdrive_pass_saved_notice))
                         }
                     },
                     modifier = Modifier.weight(1f)
                 )
-                SecondaryButton(
-                    text = stringResource(R.string.sync_sign_out),
-                    enabled = !busy && !authBusy,
-                    onClick = { confirmDisconnect = true },
-                    modifier = Modifier.weight(1f)
-                )
+                if (passphraseSaved) {
+                    DangerButton(
+                        text = stringResource(R.string.sync_gdrive_clear_pass),
+                        onClick = { confirmClearPassphrase = true },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+            if (connected) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    TextButton(onClick = { editingConfig = false }) {
+                        Text(
+                            text = stringResource(R.string.sync_done_editing_btn),
+                            style = FreshType.label,
+                            color = palette.onSurfaceVariant
+                        )
+                    }
+                }
             }
         }
+    }
 
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(1.dp)
-                .background(palette.track)
-        )
-
-        // ---- Google Drive 独立端到端加密口令 ----
-        FreshTextField(
-            value = passphrase,
-            onValueChange = {
-                passphrase = it
-                passphraseError = null
-            },
-            label = stringResource(
-                if (passphraseSaved) R.string.sync_gdrive_pass_saved else R.string.sync_gdrive_pass_label
-            ),
-            singleLine = true,
-            isError = passphraseError != null,
-            errorText = passphraseError,
-            visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-            supportingText = stringResource(R.string.sync_gdrive_pass_hint),
-            modifier = Modifier.fillMaxWidth()
-        )
+    // 卡片 2：手动与自动同步（U-09 每卡单主按钮 + U-11 分组卡片）
+    SettingsGroup(stringResource(R.string.sync_manual_title)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            SecondaryButton(
-                text = stringResource(R.string.sync_gdrive_save_pass),
-                enabled = passphrase.isNotEmpty(),
-                onClick = {
-                    val err = BackupCrypto.validatePassphrase(passphrase)
-                    if (err != null) {
-                        passphraseError = err
-                        onNotice(err)
-                        return@SecondaryButton
-                    }
-                    if (passphraseSaved) {
-                        pendingReplacePassphrase = passphrase
-                    } else {
-                        onPassphraseSet(passphrase)
-                        passphrase = ""
-                        onNotice(context.getString(R.string.sync_gdrive_pass_saved_notice))
-                    }
-                },
-                modifier = Modifier.weight(1f)
-            )
-            if (passphraseSaved) {
-                SecondaryButton(
-                    text = stringResource(R.string.sync_gdrive_clear_pass),
-                    onClick = { confirmClearPassphrase = true },
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
-
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(1.dp)
-                .background(palette.track)
-        )
-
-        // ---- 手动同步 ----
-        Text(
-            text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.sync_manual_title),
-            style = FreshType.body,
-            color = palette.onSurface
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            SecondaryButton(
-                text = androidx.compose.ui.res.stringResource(
-                    if (busy) com.screentrace.app.R.string.sync_processing
-                    else com.screentrace.app.R.string.sync_upload_btn
+            PrimaryButton(
+                text = stringResource(
+                    if (busy) R.string.sync_processing
+                    else R.string.sync_upload_btn
                 ),
                 enabled = connected && !busy && !authBusy,
                 onClick = {
@@ -361,16 +449,11 @@ fun GoogleDriveSyncGroup(
             Text(text = message, style = FreshType.label, color = palette.error)
         }
 
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(1.dp)
-                .background(palette.track)
-        )
+        FreshDivider()
 
         // ---- 独立自动同步 ----
         Text(
-            text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.sync_auto_gdrive_title),
+            text = stringResource(R.string.sync_auto_gdrive_title),
             style = FreshType.body,
             color = palette.onSurface
         )
@@ -398,49 +481,34 @@ fun GoogleDriveSyncGroup(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.sync_wifi_only),
+                text = stringResource(R.string.sync_wifi_only),
                 style = FreshType.body,
                 color = palette.onSurface
             )
-            Switch(checked = syncWifiOnly, onCheckedChange = onWifiOnlyChange)
+            FreshSwitch(checked = syncWifiOnly, onCheckedChange = onWifiOnlyChange)
         }
 
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(1.dp)
-                .background(palette.track)
-        )
+        FreshDivider()
 
         // ---- 上次同步 ----
         Text(
-            text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.sync_last_title),
+            text = stringResource(R.string.sync_last_title),
             style = FreshType.body,
             color = palette.onSurface
         )
         Text(
             text = if (lastAt == null) {
-                androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.sync_never)
+                stringResource(R.string.sync_never)
             } else {
                 "${formatDriveSyncTime(lastAt)} · ${lastMessage.ifEmpty { if (lastOk == true) "OK" else "Error" }}"
             },
             style = FreshType.label,
             color = if (lastOk == false) palette.error else palette.onSurfaceVariant
         )
+    }
 
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(1.dp)
-                .background(palette.track)
-        )
-
-        // ---- 多设备管理（路由至 Google Drive）----
-        Text(
-            text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.sync_devices_title),
-            style = FreshType.body,
-            color = palette.onSurface
-        )
+    // 卡片 3：多设备管理（U-11 独立分组卡片）
+    SettingsGroup(stringResource(R.string.sync_devices_title)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,

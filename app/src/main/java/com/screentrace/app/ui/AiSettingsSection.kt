@@ -50,6 +50,8 @@ import com.screentrace.app.data.ai.AiProviderPreset
 import com.screentrace.app.data.ai.assessAiEndpointSecurity
 import com.screentrace.app.theme.FreshType
 import com.screentrace.app.theme.LocalFreshPalette
+import com.screentrace.app.uikit.FreshDivider
+import com.screentrace.app.uikit.PrimaryButton
 import com.screentrace.app.uikit.SecondaryButton
 
 @Composable
@@ -93,23 +95,23 @@ internal fun AiAnalysisGroup(
         if (hasUrlWarning) showAdvanced = true
     }
 
-    SettingsGroup(androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.ai_online_group_title)) {
+    SettingsGroup(
+        title = stringResource(R.string.ai_online_group_title),
+        helpTitle = stringResource(R.string.sync_ai_help_title),
+        helpBody = stringResource(R.string.sync_ai_help_body)
+    ) {
         SettingSwitchRow(
-            label = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.ai_enable_title),
-            subtitle = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.ai_enable_subtitle),
+            label = stringResource(R.string.ai_enable_title),
+            subtitle = stringResource(R.string.ai_enable_subtitle),
             checked = enabled,
             onCheckedChange = onEnabledChange
         )
+        FreshDivider()
         SettingSwitchRow(
-            label = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.ai_include_names_title),
-            subtitle = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.ai_include_names_subtitle),
+            label = stringResource(R.string.ai_include_names_title),
+            subtitle = stringResource(R.string.ai_include_names_subtitle),
             checked = includeAppNames,
             onCheckedChange = onIncludeAppNamesChange
-        )
-        Text(
-            text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.ai_offline_fallback_note),
-            style = FreshType.label,
-            color = palette.onSurfaceVariant
         )
     }
 
@@ -190,11 +192,12 @@ internal fun AiAnalysisGroup(
                         color = palette.error,
                         modifier = Modifier
                             .clip(CircleShape)
+                            .background(palette.error.copy(alpha = 0.10f))
                             .clickable {
                                 keyDraft = ""
                                 onClearApiKey()
                             }
-                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                            .padding(horizontal = 12.dp, vertical = 5.dp)
                     )
                 }
             }
@@ -282,7 +285,7 @@ internal fun AiAnalysisGroup(
             }
 
             // 更多选项（接口地址 / 协议 / 分析偏好）
-            Box(Modifier.fillMaxWidth().height(1.dp).background(palette.track))
+            FreshDivider()
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -373,12 +376,12 @@ internal fun AiAnalysisGroup(
                 }
             }
 
-            // 保存 + 测试连接
+            // 保存（主按钮）+ 测试连接（次按钮）
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                SecondaryButton(
+                PrimaryButton(
                     text = stringResource(R.string.sync_save_config_btn),
                     onClick = {
                         if (onSaveConfig(
@@ -420,11 +423,6 @@ internal fun AiAnalysisGroup(
                     color = if (ok) palette.primary else palette.error
                 )
             }
-            Text(
-                text = stringResource(R.string.ai_key_storage_note),
-                style = FreshType.label,
-                color = palette.onSurfaceVariant
-            )
         }
     }
 

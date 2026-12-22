@@ -13,7 +13,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -41,6 +40,7 @@ import com.screentrace.app.uikit.EmptyState
 import com.screentrace.app.uikit.ErrorRetry
 import com.screentrace.app.uikit.FreshCard
 import com.screentrace.app.uikit.FreshChevron
+import com.screentrace.app.uikit.FreshSwitch
 import com.screentrace.app.uikit.LoadingSkeleton
 import com.screentrace.app.uikit.SegmentedControl
 import com.screentrace.app.uikit.performTickHaptic
@@ -318,7 +318,7 @@ private fun AppDetailContent(
                         color = palette.onSurfaceVariant
                     )
                 }
-                Switch(
+                FreshSwitch(
                     checked = data.excluded,
                     onCheckedChange = { checked -> onSetExcluded(data.pkg, checked) }
                 )

@@ -73,9 +73,24 @@ object FreshType {
         letterSpacing = (-0.5).sp,
         fontFeatureSettings = "'tnum'"
     )
-    val body = TextStyle(fontFamily = textFamily, fontWeight = FontWeight.Medium, fontSize = 14.sp)
-    val label = TextStyle(fontFamily = textFamily, fontWeight = FontWeight.Medium, fontSize = 12.sp)
-    val button = TextStyle(fontFamily = textFamily, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+    val body = TextStyle(
+        fontFamily = textFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = 14.sp,
+        fontFeatureSettings = "'tnum'"
+    )
+    val label = TextStyle(
+        fontFamily = textFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = 12.sp,
+        fontFeatureSettings = "'tnum'"
+    )
+    val button = TextStyle(
+        fontFamily = textFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 14.sp,
+        fontFeatureSettings = "'tnum'"
+    )
 
     // CR-07 §4.4 应用构成卡专用 token（规格明确 13sp / 14sp SemiBold 等宽数字 / 14sp Bold）
     val numberBody = TextStyle(
@@ -84,9 +99,24 @@ object FreshType {
         fontSize = 14.sp,
         fontFeatureSettings = "'tnum'"
     )
-    val bodySmall = TextStyle(fontFamily = textFamily, fontWeight = FontWeight.Medium, fontSize = 13.sp)
-    val bodySmallBold = TextStyle(fontFamily = textFamily, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-    val buttonBold = TextStyle(fontFamily = textFamily, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+    val bodySmall = TextStyle(
+        fontFamily = textFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = 13.sp,
+        fontFeatureSettings = "'tnum'"
+    )
+    val bodySmallBold = TextStyle(
+        fontFamily = textFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 13.sp,
+        fontFeatureSettings = "'tnum'"
+    )
+    val buttonBold = TextStyle(
+        fontFamily = textFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 14.sp,
+        fontFeatureSettings = "'tnum'"
+    )
 
     // CR-07 §4.5 / §5.2 统计页专用 token
     /** 选中日详情面板右侧总时长：18sp ExtraBold 等宽数字。 */
@@ -104,7 +134,12 @@ object FreshType {
         fontFeatureSettings = "'tnum'"
     )
     /** 横轴选中日标签：12sp Bold。 */
-    val labelBold = TextStyle(fontFamily = textFamily, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+    val labelBold = TextStyle(
+        fontFamily = textFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 12.sp,
+        fontFeatureSettings = "'tnum'"
+    )
 
     // CR-07 §4.8 / §5.3 日历页专用 token
     /** 热力月历日号：Manrope 14sp SemiBold 等宽数字。 */

@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -18,7 +17,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -47,6 +45,9 @@ import com.screentrace.app.data.backup.BackupSummary
 import com.screentrace.app.data.backup.BackupVerificationReport
 import com.screentrace.app.theme.FreshType
 import com.screentrace.app.theme.LocalFreshPalette
+import com.screentrace.app.uikit.DangerButton
+import com.screentrace.app.uikit.FreshDivider
+import com.screentrace.app.uikit.FreshSwitch
 import com.screentrace.app.uikit.PrimaryButton
 import com.screentrace.app.uikit.SecondaryButton
 import com.screentrace.app.uikit.SelectableMonthGrid
@@ -164,26 +165,19 @@ fun BackupGroup(
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
-            .background(palette.surface)
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+    // U-09 / U-10 / U-11：拆分为 3 张语义分组卡片，每卡最多 1 个主按钮，长说明收进 `?` 弹窗
+    SettingsGroup(
+        title = stringResource(R.string.backup_export_title),
+        helpTitle = stringResource(R.string.backup_help_title),
+        helpBody = stringResource(R.string.backup_help_body)
     ) {
         Text(
-            text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.backup_export_title),
-            style = FreshType.sectionTitle,
-            color = palette.onSurface
-        )
-        Text(
-            text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.backup_export_desc),
+            text = stringResource(R.string.backup_export_short_desc),
             style = FreshType.label,
             color = palette.onSurfaceVariant
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            SecondaryButton(
+            PrimaryButton(
                 text = stringResource(R.string.backup_btn_export_json),
                 enabled = !busy,
                 onClick = { exportSheetFormat = ExportFormat.JSON },
@@ -196,16 +190,11 @@ fun BackupGroup(
                 modifier = Modifier.weight(1f)
             )
         }
+    }
 
-        Box(Modifier.fillMaxWidth().height(1.dp).background(palette.track))
-
+    SettingsGroup(stringResource(R.string.backup_restore_section_title)) {
         Text(
-            text = stringResource(R.string.backup_restore_section_title),
-            style = FreshType.sectionTitle,
-            color = palette.onSurface
-        )
-        Text(
-            text = stringResource(R.string.backup_restore_section_desc),
+            text = stringResource(R.string.backup_restore_short_desc),
             style = FreshType.label,
             color = palette.onSurfaceVariant
         )
@@ -219,7 +208,7 @@ fun BackupGroup(
                 },
                 modifier = Modifier.weight(1f)
             )
-            SecondaryButton(
+            PrimaryButton(
                 text = stringResource(R.string.backup_btn_restore_file),
                 enabled = !busy,
                 onClick = {
@@ -229,15 +218,15 @@ fun BackupGroup(
                 modifier = Modifier.weight(1f)
             )
         }
+    }
 
-        Box(Modifier.fillMaxWidth().height(1.dp).background(palette.track))
+    SettingsGroup(stringResource(R.string.backup_grp_cloud_devices)) {
         ActionRow(
             label = stringResource(R.string.backup_row_cloud_sync),
             value = cloudSummary,
             onClick = onOpenCloudSync
         )
-
-        Box(Modifier.fillMaxWidth().height(1.dp).background(palette.track))
+        FreshDivider()
         ActionRow(
             label = stringResource(R.string.backup_row_switch_device),
             value = currentDeviceLabel,
@@ -545,7 +534,7 @@ private fun BackupInspectSheet(
             )
 
             if (report.topApps.isNotEmpty()) {
-                Box(Modifier.fillMaxWidth().height(1.dp).background(palette.track))
+                FreshDivider()
                 Text(
                     text = stringResource(R.string.backup_top_apps, report.topApps.size),
                     style = FreshType.body,
@@ -571,7 +560,7 @@ private fun BackupInspectSheet(
             }
 
             if (report.warnings.isNotEmpty()) {
-                Box(Modifier.fillMaxWidth().height(1.dp).background(palette.track))
+                FreshDivider()
                 report.warnings.forEach { warn ->
                     Text(
                         text = "• $warn",
@@ -663,7 +652,7 @@ internal fun RestoreSheet(
                 )
             }
 
-            Box(Modifier.fillMaxWidth().height(1.dp).background(palette.track))
+            FreshDivider()
 
             StrategyOption(
                 title = stringResource(R.string.backup_strategy_merge_title),
@@ -699,7 +688,7 @@ internal fun RestoreSheet(
                     style = FreshType.body,
                     color = palette.onSurface
                 )
-                Switch(
+                FreshSwitch(
                     checked = importSettings,
                     onCheckedChange = { importSettings = it },
                     enabled = summary.hasSettings
@@ -714,23 +703,28 @@ internal fun RestoreSheet(
                 color = palette.onSurfaceVariant
             )
 
-            PrimaryButton(
-                text = stringResource(
-                    when {
-                        !overwrite -> R.string.backup_btn_start_merge
-                        !overwriteArmed -> R.string.backup_btn_arm_overwrite
-                        else -> R.string.backup_btn_confirm_overwrite
-                    }
-                ),
-                onClick = {
-                    if (overwrite && !overwriteArmed) {
-                        overwriteArmed = true
-                    } else {
-                        onConfirm(overwrite, importSettings)
-                    }
-                },
-                modifier = Modifier.fillMaxWidth()
-            )
+            if (overwrite) {
+                DangerButton(
+                    text = stringResource(
+                        if (!overwriteArmed) R.string.backup_btn_arm_overwrite
+                        else R.string.backup_btn_confirm_overwrite
+                    ),
+                    onClick = {
+                        if (!overwriteArmed) {
+                            overwriteArmed = true
+                        } else {
+                            onConfirm(true, importSettings)
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            } else {
+                PrimaryButton(
+                    text = stringResource(R.string.backup_btn_start_merge),
+                    onClick = { onConfirm(false, importSettings) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
             SecondaryButton(
                 text = stringResource(R.string.action_cancel),
                 onClick = onDismiss,

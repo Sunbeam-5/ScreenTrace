@@ -193,7 +193,7 @@ fun ScrollablePage(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 520.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(if (hasBottomNavBar) 12.dp else 14.dp),
             content = content
         )
     }

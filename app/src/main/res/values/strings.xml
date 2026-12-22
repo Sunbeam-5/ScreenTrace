@@ -814,4 +814,34 @@
     <string name="notice_no_data_in_range">该时段尚无数据，请先拉取</string>
     <string name="notice_dismiss_cd">关闭提示</string>
     <string name="notice_action_cd">%1$s：%2$s</string>
+
+    <!-- Batch B2：快捷区间预设、帮助说明弹窗、云同步状态卡、壁纸预览与备份分组文案 -->
+    <string name="date_last_month">上月</string>
+    <string name="date_this_year">今年</string>
+    <string name="date_toggle_manual_cd">手动输入日期</string>
+    <string name="date_hide_manual_cd">收起手动输入</string>
+    <string name="date_pick_placeholder">点日历选择</string>
+    <string name="date_tap_end_hint">请在日历上再点选结束日期</string>
+    <string name="help_button_cd">查看说明</string>
+    <string name="sync_edit_config_btn">编辑配置</string>
+    <string name="sync_done_editing_btn">收起配置</string>
+    <string name="sync_e2e_badge">端到端加密</string>
+    <string name="sync_webdav_help_title">WebDAV 配置说明</string>
+    <string name="sync_webdav_help_body">1. 服务器地址：坚果云填写 %1$s，其他网盘填写对应的 WebDAV 根地址。\n\n2. 账号与密码：请使用网盘生成的「第三方应用授权密码」，不要填写登录密码；凭据仅加密保存在本机。\n\n3. 端到端加密口令（可选）：设置后备份文件先在本机加密再上传，忘记口令将无法解密历史云端备份。\n\n4. 自动同步：开启后按设定频率在后台静默同步，默认仅在 Wi-Fi 下执行。</string>
+    <string name="sync_gdrive_help_title">Google Drive 配置说明</string>
+    <string name="sync_gdrive_help_body">%1$s\n\n端到端加密口令（可选）：与 WebDAV 相互独立，设置后上传前先在本机加密，备份文件存放在 Google Drive 隐藏应用数据区（appDataFolder）。</string>
+    <string name="sync_ai_help_title">AI 联网与隐私说明</string>
+    <string name="sync_ai_help_body">1. 隐私边界：开启联网回答后，仅向你配置的接口发送脱敏后的聚合统计，绝不上传应用包名或原始事件时间戳。\n\n2. 密钥安全：API Key 仅加密保存在本机，不会进入导出文件或云端备份。\n\n3. 离线兜底：关闭开关或无网络时，屏迹助手自动切换为本机离线问答，零联网即时响应。</string>
+    <string name="settings_wallpaper_group_title">自定义壁纸</string>
+    <string name="settings_wallpaper_help_title">壁纸与配色说明</string>
+    <string name="settings_wallpaper_help_body">1. 隐私存储：壁纸图片只保存在本机私有目录，不会进入备份或上传云端，浅色与深色模式会自动匹配遮罩。\n\n2. 卡片配色范围：「仅卡片」只让卡片底色跟随壁纸，强调色与图表仍沿用当前主题；「整套主题」会将主色、图表色与月历色阶一并按壁纸取色。</string>
+    <string name="settings_wallpaper_preview_sub">顶栏渐变与毛玻璃实时预览</string>
+    <string name="settings_wallpaper_preview_card">今日亮屏</string>
+    <string name="settings_wallpaper_dim_short">壁纸暗化</string>
+    <string name="settings_wallpaper_blur_short">高斯模糊</string>
+    <string name="backup_grp_cloud_devices">云端与多设备</string>
+    <string name="backup_help_title">导出与恢复说明</string>
+    <string name="backup_help_body">1. 导出格式：JSON 包含完整备份用于换机恢复；CSV 会打包为单个 ZIP，解压后可直接用 Excel 或表格工具分析。\n\n2. 恢复策略：默认「合并」会保留本机已有记录并补全缺失日期；「覆盖」会清空当前本机数据并用备份替换，执行前需二次确认。</string>
+    <string name="backup_export_short_desc">导出 JSON 完整备份或 CSV 表格压缩包</string>
+    <string name="backup_restore_short_desc">检验备份完整性或从本地文件恢复</string>
 </resources>

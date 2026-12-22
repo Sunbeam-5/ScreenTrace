@@ -18,7 +18,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -45,6 +44,8 @@ import com.screentrace.app.theme.FreshType
 import com.screentrace.app.theme.LocalFreshPalette
 import com.screentrace.app.theme.ThemeVariant
 import com.screentrace.app.ui.localizedLabel
+import com.screentrace.app.uikit.FreshSlider
+import com.screentrace.app.uikit.FreshSwitch
 import com.screentrace.app.uikit.PrimaryButton
 import com.screentrace.app.uikit.SecondaryButton
 import kotlin.math.roundToInt
@@ -224,7 +225,7 @@ private fun WelcomeStep(
                 style = FreshType.body,
                 color = palette.onSurface
             )
-            androidx.compose.material3.Switch(
+            FreshSwitch(
                 checked = darkTheme,
                 onCheckedChange = onDarkThemeChange
             )
@@ -304,12 +305,14 @@ private fun GoalStep(
             style = FreshType.metricNumber,
             color = palette.onSurface
         )
-        Slider(
+        FreshSlider(
+            label = "",
+            valueLabel = stringResource(R.string.onboarding_goal_hours_day, draftHours.roundToInt()),
             value = draftHours,
-            onValueChange = { draftHours = it },
-            onValueChangeFinished = { onDailyGoalChange(draftHours.roundToInt() * 60) },
             valueRange = 1f..16f,
-            steps = 14
+            enabled = true,
+            onValueChange = { draftHours = it },
+            onValueChangeFinished = { onDailyGoalChange(draftHours.roundToInt() * 60) }
         )
         Text(
             text = stringResource(R.string.onboarding_pull_freq),

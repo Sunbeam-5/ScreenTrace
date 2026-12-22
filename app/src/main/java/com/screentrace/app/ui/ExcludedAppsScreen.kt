@@ -7,8 +7,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import com.screentrace.app.uikit.FreshSwitch
 import com.screentrace.app.uikit.FreshTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -148,7 +148,7 @@ fun ExcludedAppsScreen(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                                Switch(
+                                FreshSwitch(
                                     checked = isExcluded,
                                     onCheckedChange = { checked -> onToggleExcluded(row.pkg, checked) }
                                 )

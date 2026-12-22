@@ -37,4 +37,41 @@ class DateSelectionTest {
         assertEquals(7, DateSelection.thisWeek(LocalDate.of(2026, 1, 1)).days)
         assertEquals(7, DateSelection.thisWeek(LocalDate.of(2027, 2, 28)).days)
     }
+
+    @Test
+    fun `thisMonth spans full calendar month`() {
+        val range = DateSelection.thisMonth(LocalDate.of(2026, 11, 15))
+        assertEquals(LocalDate.of(2026, 11, 1), range.start)
+        assertEquals(LocalDate.of(2026, 11, 30), range.end)
+        assertEquals(30, range.days)
+    }
+
+    @Test
+    fun `lastMonth handles regular month January rollover and leap year February`() {
+        val novPrev = DateSelection.lastMonth(LocalDate.of(2026, 11, 15))
+        assertEquals(LocalDate.of(2026, 10, 1), novPrev.start)
+        assertEquals(LocalDate.of(2026, 10, 31), novPrev.end)
+
+        val janPrev = DateSelection.lastMonth(LocalDate.of(2026, 1, 5))
+        assertEquals(LocalDate.of(2025, 12, 1), janPrev.start)
+        assertEquals(LocalDate.of(2025, 12, 31), janPrev.end)
+
+        val leapPrev = DateSelection.lastMonth(LocalDate.of(2024, 3, 10))
+        assertEquals(LocalDate.of(2024, 2, 1), leapPrev.start)
+        assertEquals(LocalDate.of(2024, 2, 29), leapPrev.end)
+        assertEquals(29, leapPrev.days)
+    }
+
+    @Test
+    fun `thisYear starts Jan 1 and respects MAX_DAYS on leap year Dec 31`() {
+        val firstDay = DateSelection.thisYear(LocalDate.of(2026, 1, 1))
+        assertEquals(LocalDate.of(2026, 1, 1), firstDay.start)
+        assertEquals(LocalDate.of(2026, 1, 1), firstDay.end)
+        assertEquals(1, firstDay.days)
+
+        val leapEnd = DateSelection.thisYear(LocalDate.of(2024, 12, 31))
+        assertEquals(LocalDate.of(2024, 1, 1), leapEnd.start)
+        assertEquals(LocalDate.of(2024, 12, 31), leapEnd.end)
+        assertEquals(DateSelection.MAX_DAYS, leapEnd.days)
+    }
 }

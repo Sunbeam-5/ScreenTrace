@@ -62,6 +62,25 @@ fun SecondaryButton(
     )
 }
 
+/** U-09：危险操作按钮（浅红底 + 红字，用于清空、重置、退出登录、覆盖恢复等）。 */
+@Composable
+fun DangerButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
+) {
+    val palette = LocalFreshPalette.current
+    ButtonBox(
+        text = text,
+        onClick = onClick,
+        enabled = enabled,
+        background = if (enabled) palette.error.copy(alpha = 0.12f) else palette.track,
+        contentColor = if (enabled) palette.error else palette.onSurfaceVariant,
+        modifier = modifier
+    )
+}
+
 @Composable
 private fun ButtonBox(
     text: String,
@@ -99,6 +118,7 @@ private fun ButtonsPreview() {
         ) {
             PrimaryButton(text = "开始使用", onClick = {}, modifier = Modifier.fillMaxWidth())
             SecondaryButton(text = "查看全部应用", onClick = {}, modifier = Modifier.fillMaxWidth())
+            DangerButton(text = "清除已保存凭据", onClick = {}, modifier = Modifier.fillMaxWidth())
             SecondaryButton(text = "禁用态", onClick = {}, enabled = false, modifier = Modifier.fillMaxWidth())
         }
     }

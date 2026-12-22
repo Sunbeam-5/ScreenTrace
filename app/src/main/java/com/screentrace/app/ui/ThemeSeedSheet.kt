@@ -15,7 +15,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -147,24 +146,6 @@ fun ThemeSeedSheet(
                 modifier = Modifier.fillMaxWidth()
             )
         }
-    }
-}
-
-@Composable
-private fun SliderRow(
-    label: String,
-    value: Float,
-    range: ClosedFloatingPointRange<Float>,
-    onChange: (Float) -> Unit
-) {
-    val palette = LocalFreshPalette.current
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(text = "$label ${(value * if (range.endInclusive > 1f) 1f else 100f).toInt()}", style = FreshType.label, color = palette.onSurfaceVariant)
-        Slider(
-            value = value,
-            onValueChange = onChange,
-            valueRange = range
-        )
     }
 }
 

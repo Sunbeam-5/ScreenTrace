@@ -6,14 +6,19 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.draw.clip
+import com.screentrace.app.uikit.DangerButton
+import com.screentrace.app.uikit.FreshDivider
+import com.screentrace.app.uikit.FreshSwitch
 import com.screentrace.app.uikit.FreshTextField
+import com.screentrace.app.uikit.PrimaryButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -108,6 +113,8 @@ fun CloudSyncGroup(
     var mergeTarget by remember { mutableStateOf<SyncManager.DeviceBackup?>(null) }
 
     // 配置草稿：改动后需点「保存配置」落盘（避免每敲一个字符写 DataStore）
+    val isConfigured = webdavUrl.isNotBlank() && webdavUsername.isNotBlank() && passwordSaved
+    var editingConfig by remember(isConfigured) { mutableStateOf(!isConfigured) }
     var url by remember(webdavUrl) { mutableStateOf(webdavUrl) }
     var username by remember(webdavUsername) { mutableStateOf(webdavUsername) }
     var remoteDir by remember(webdavRemoteDir) { mutableStateOf(webdavRemoteDir) }
@@ -117,158 +124,260 @@ fun CloudSyncGroup(
     var pendingReplacePassphrase by remember { mutableStateOf<String?>(null) }
     var confirmClearPassphrase by remember { mutableStateOf(false) }
 
-    SettingsGroup(stringResource(R.string.sync_webdav_group_title)) {
-        FreshTextField(
-            value = url,
-            onValueChange = { url = it },
-            label = stringResource(R.string.sync_webdav_url_label),
-            singleLine = true,
-            supportingText = stringResource(R.string.sync_webdav_url_hint, WebDavProvider.JIANGUOYUN_URL),
-            modifier = Modifier.fillMaxWidth()
-        )
-        assessWebDavSecurity(url).warningMessage?.let { warning ->
-            Text(
-                text = warning,
-                style = FreshType.label,
-                color = palette.overTarget
-            )
-        }
-        FreshTextField(
-            value = username,
-            onValueChange = { username = it },
-            label = stringResource(R.string.sync_webdav_user_label),
-            singleLine = true,
-            supportingText = stringResource(R.string.sync_webdav_user_hint),
-            modifier = Modifier.fillMaxWidth()
-        )
-        FreshTextField(
-            value = password,
-            onValueChange = { password = it },
-            label = stringResource(
-                if (passwordSaved) R.string.sync_webdav_pwd_saved else R.string.sync_webdav_pwd_label
-            ),
-            singleLine = true,
-            visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-            supportingText = stringResource(R.string.sync_webdav_pwd_hint),
-            modifier = Modifier.fillMaxWidth()
-        )
-        FreshTextField(
-            value = remoteDir,
-            onValueChange = { remoteDir = it },
-            label = stringResource(R.string.sync_webdav_dir_label),
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
-        )
-        FreshTextField(
-            value = passphrase,
-            onValueChange = {
-                passphrase = it
-                passphraseError = null
-            },
-            label = stringResource(
-                if (passphraseSaved) R.string.sync_passphrase_saved else R.string.sync_passphrase_label
-            ),
-            singleLine = true,
-            isError = passphraseError != null,
-            errorText = passphraseError,
-            visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-            supportingText = stringResource(R.string.sync_passphrase_hint),
-            modifier = Modifier.fillMaxWidth()
-        )
-        if (passphraseSaved) {
-            SecondaryButton(
-                text = stringResource(R.string.sync_clear_passphrase_btn),
-                onClick = { confirmClearPassphrase = true },
+    // 卡片 1：连接状态卡（已配置默认折叠，U-06）或按需展开的编辑表单
+    SettingsGroup(
+        title = stringResource(R.string.sync_webdav_group_title),
+        helpTitle = stringResource(R.string.sync_webdav_help_title),
+        helpBody = stringResource(R.string.sync_webdav_help_body, WebDavProvider.JIANGUOYUN_URL)
+    ) {
+        if (isConfigured && !editingConfig) {
+            val statusOk = lastOk != false
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(palette.surfaceVariant.copy(alpha = 0.55f))
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = maskWebDavEndpoint(webdavUrl),
+                        style = FreshType.body,
+                        color = palette.onSurface,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(
+                                if (statusOk) palette.primaryContainer
+                                else palette.error.copy(alpha = 0.14f)
+                            )
+                            .padding(horizontal = 10.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            text = stringResource(
+                                if (statusOk) R.string.cloud_status_connected else R.string.cloud_status_fail
+                            ),
+                            style = FreshType.label,
+                            color = if (statusOk) palette.onPrimaryContainer else palette.error
+                        )
+                    }
+                }
+                Text(
+                    text = buildString {
+                        append(maskAccountLabel(webdavUsername))
+                        if (passphraseSaved) {
+                            append(" · ")
+                            append(stringResource(R.string.sync_e2e_badge))
+                        }
+                    },
+                    style = FreshType.label,
+                    color = palette.onSurfaceVariant
+                )
+                Text(
+                    text = if (lastAt == null) {
+                        stringResource(R.string.sync_never)
+                    } else {
+                        "${formatSyncTime(lastAt)} · ${lastMessage.ifEmpty { if (lastOk == true) "OK" else "Error" }}"
+                    },
+                    style = FreshType.label,
+                    color = if (lastOk == false) palette.error else palette.onSurfaceVariant
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SecondaryButton(
+                    text = stringResource(R.string.sync_edit_config_btn),
+                    onClick = { editingConfig = true },
+                    modifier = Modifier.weight(1f)
+                )
+                SecondaryButton(
+                    text = stringResource(if (busy) R.string.sync_please_wait else R.string.sync_test_btn),
+                    enabled = !busy,
+                    onClick = {
+                        scope.launch {
+                            busy = true
+                            val result = onTestConnection()
+                            busy = false
+                            if (result is SyncResult.Ok) {
+                                lastResult = null
+                                onNotice(context.getString(R.string.sync_test_ok))
+                            } else {
+                                val msg = context.getString(
+                                    R.string.sync_test_failed,
+                                    (result as SyncResult.Err).kind.localizedMessage(context)
+                                )
+                                lastResult = msg to false
+                                onNotice(msg)
+                            }
+                        }
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        } else {
+            FreshTextField(
+                value = url,
+                onValueChange = { url = it },
+                label = stringResource(R.string.sync_webdav_url_label),
+                placeholder = WebDavProvider.JIANGUOYUN_URL,
+                singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            SecondaryButton(
-                text = stringResource(R.string.sync_save_config_btn),
-                onClick = {
-                    if (passphrase.isNotEmpty()) {
-                        val err = BackupCrypto.validatePassphrase(passphrase)
-                        if (err != null) {
-                            passphraseError = err
-                            onNotice(err)
-                            return@SecondaryButton
-                        }
-                        if (passphraseSaved) {
-                            pendingReplacePassphrase = passphrase
-                            return@SecondaryButton
-                        }
-                        onPassphraseSet(passphrase)
-                        passphrase = ""
-                    }
-                    onConfigChange(url, username, remoteDir)
-                    if (password.isNotEmpty()) {
-                        onPasswordSet(password)
-                        password = ""
-                    }
-                    // CR-17：成功反馈走顶部自绘短时条（2.5s 自动消失）
-                    onNotice(context.getString(R.string.sync_config_saved))
-                },
-                modifier = Modifier.weight(1f)
+            assessWebDavSecurity(url).warningMessage?.let { warning ->
+                Text(
+                    text = warning,
+                    style = FreshType.label,
+                    color = palette.overTarget
+                )
+            }
+            FreshTextField(
+                value = username,
+                onValueChange = { username = it },
+                label = stringResource(R.string.sync_webdav_user_label),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
             )
-            SecondaryButton(
-                text = stringResource(
-                    if (busy) R.string.sync_please_wait
-                    else R.string.sync_test_btn
+            FreshTextField(
+                value = password,
+                onValueChange = { password = it },
+                label = stringResource(
+                    if (passwordSaved) R.string.sync_webdav_pwd_saved else R.string.sync_webdav_pwd_label
                 ),
-                enabled = !busy,
-                onClick = {
-                    val hasUnsavedPassphrase = passphrase.isNotEmpty()
-                    scope.launch {
-                        busy = true
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                modifier = Modifier.fillMaxWidth()
+            )
+            FreshTextField(
+                value = remoteDir,
+                onValueChange = { remoteDir = it },
+                label = stringResource(R.string.sync_webdav_dir_label),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            FreshTextField(
+                value = passphrase,
+                onValueChange = {
+                    passphrase = it
+                    passphraseError = null
+                },
+                label = stringResource(
+                    if (passphraseSaved) R.string.sync_passphrase_saved else R.string.sync_passphrase_label
+                ),
+                singleLine = true,
+                isError = passphraseError != null,
+                errorText = passphraseError,
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PrimaryButton(
+                    text = stringResource(R.string.sync_save_config_btn),
+                    onClick = {
+                        if (passphrase.isNotEmpty()) {
+                            val err = BackupCrypto.validatePassphrase(passphrase)
+                            if (err != null) {
+                                passphraseError = err
+                                onNotice(err)
+                                return@PrimaryButton
+                            }
+                            if (passphraseSaved) {
+                                pendingReplacePassphrase = passphrase
+                                return@PrimaryButton
+                            }
+                            onPassphraseSet(passphrase)
+                            passphrase = ""
+                        }
                         onConfigChange(url, username, remoteDir)
-                        if (password.isNotEmpty()) {
+                        val savedPwd = password.isNotEmpty()
+                        if (savedPwd) {
                             onPasswordSet(password)
                             password = ""
                         }
-                        val result = onTestConnection()
-                        busy = false
-                        if (result is SyncResult.Ok) {
-                            lastResult = null
-                            onNotice(
-                                context.getString(
-                                    if (hasUnsavedPassphrase) R.string.sync_test_ok_unsaved_pass
-                                    else R.string.sync_test_ok
-                                )
-                            )
-                        } else {
-                            val msg = context.getString(
-                                R.string.sync_test_failed,
-                                (result as SyncResult.Err).kind.localizedMessage(context)
-                            )
-                            lastResult = msg to false
-                            onNotice(msg)
+                        if (url.isNotBlank() && username.isNotBlank() && (passwordSaved || savedPwd)) {
+                            editingConfig = false
                         }
+                        // CR-17：成功反馈走顶部自绘短时条（2.5s 自动消失）
+                        onNotice(context.getString(R.string.sync_config_saved))
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+                SecondaryButton(
+                    text = stringResource(
+                        if (busy) R.string.sync_please_wait
+                        else R.string.sync_test_btn
+                    ),
+                    enabled = !busy,
+                    onClick = {
+                        val hasUnsavedPassphrase = passphrase.isNotEmpty()
+                        scope.launch {
+                            busy = true
+                            onConfigChange(url, username, remoteDir)
+                            if (password.isNotEmpty()) {
+                                onPasswordSet(password)
+                                password = ""
+                            }
+                            val result = onTestConnection()
+                            busy = false
+                            if (result is SyncResult.Ok) {
+                                lastResult = null
+                                onNotice(
+                                    context.getString(
+                                        if (hasUnsavedPassphrase) R.string.sync_test_ok_unsaved_pass
+                                        else R.string.sync_test_ok
+                                    )
+                                )
+                            } else {
+                                val msg = context.getString(
+                                    R.string.sync_test_failed,
+                                    (result as SyncResult.Err).kind.localizedMessage(context)
+                                )
+                                lastResult = msg to false
+                                onNotice(msg)
+                            }
+                        }
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            if (passphraseSaved) {
+                DangerButton(
+                    text = stringResource(R.string.sync_clear_passphrase_btn),
+                    onClick = { confirmClearPassphrase = true },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            if (isConfigured) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    TextButton(onClick = { editingConfig = false }) {
+                        Text(
+                            text = stringResource(R.string.sync_done_editing_btn),
+                            style = FreshType.label,
+                            color = palette.onSurfaceVariant
+                        )
                     }
-                },
-                modifier = Modifier.weight(1f)
-            )
+                }
+            }
         }
+    }
 
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(1.dp)
-                .background(palette.track)
-        )
-
-        // 手动上传 / 从云端恢复
-        Text(
-            text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.sync_manual_title),
-            style = FreshType.body,
-            color = palette.onSurface
-        )
+    // 卡片 2：手动与自动同步（U-09 每卡单主按钮 + U-11 语义分组）
+    SettingsGroup(stringResource(R.string.sync_manual_title)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            SecondaryButton(
-                text = androidx.compose.ui.res.stringResource(
-                    if (busy) com.screentrace.app.R.string.sync_processing
-                    else com.screentrace.app.R.string.sync_upload_btn
+            PrimaryButton(
+                text = stringResource(
+                    if (busy) R.string.sync_processing
+                    else R.string.sync_upload_btn
                 ),
                 enabled = !busy,
                 onClick = {
@@ -319,7 +428,7 @@ fun CloudSyncGroup(
             )
         }
 
-        // 失败详情就地保留（成功反馈已由 Toast 轻提示，不再留横幅）
+        // 失败详情就地保留
         lastResult?.let { (message, _) ->
             Text(
                 text = message,
@@ -328,17 +437,11 @@ fun CloudSyncGroup(
             )
         }
 
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(1.dp)
-                .background(palette.track)
-        )
+        FreshDivider()
 
-        // 自动同步（§5.10：默认关闭；仅 Wi-Fi 默认开）。真机反馈 #2：五个 chip
-        // 强挤一行会把「每次成功拉取后」折成两行、卡片高矮不齐——改两行自适应宽度
+        // 自动同步（§5.10：默认关闭；仅 Wi-Fi 默认开）。真机反馈 #2：两行自适应宽度
         Text(
-            text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.sync_auto_title),
+            text = stringResource(R.string.sync_auto_title),
             style = FreshType.body,
             color = palette.onSurface
         )
@@ -366,54 +469,34 @@ fun CloudSyncGroup(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.sync_wifi_only),
+                text = stringResource(R.string.sync_wifi_only),
                 style = FreshType.body,
                 color = palette.onSurface
             )
-            Switch(checked = syncWifiOnly, onCheckedChange = onWifiOnlyChange)
+            FreshSwitch(checked = syncWifiOnly, onCheckedChange = onWifiOnlyChange)
         }
-        Text(
-            text = stringResource(R.string.sync_auto_hint),
-            style = FreshType.label,
-            color = palette.onSurfaceVariant
-        )
 
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(1.dp)
-                .background(palette.track)
-        )
+        FreshDivider()
 
         // 上次同步状态（失败静默展示，§5.10 不弹窗）
         Text(
-            text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.sync_last_title),
+            text = stringResource(R.string.sync_last_title),
             style = FreshType.body,
             color = palette.onSurface
         )
         Text(
             text = if (lastAt == null) {
-                androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.sync_never)
+                stringResource(R.string.sync_never)
             } else {
                 "${formatSyncTime(lastAt)} · ${lastMessage.ifEmpty { if (lastOk == true) "OK" else "Error" }}"
             },
             style = FreshType.label,
             color = if (lastOk == false) palette.error else palette.onSurfaceVariant
         )
+    }
 
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(1.dp)
-                .background(palette.track)
-        )
-
-        // §5.10 批 C：设备卡片。切换查看只读——不写本机库、不自动合并、不提供跨设备恢复入口
-        Text(
-            text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.sync_devices_title),
-            style = FreshType.body,
-            color = palette.onSurface
-        )
+    // 卡片 3：设备管理（U-11 独立分组卡片）
+    SettingsGroup(stringResource(R.string.sync_devices_title)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,

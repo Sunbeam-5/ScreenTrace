@@ -1,6 +1,7 @@
 package com.screentrace.app.contract
 
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.temporal.ChronoUnit
 
 /**
@@ -47,6 +48,18 @@ sealed interface DateSelection {
             val monday = now.minusDays((now.dayOfWeek.value - 1).toLong())
             return Range(monday, monday.plusDays(6))
         }
+
+        /** 本月（自然月 1 日至月末）。 */
+        fun thisMonth(now: LocalDate = LocalDate.now()): Range =
+            YearMonth.from(now).let { Range(it.atDay(1), it.atEndOfMonth()) }
+
+        /** 上月（上个自然月 1 日至月末）。 */
+        fun lastMonth(now: LocalDate = LocalDate.now()): Range =
+            YearMonth.from(now).minusMonths(1).let { Range(it.atDay(1), it.atEndOfMonth()) }
+
+        /** 今年（1 月 1 日至今天）。 */
+        fun thisYear(now: LocalDate = LocalDate.now()): Range =
+            Range(LocalDate.of(now.year, 1, 1), now)
 
         /** 自定义区间上限 366 个自然日（§5.6）。 */
         const val MAX_DAYS = 366
