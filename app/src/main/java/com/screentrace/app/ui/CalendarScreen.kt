@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import com.screentrace.app.uikit.FreshChevron
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -229,12 +230,7 @@ private fun CalendarContent(
             style = FreshType.label,
             color = palette.onSurfaceVariant
         )
-        Text(
-            text = "›",
-            style = FreshType.sectionTitle,
-            color = palette.onSurfaceVariant,
-            modifier = Modifier.clearAndSetSemantics {}
-        )
+        FreshChevron(modifier = Modifier.clearAndSetSemantics {})
     }
 
     // ② 月/年 segmented

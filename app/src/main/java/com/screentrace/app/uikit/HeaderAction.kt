@@ -11,10 +11,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.screentrace.app.theme.LocalFreshPalette
 
@@ -82,13 +84,15 @@ internal fun HeaderActionIcon(action: HeaderAction) {
  * 保持极简双线轮廓风格，不引入 `icons-extended`。
  */
 @Composable
-internal fun AssistantIcon() {
-    val palette = LocalFreshPalette.current
-    Canvas(modifier = Modifier.size(22.dp)) {
-        val stroke = 1.9.dp.toPx()
-        val w = size.width
-        val h = size.height
-        val r = 4.5.dp.toPx()
+internal fun AssistantIcon(
+    tint: Color = LocalFreshPalette.current.onSurface,
+    size: Dp = 22.dp
+) {
+    Canvas(modifier = Modifier.size(size)) {
+        val stroke = (size.value * 0.086f).dp.toPx()
+        val w = this.size.width
+        val h = this.size.height
+        val r = this.size.width * 0.20f
         val bubble = Path().apply {
             moveTo(w * 0.14f + r, h * 0.16f)
             lineTo(w * 0.86f - r, h * 0.16f)
@@ -106,7 +110,7 @@ internal fun AssistantIcon() {
         }
         drawPath(
             path = bubble,
-            color = palette.onSurface,
+            color = tint,
             style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
         )
         // 对话气泡内四角星（简洁极简线条）
@@ -114,18 +118,86 @@ internal fun AssistantIcon() {
         val cy = h * 0.44f
         val arm = w * 0.14f
         drawLine(
-            color = palette.onSurface,
+            color = tint,
             start = Offset(cx, cy - arm),
             end = Offset(cx, cy + arm),
             strokeWidth = stroke * 0.85f,
             cap = StrokeCap.Round
         )
         drawLine(
-            color = palette.onSurface,
+            color = tint,
             start = Offset(cx - arm, cy),
             end = Offset(cx + arm, cy),
             strokeWidth = stroke * 0.85f,
             cap = StrokeCap.Round
+        )
+    }
+}
+
+/** U-03：极简云备份线性图标（替换语义错配的 DateRange，零新增依赖）。 */
+@Composable
+internal fun CloudBackupIcon(
+    tint: Color = LocalFreshPalette.current.primary,
+    size: Dp = 19.dp
+) {
+    Canvas(modifier = Modifier.size(size)) {
+        val stroke = (size.value * 0.088f).dp.toPx()
+        val w = this.size.width
+        val h = this.size.height
+        val cloud = Path().apply {
+            moveTo(w * 0.28f, h * 0.72f)
+            lineTo(w * 0.74f, h * 0.72f)
+            cubicTo(w * 0.89f, h * 0.72f, w * 0.90f, h * 0.48f, w * 0.74f, h * 0.47f)
+            cubicTo(w * 0.72f, h * 0.26f, w * 0.44f, h * 0.22f, w * 0.36f, h * 0.40f)
+            cubicTo(w * 0.20f, h * 0.38f, w * 0.12f, h * 0.52f, w * 0.14f, h * 0.62f)
+            cubicTo(w * 0.16f, h * 0.69f, w * 0.21f, h * 0.72f, w * 0.28f, h * 0.72f)
+            close()
+        }
+        drawPath(
+            path = cloud,
+            color = tint,
+            style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        )
+        // 小型上传箭头
+        val ax = w * 0.50f
+        drawLine(tint, Offset(ax, h * 0.60f), Offset(ax, h * 0.44f), strokeWidth = stroke * 0.88f, cap = StrokeCap.Round)
+        drawLine(tint, Offset(ax - w * 0.09f, h * 0.52f), Offset(ax, h * 0.44f), strokeWidth = stroke * 0.88f, cap = StrokeCap.Round)
+        drawLine(tint, Offset(ax + w * 0.09f, h * 0.52f), Offset(ax, h * 0.44f), strokeWidth = stroke * 0.88f, cap = StrokeCap.Round)
+    }
+}
+
+/** U-03：极简目标仪表环图标（替换 Refresh，语义对齐「数据与目标」）。 */
+@Composable
+internal fun TargetGaugeIcon(
+    tint: Color = LocalFreshPalette.current.primary,
+    size: Dp = 19.dp
+) {
+    Canvas(modifier = Modifier.size(size)) {
+        val stroke = (size.value * 0.09f).dp.toPx()
+        val inset = stroke * 1.4f
+        val arcSize = Size(this.size.width - inset * 2, this.size.height - inset * 2)
+        drawArc(
+            color = tint.copy(alpha = 0.28f),
+            startAngle = 0f,
+            sweepAngle = 360f,
+            useCenter = false,
+            topLeft = Offset(inset, inset),
+            size = arcSize,
+            style = Stroke(width = stroke, cap = StrokeCap.Round)
+        )
+        drawArc(
+            color = tint,
+            startAngle = -90f,
+            sweepAngle = 245f,
+            useCenter = false,
+            topLeft = Offset(inset, inset),
+            size = arcSize,
+            style = Stroke(width = stroke, cap = StrokeCap.Round)
+        )
+        drawCircle(
+            color = tint,
+            radius = this.size.width * 0.13f,
+            center = Offset(this.size.width / 2f, this.size.height / 2f)
         )
     }
 }

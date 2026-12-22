@@ -10,10 +10,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import com.screentrace.app.uikit.FreshTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -112,21 +112,17 @@ fun GoogleDriveSyncGroup(
 
     SettingsGroup(stringResource(R.string.sync_gdrive_group_title)) {
         // ---- OAuth Client ID 配置与指引 ----
-        OutlinedTextField(
+        FreshTextField(
             value = clientIdDraft,
             onValueChange = {
                 clientIdDraft = it
                 clientIdError = null
             },
-            label = { Text("GCP Android OAuth Client ID", style = FreshType.label) },
+            label = "GCP Android OAuth Client ID",
             singleLine = true,
             isError = clientIdError != null,
-            supportingText = {
-                Text(
-                    clientIdError ?: stringResource(R.string.sync_gdrive_client_hint),
-                    style = FreshType.label
-                )
-            },
+            errorText = clientIdError,
+            supportingText = stringResource(R.string.sync_gdrive_client_hint),
             modifier = Modifier.fillMaxWidth()
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -241,30 +237,21 @@ fun GoogleDriveSyncGroup(
         )
 
         // ---- Google Drive 独立端到端加密口令 ----
-        OutlinedTextField(
+        FreshTextField(
             value = passphrase,
             onValueChange = {
                 passphrase = it
                 passphraseError = null
             },
-            label = {
-                Text(
-                    stringResource(
-                        if (passphraseSaved) R.string.sync_gdrive_pass_saved else R.string.sync_gdrive_pass_label
-                    ),
-                    style = FreshType.label
-                )
-            },
+            label = stringResource(
+                if (passphraseSaved) R.string.sync_gdrive_pass_saved else R.string.sync_gdrive_pass_label
+            ),
             singleLine = true,
             isError = passphraseError != null,
+            errorText = passphraseError,
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-            supportingText = {
-                Text(
-                    passphraseError ?: stringResource(R.string.sync_gdrive_pass_hint),
-                    style = FreshType.label
-                )
-            },
+            supportingText = stringResource(R.string.sync_gdrive_pass_hint),
             modifier = Modifier.fillMaxWidth()
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -486,10 +473,10 @@ fun GoogleDriveSyncGroup(
             )
         }
         if (editingName) {
-            OutlinedTextField(
+            FreshTextField(
                 value = nameDraft,
                 onValueChange = { nameDraft = it },
-                label = { Text(stringResource(R.string.sync_nickname_label), style = FreshType.label) },
+                label = stringResource(R.string.sync_nickname_label),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )

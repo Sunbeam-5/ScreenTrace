@@ -12,8 +12,11 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -24,6 +27,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
@@ -32,6 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -42,7 +47,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.screentrace.app.R
 import com.screentrace.app.theme.FreshType
@@ -125,6 +132,19 @@ fun PageScaffold(
                     .fillMaxSize()
                     .background(palette.background.copy(alpha = wallpaper.themeScrimAlpha))
             )
+            // U-05：壁纸 0dp 低模糊度下的顶栏文字可读性渐变保护（不影响下半屏通透感）
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(136.dp)
+                    .background(
+                        androidx.compose.ui.graphics.Brush.verticalGradient(
+                            0f to palette.background.copy(alpha = 0.55f),
+                            0.7f to palette.background.copy(alpha = 0.20f),
+                            1f to Color.Transparent
+                        )
+                    )
+            )
         }
         Column(
             Modifier
@@ -154,6 +174,8 @@ fun PageScaffold(
 fun ScrollablePage(
     modifier: Modifier = Modifier,
     scrollState: androidx.compose.foundation.ScrollState = rememberScrollState(),
+    /** U-01：主页面留出底部悬浮胶囊空间（112dp），二级/三级页隐藏底栏后收至 28dp。 */
+    hasBottomNavBar: Boolean = true,
     content: @Composable ColumnScope.() -> Unit
 ) {
     com.screentrace.app.uikit.PerfProbe.tick("Compose/ScrollablePage")
@@ -162,14 +184,8 @@ fun ScrollablePage(
             .fillMaxSize()
             .verticalScroll(scrollState)
             .padding(horizontal = 20.dp)
-            // 底部预留 = 悬浮导航高度 + 系统手势条。只留 112dp 时，全面屏机型上
-            // 手势条会把「查看全部应用」这类最后一屏内容压住（真机可见）。
-            // 【Step 7 复核结论 2026-11-13，Redmi 1220×2712】此值**足够，不要再加大**：
-            // 滚到底时「查看全部应用」bottom=2181px，导航胶囊 top≈2400px，末尾内容已在胶囊上方；
-            // 首屏看到日间/夜间行与胶囊重叠，是「固定悬浮覆盖层 + 长内容滚动前自然交叠」，
-            // 不是 viewport / padding 缺陷。加留白只会让首屏更空、滚到底拖出一大片空白。
-            // 观感由 §4.6 的胶囊质感（92% 白 + 描边 + 阴影）解决，不靠堆 padding。
-            .padding(bottom = 112.dp)
+            // 底部预留 = 悬浮导航高度 + 系统手势条（仅主页面存在悬浮底栏）。
+            .padding(bottom = if (hasBottomNavBar) 112.dp else 28.dp)
             .navigationBarsPadding(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -315,18 +331,107 @@ fun AppHeader(
 }
 
 /**
+ * U-08：二级 / 三级页面统一顶栏规范。
+ * 固定左对齐与最小高度，标题强制单行省略，右侧动作上限 2 个，消除进出页面视觉重心跳动。
+ */
+@Composable
+fun SubPageHeader(
+    title: String,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    actions: @Composable RowScope.() -> Unit = {}
+) {
+    val palette = LocalFreshPalette.current
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 68.dp)
+            .padding(horizontal = 20.dp)
+            .padding(top = 12.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        HeaderActionButton(contentDescription = stringResource(R.string.action_back), onClick = onBack) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = null,
+                tint = palette.onSurface,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(start = 2.dp),
+            verticalArrangement = Arrangement.spacedBy(1.dp)
+        ) {
+            Crossfade(
+                targetState = title,
+                animationSpec = tween(160),
+                label = "subHeaderTitle"
+            ) { text ->
+                Text(
+                    text = text,
+                    style = FreshType.sectionTitle,
+                    color = palette.onSurface,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (!subtitle.isNullOrBlank()) {
+                Crossfade(
+                    targetState = subtitle,
+                    animationSpec = tween(160),
+                    label = "subHeaderSubtitle"
+                ) { text ->
+                    Text(
+                        text = text,
+                        style = FreshType.label,
+                        color = palette.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            content = actions
+        )
+    }
+}
+
+/** U-13：统一列表行尾矢量箭头，替代文本字符 `›`。 */
+@Composable
+fun FreshChevron(
+    modifier: Modifier = Modifier,
+    tint: Color = LocalFreshPalette.current.onSurfaceVariant.copy(alpha = 0.38f),
+    size: Dp = 16.dp
+) {
+    Icon(
+        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+        contentDescription = null,
+        tint = tint,
+        modifier = modifier.size(size)
+    )
+}
+
+/**
  * CR-10 / §4.9：主题按钮的「三色圆点」线性图标。
  * icons-core 没有调色板图标，不为此引入 icons-extended；三个点取主色色阶的深/中/浅，
  * 与「一个主色派生全套色阶」的既有原则一致。
  */
 @Composable
-internal fun ThemeDotsIcon() {
+internal fun ThemeDotsIcon(size: Dp = 22.dp) {
     val palette = LocalFreshPalette.current
-    Canvas(modifier = Modifier.size(22.dp)) {
-        val radius = 3.4.dp.toPx()
-        val cy = size.height / 2f
+    Canvas(modifier = Modifier.size(size)) {
+        val radius = this.size.height * 0.155f
+        val cy = this.size.height / 2f
         val colors = listOf(palette.primary, palette.chart2, palette.chart4)
-        val xs = listOf(size.width * 0.2f, size.width * 0.5f, size.width * 0.8f)
+        val xs = listOf(this.size.width * 0.2f, this.size.width * 0.5f, this.size.width * 0.8f)
         xs.forEachIndexed { i, x ->
             drawCircle(color = colors[i], radius = radius, center = Offset(x, cy))
         }

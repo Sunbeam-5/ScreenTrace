@@ -10,10 +10,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import com.screentrace.app.uikit.FreshTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -118,17 +118,12 @@ fun CloudSyncGroup(
     var confirmClearPassphrase by remember { mutableStateOf(false) }
 
     SettingsGroup(stringResource(R.string.sync_webdav_group_title)) {
-        OutlinedTextField(
+        FreshTextField(
             value = url,
             onValueChange = { url = it },
-            label = { Text(stringResource(R.string.sync_webdav_url_label), style = FreshType.label) },
+            label = stringResource(R.string.sync_webdav_url_label),
             singleLine = true,
-            supportingText = {
-                Text(
-                    stringResource(R.string.sync_webdav_url_hint, WebDavProvider.JIANGUOYUN_URL),
-                    style = FreshType.label
-                )
-            },
+            supportingText = stringResource(R.string.sync_webdav_url_hint, WebDavProvider.JIANGUOYUN_URL),
             modifier = Modifier.fillMaxWidth()
         )
         assessWebDavSecurity(url).warningMessage?.let { warning ->
@@ -138,64 +133,48 @@ fun CloudSyncGroup(
                 color = palette.overTarget
             )
         }
-        OutlinedTextField(
+        FreshTextField(
             value = username,
             onValueChange = { username = it },
-            label = { Text(stringResource(R.string.sync_webdav_user_label), style = FreshType.label) },
+            label = stringResource(R.string.sync_webdav_user_label),
             singleLine = true,
-            supportingText = { Text(stringResource(R.string.sync_webdav_user_hint), style = FreshType.label) },
+            supportingText = stringResource(R.string.sync_webdav_user_hint),
             modifier = Modifier.fillMaxWidth()
         )
-        OutlinedTextField(
+        FreshTextField(
             value = password,
             onValueChange = { password = it },
-            label = {
-                Text(
-                    stringResource(
-                        if (passwordSaved) R.string.sync_webdav_pwd_saved else R.string.sync_webdav_pwd_label
-                    ),
-                    style = FreshType.label
-                )
-            },
+            label = stringResource(
+                if (passwordSaved) R.string.sync_webdav_pwd_saved else R.string.sync_webdav_pwd_label
+            ),
             singleLine = true,
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-            supportingText = {
-                Text(stringResource(R.string.sync_webdav_pwd_hint), style = FreshType.label)
-            },
+            supportingText = stringResource(R.string.sync_webdav_pwd_hint),
             modifier = Modifier.fillMaxWidth()
         )
-        OutlinedTextField(
+        FreshTextField(
             value = remoteDir,
             onValueChange = { remoteDir = it },
-            label = { Text(stringResource(R.string.sync_webdav_dir_label), style = FreshType.label) },
+            label = stringResource(R.string.sync_webdav_dir_label),
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
-        OutlinedTextField(
+        FreshTextField(
             value = passphrase,
             onValueChange = {
                 passphrase = it
                 passphraseError = null
             },
-            label = {
-                Text(
-                    stringResource(
-                        if (passphraseSaved) R.string.sync_passphrase_saved else R.string.sync_passphrase_label
-                    ),
-                    style = FreshType.label
-                )
-            },
+            label = stringResource(
+                if (passphraseSaved) R.string.sync_passphrase_saved else R.string.sync_passphrase_label
+            ),
             singleLine = true,
             isError = passphraseError != null,
+            errorText = passphraseError,
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-            supportingText = {
-                Text(
-                    passphraseError ?: stringResource(R.string.sync_passphrase_hint),
-                    style = FreshType.label
-                )
-            },
+            supportingText = stringResource(R.string.sync_passphrase_hint),
             modifier = Modifier.fillMaxWidth()
         )
         if (passphraseSaved) {
@@ -467,10 +446,10 @@ fun CloudSyncGroup(
             )
         }
         if (editingName) {
-            OutlinedTextField(
+            FreshTextField(
                 value = nameDraft,
                 onValueChange = { nameDraft = it },
-                label = { Text(stringResource(R.string.sync_nickname_label), style = FreshType.label) },
+                label = stringResource(R.string.sync_nickname_label),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )

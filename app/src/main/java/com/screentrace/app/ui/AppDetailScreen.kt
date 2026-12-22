@@ -40,6 +40,7 @@ import com.screentrace.app.uikit.CapsuleBarChart
 import com.screentrace.app.uikit.EmptyState
 import com.screentrace.app.uikit.ErrorRetry
 import com.screentrace.app.uikit.FreshCard
+import com.screentrace.app.uikit.FreshChevron
 import com.screentrace.app.uikit.LoadingSkeleton
 import com.screentrace.app.uikit.SegmentedControl
 import com.screentrace.app.uikit.performTickHaptic
@@ -285,11 +286,17 @@ private fun AppDetailContent(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(text = stringResource(R.string.app_detail_change_category), style = FreshType.body, color = palette.onSurface)
-                Text(
-                    text = "${localizedCategoryLabel(data.categoryLabel)} ›",
-                    style = FreshType.label,
-                    color = palette.primary
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = localizedCategoryLabel(data.categoryLabel),
+                        style = FreshType.label,
+                        color = palette.primary
+                    )
+                    FreshChevron(tint = palette.primary.copy(alpha = 0.65f))
+                }
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),

@@ -11,7 +11,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -1000,39 +1002,44 @@ fun AppNav(
                         },
                         header = {
                             when (val detail = activeDetail) {
-                                is AppPage.Ranking -> AppHeader(
+                                is AppPage.Ranking -> com.screentrace.app.uikit.SubPageHeader(
                                     title = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.page_all_apps),
                                     subtitle = rankingState.data?.summary?.selection
                                         ?.let { localizedSelectionSubtitle(it) },
                                     onBack = viewModel::goBack,
-                                    onDateClick = {
-                                        dateSheetMode = dateSheetModeFor(detail).name
-                                        showDateSheet = true
+                                    actions = {
+                                        com.screentrace.app.uikit.HeaderActionButton(
+                                            contentDescription = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.header_action_date_cd),
+                                            onClick = {
+                                                dateSheetMode = dateSheetModeFor(detail).name
+                                                showDateSheet = true
+                                            }
+                                        ) {
+                                            com.screentrace.app.uikit.HeaderActionIcon(
+                                                com.screentrace.app.uikit.HeaderAction.Date
+                                            )
+                                        }
                                     }
                                 )
-                                is AppPage.Settings -> AppHeader(
+                                is AppPage.Settings -> com.screentrace.app.uikit.SubPageHeader(
                                     title = settingsCategory?.let {
                                         androidx.compose.ui.res.stringResource(it.titleRes())
                                     } ?: androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.page_settings),
-                                    subtitle = null,
                                     onBack = viewModel::goBack
                                 )
-                                is AppPage.CloudSync -> AppHeader(
+                                is AppPage.CloudSync -> com.screentrace.app.uikit.SubPageHeader(
                                     title = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.page_cloud_sync),
-                                    subtitle = null,
                                     onBack = viewModel::goBack
                                 )
-                                is AppPage.AppCategories -> AppHeader(
+                                is AppPage.AppCategories -> com.screentrace.app.uikit.SubPageHeader(
                                     title = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.page_app_categories),
-                                    subtitle = null,
                                     onBack = viewModel::goBack
                                 )
-                                is AppPage.ExcludedApps -> AppHeader(
+                                is AppPage.ExcludedApps -> com.screentrace.app.uikit.SubPageHeader(
                                     title = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.page_excluded_apps),
-                                    subtitle = null,
                                     onBack = viewModel::goBack
                                 )
-                                is AppPage.AppDetail -> AppHeader(
+                                is AppPage.AppDetail -> com.screentrace.app.uikit.SubPageHeader(
                                     title = detail.name.ifBlank { detail.pkg },
                                     subtitle = androidx.compose.ui.res.stringResource(
                                         com.screentrace.app.R.string.app_detail_subtitle_days,
@@ -1040,16 +1047,24 @@ fun AppNav(
                                     ),
                                     onBack = viewModel::goBack
                                 )
-                                is AppPage.UnlockDetail -> AppHeader(
+                                is AppPage.UnlockDetail -> com.screentrace.app.uikit.SubPageHeader(
                                     title = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.page_unlock_detail),
-                                    subtitle = null,
                                     onBack = viewModel::goBack,
-                                    onDateClick = {
-                                        dateSheetMode = dateSheetModeFor(detail).name
-                                        showDateSheet = true
+                                    actions = {
+                                        com.screentrace.app.uikit.HeaderActionButton(
+                                            contentDescription = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.header_action_date_cd),
+                                            onClick = {
+                                                dateSheetMode = dateSheetModeFor(detail).name
+                                                showDateSheet = true
+                                            }
+                                        ) {
+                                            com.screentrace.app.uikit.HeaderActionIcon(
+                                                com.screentrace.app.uikit.HeaderAction.Date
+                                            )
+                                        }
                                     }
                                 )
-                                is AppPage.Period -> AppHeader(
+                                is AppPage.Period -> com.screentrace.app.uikit.SubPageHeader(
                                     title = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.page_period),
                                     subtitle = periodState.data?.subtitle,
                                     onBack = viewModel::goBack
@@ -1063,13 +1078,21 @@ fun AppNav(
                                     onClear = viewModel::clearAssistantConversation,
                                     onOpenAiSettings = viewModel::openAiSettings
                                 )
-                                else -> AppHeader(
+                                else -> com.screentrace.app.uikit.SubPageHeader(
                                     title = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.page_notification_detail),
-                                    subtitle = null,
                                     onBack = viewModel::goBack,
-                                    onDateClick = {
-                                        dateSheetMode = dateSheetModeFor(detail).name
-                                        showDateSheet = true
+                                    actions = {
+                                        com.screentrace.app.uikit.HeaderActionButton(
+                                            contentDescription = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.header_action_date_cd),
+                                            onClick = {
+                                                dateSheetMode = dateSheetModeFor(detail).name
+                                                showDateSheet = true
+                                            }
+                                        ) {
+                                            com.screentrace.app.uikit.HeaderActionIcon(
+                                                com.screentrace.app.uikit.HeaderAction.Date
+                                            )
+                                        }
                                     }
                                 )
                             }
@@ -1117,7 +1140,7 @@ fun AppNav(
                             is AppPage.Ranking -> rankingScrollState
                             else -> androidx.compose.foundation.rememberScrollState()
                         }
-                        ScrollablePage(scrollState = pageScrollState) {
+                        ScrollablePage(scrollState = pageScrollState, hasBottomNavBar = false) {
                             when (detail) {
                                 is AppPage.Ranking -> RankingScreen(
                                     state = rankingState,
@@ -1442,9 +1465,14 @@ fun AppNav(
                 }
             }
 
-            // ---- 底部导航：二级页里也保持选中项不跳变，助手全屏页隐藏导航避免遮挡输入栏 ----
-            if (detailPage !is AppPage.Assistant) {
-            Box(
+            // ---- U-01：仅主页面展示悬浮底栏，二级/三级页隐藏避免层级割裂与底部遮挡 ----
+            val showNavBar = detailPage == null
+            AnimatedVisibility(
+                visible = showNavBar,
+                enter = if (reduceMotion) EnterTransition.None
+                else fadeIn(tween(180)) + slideInVertically(tween(200)) { it / 2 },
+                exit = if (reduceMotion) ExitTransition.None
+                else fadeOut(tween(140)) + slideOutVertically(tween(180)) { it / 2 },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     // 全面屏手势条会压住悬浮导航：垫起 navigationBars 高度，
@@ -1460,11 +1488,6 @@ fun AppNav(
                     ),
                     selectedIndex = MAIN_PAGES.indexOf(mainPage).coerceAtLeast(0),
                     onSelect = { index ->
-                        // 二级页内点击当前高亮的 Tab：直接退出二级页回到该根 Tab
-                        if (detailPage != null && index == pagerState.currentPage) {
-                            MAIN_PAGES.getOrNull(index)?.let { viewModel.returnToMain(it) }
-                            return@FreshNavBar
-                        }
                         // CR-17 ② + CR-22 ① + OBS-2：点 tab 只滚 Pager，不直接写路由；
                         // 统一由 TabRouteCoordinator 管理守卫、代际、取消补偿与路由唯一写入口。
                         val seq = com.screentrace.app.uikit.PerfProbe.nextSeq()
@@ -1480,7 +1503,6 @@ fun AppNav(
                     progress = navProgress
                 )
             }
-            }
 
             // 批 14c：缓存最近一次短时提示，确保 AnimatedVisibility 退场淡出滑下而不是瞬间闪没
             val bottomFeedback = activeFeedback?.takeIf { it.channel == FeedbackChannel.TRANSIENT }
@@ -1492,7 +1514,7 @@ fun AppNav(
                     .widthIn(max = 600.dp)
                     .navigationBarsPadding()
                     .padding(horizontal = 24.dp)
-                    .padding(bottom = 88.dp)
+                    .padding(bottom = if (showNavBar) 88.dp else 24.dp)
             ) {
                 AnimatedVisibility(
                     visible = bottomFeedback != null,

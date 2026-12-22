@@ -19,8 +19,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import com.screentrace.app.uikit.FreshTextField
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -255,16 +255,14 @@ fun AppCategoryScreen(
             title = { Text(stringResource(R.string.cat_new_dialog_title), style = FreshType.sectionTitle, color = palette.onSurface) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedTextField(
+                    FreshTextField(
                         value = input,
                         onValueChange = { if (it.length <= CustomCategoryRules.MAX_LENGTH + 4) input = it },
                         singleLine = true,
-                        label = { Text(stringResource(R.string.cat_new_input_label, CustomCategoryRules.MAX_LENGTH)) },
-                        isError = error != null
+                        label = stringResource(R.string.cat_new_input_label, CustomCategoryRules.MAX_LENGTH),
+                        isError = error != null,
+                        errorText = error
                     )
-                    if (error != null) {
-                        Text(text = error, style = FreshType.label, color = palette.error)
-                    }
                 }
             },
             confirmButton = {
@@ -336,16 +334,14 @@ fun AppCategoryScreen(
             title = { Text("重命名分类", style = FreshType.sectionTitle, color = palette.onSurface) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedTextField(
+                    FreshTextField(
                         value = input,
                         onValueChange = { if (it.length <= CustomCategoryRules.MAX_LENGTH + 4) input = it },
                         singleLine = true,
-                        label = { Text("新名称（1–${CustomCategoryRules.MAX_LENGTH} 字）") },
-                        isError = error != null
+                        label = "新名称（1–${CustomCategoryRules.MAX_LENGTH} 字）",
+                        isError = error != null,
+                        errorText = error
                     )
-                    if (error != null) {
-                        Text(text = error, style = FreshType.label, color = palette.error)
-                    }
                 }
             },
             confirmButton = {

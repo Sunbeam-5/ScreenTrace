@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -21,8 +22,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.screentrace.app.theme.FreshType
 import com.screentrace.app.theme.LocalFreshPalette
 import java.util.concurrent.ConcurrentHashMap
@@ -90,21 +93,35 @@ fun AppIcon(
         }
     }
 
+    val shape = RoundedCornerShape(size * 0.36f)
+    val bmp = bitmap
     Box(
         modifier = modifier
             .size(size)
-            .clip(RoundedCornerShape(size * 0.36f))
-            .background(palette.surfaceVariant),
+            .clip(shape)
+            .then(
+                if (bmp != null) {
+                    Modifier.background(palette.surfaceVariant)
+                } else {
+                    // U-13：无图标普通应用采用低饱和浅底 + 极细圆角描边 + 柔和主色居中单字
+                    Modifier
+                        .background(palette.primary.copy(alpha = 0.08f))
+                        .border(1.dp, palette.outline.copy(alpha = 0.12f), shape)
+                }
+            ),
         contentAlignment = Alignment.Center
     ) {
-        val bmp = bitmap
         if (bmp != null) {
             Image(bitmap = bmp, contentDescription = null, modifier = Modifier.size(size))
         } else {
             Text(
                 text = name.firstOrNull()?.uppercase() ?: "?",
-                style = FreshType.button,
-                color = palette.onSurfaceVariant
+                style = FreshType.label.copy(
+                    fontSize = (size.value * 0.40f).coerceIn(11f, 20f).sp,
+                    fontWeight = FontWeight.SemiBold
+                ),
+                color = palette.primary.copy(alpha = 0.80f),
+                maxLines = 1
             )
         }
     }

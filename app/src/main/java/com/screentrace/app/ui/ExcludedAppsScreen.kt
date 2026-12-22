@@ -7,9 +7,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import com.screentrace.app.uikit.FreshTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -93,13 +93,12 @@ fun ExcludedAppsScreen(
                     )
                 }
 
-                OutlinedTextField(
+                FreshTextField(
                     value = query,
                     onValueChange = { query = it },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    placeholder = { Text(stringResource(R.string.excluded_search_placeholder), style = FreshType.label) }
+                    placeholder = stringResource(R.string.excluded_search_placeholder)
                 )
 
                 if (filtered.isEmpty()) {

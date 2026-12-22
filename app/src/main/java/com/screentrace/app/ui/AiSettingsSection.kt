@@ -24,9 +24,9 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import com.screentrace.app.uikit.FreshTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -154,22 +154,17 @@ internal fun AiAnalysisGroup(
             }
 
             // API Key（最常用字段置顶）
-            OutlinedTextField(
+            FreshTextField(
                 value = keyDraft,
                 onValueChange = { keyDraft = it },
-                label = {
-                    Text(
-                        androidx.compose.ui.res.stringResource(
-                            if (apiKeySaved) com.screentrace.app.R.string.ai_api_key_saved
-                            else com.screentrace.app.R.string.ai_api_key_label
-                        ),
-                        style = FreshType.label
-                    )
-                },
-                placeholder = { Text(activePreset.keyHint, style = FreshType.label) },
+                label = androidx.compose.ui.res.stringResource(
+                    if (apiKeySaved) com.screentrace.app.R.string.ai_api_key_saved
+                    else com.screentrace.app.R.string.ai_api_key_label
+                ),
+                placeholder = activePreset.keyHint,
                 singleLine = true,
                 visualTransformation = if (showKeyPlain) VisualTransformation.None else PasswordVisualTransformation(),
-                trailingIcon = {
+                trailingContent = {
                     TextButton(onClick = { showKeyPlain = !showKeyPlain }) {
                         Text(
                             text = androidx.compose.ui.res.stringResource(
@@ -207,19 +202,14 @@ internal fun AiAnalysisGroup(
             // 模型名称 + 一键拉取模型列表
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalAlignment = Alignment.Bottom,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                OutlinedTextField(
+                FreshTextField(
                     value = modelDraft,
                     onValueChange = { modelDraft = it },
-                    label = { Text(stringResource(R.string.ai_model_name_label), style = FreshType.label) },
-                    placeholder = {
-                        Text(
-                            activePreset.defaultModel.ifEmpty { "gpt-4o-mini / deepseek-chat" },
-                            style = FreshType.label
-                        )
-                    },
+                    label = stringResource(R.string.ai_model_name_label),
+                    placeholder = activePreset.defaultModel.ifEmpty { "gpt-4o-mini / deepseek-chat" },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     modifier = Modifier.weight(1f)
@@ -320,11 +310,11 @@ internal fun AiAnalysisGroup(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    OutlinedTextField(
+                    FreshTextField(
                         value = urlDraft,
                         onValueChange = { urlDraft = it },
-                        label = { Text(stringResource(R.string.ai_endpoint_url_label), style = FreshType.label) },
-                        placeholder = { Text("https://api.openai.com/v1", style = FreshType.label) },
+                        label = stringResource(R.string.ai_endpoint_url_label),
+                        placeholder = "https://api.openai.com/v1",
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(
                             keyboardType = KeyboardType.Uri,
@@ -370,12 +360,14 @@ internal fun AiAnalysisGroup(
                         }
                     }
 
-                    OutlinedTextField(
+                    FreshTextField(
                         value = customDraft,
                         onValueChange = { customDraft = it.take(300) },
-                        label = { Text(stringResource(R.string.ai_custom_pref_label), style = FreshType.label) },
-                        placeholder = { Text(stringResource(R.string.ai_custom_pref_hint), style = FreshType.label) },
-                        maxLines = 2,
+                        label = stringResource(R.string.ai_custom_pref_label),
+                        placeholder = stringResource(R.string.ai_custom_pref_hint),
+                        singleLine = false,
+                        minLines = 2,
+                        maxLines = 3,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -474,10 +466,10 @@ private fun ModelPickerDialog(
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
+                FreshTextField(
                     value = query,
                     onValueChange = { query = it },
-                    placeholder = { Text(stringResource(R.string.ai_search_model_hint), style = FreshType.label) },
+                    placeholder = stringResource(R.string.ai_search_model_hint),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )

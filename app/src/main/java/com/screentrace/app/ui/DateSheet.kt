@@ -42,8 +42,8 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import com.screentrace.app.uikit.FreshTextField
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -57,7 +57,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
@@ -558,43 +557,32 @@ private fun DateInputField(
     modifier: Modifier = Modifier,
     onValueChange: (TextFieldValue) -> Unit
 ) {
-    val palette = LocalFreshPalette.current
     var wasFocused by remember { mutableStateOf(false) }
-    Column(modifier = modifier) {
-        OutlinedTextField(
-            value = value,
-            onValueChange = onValueChange,
-            label = { Text(label, style = FreshType.label) },
-            placeholder = { Text("2026-11-11", style = FreshType.label) },
-            singleLine = true,
-            isError = error.isNotEmpty(),
-            keyboardOptions = KeyboardOptions(
-                keyboardType = KeyboardType.Number,
-                imeAction = imeAction
-            ),
-            keyboardActions = KeyboardActions(
-                onNext = { onImeAction() },
-                onDone = { onImeAction() }
-            ),
-            visualTransformation = DateInput.mask,
-            modifier = Modifier
-                .fillMaxWidth()
-                .onFocusChanged { state ->
-                    if (wasFocused && !state.isFocused) {
-                        onBlur()
-                    }
-                    wasFocused = state.isFocused
-                }
-        )
-        if (error.isNotEmpty()) {
-            Text(
-                text = error,
-                style = FreshType.label,
-                color = palette.error,
-                modifier = Modifier.padding(start = 4.dp, top = 2.dp)
-            )
-        }
-    }
+    FreshTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = label,
+        placeholder = "2026-11-11",
+        singleLine = true,
+        isError = error.isNotEmpty(),
+        errorText = error.takeIf { it.isNotEmpty() },
+        keyboardOptions = KeyboardOptions(
+            keyboardType = KeyboardType.Number,
+            imeAction = imeAction
+        ),
+        keyboardActions = KeyboardActions(
+            onNext = { onImeAction() },
+            onDone = { onImeAction() }
+        ),
+        visualTransformation = DateInput.mask,
+        onFocusChanged = { focused ->
+            if (wasFocused && !focused) {
+                onBlur()
+            }
+            wasFocused = focused
+        },
+        modifier = modifier
+    )
 }
 
 /**

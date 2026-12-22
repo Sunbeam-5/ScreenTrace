@@ -24,13 +24,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.Icon
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.Image
@@ -50,11 +48,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
+import com.screentrace.app.uikit.AssistantIcon
+import com.screentrace.app.uikit.CloudBackupIcon
+import com.screentrace.app.uikit.FreshChevron
+import com.screentrace.app.uikit.TargetGaugeIcon
+import com.screentrace.app.uikit.ThemeDotsIcon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -538,15 +540,6 @@ private fun SettingsCategoryHome(
         SettingsCategory.APPEARANCE to "$themeLabel · ${themeMode.localizedLabel()}",
         SettingsCategory.ABOUT to "v$appVersion"
     )
-    val catIcons = mapOf(
-        SettingsCategory.DATA to Icons.Default.Refresh,
-        SettingsCategory.BACKUP to Icons.Default.DateRange,
-        SettingsCategory.REMINDERS to Icons.Default.Notifications,
-        SettingsCategory.AI to Icons.Default.Edit,
-        SettingsCategory.APPEARANCE to Icons.Default.Star,
-        SettingsCategory.ABOUT to Icons.Default.Info
-    )
-
     // 通道异常内联提示条（仅当已探测且无可用采集通道时出现）
     val noWorkingChannel = channelStatuses.isNotEmpty() &&
         channelStatuses.none { it.second == ProviderStatus.AVAILABLE }
@@ -579,7 +572,7 @@ private fun SettingsCategoryHome(
                     color = palette.onSurfaceVariant
                 )
             }
-            Text(text = "›", style = FreshType.sectionTitle, color = palette.error)
+            FreshChevron(tint = palette.error.copy(alpha = 0.72f))
         }
     }
 
@@ -597,12 +590,14 @@ private fun SettingsCategoryHome(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Icon(
-                imageVector = Icons.Default.Share,
-                contentDescription = null,
-                tint = palette.primary,
-                modifier = Modifier.size(22.dp)
-            )
+            SettingsIconBadge {
+                Icon(
+                    imageVector = Icons.Outlined.Share,
+                    contentDescription = null,
+                    tint = palette.primary,
+                    modifier = Modifier.size(19.dp)
+                )
+            }
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(2.dp)
@@ -620,7 +615,7 @@ private fun SettingsCategoryHome(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            Text(text = "›", style = FreshType.sectionTitle, color = palette.onSurfaceVariant)
+            FreshChevron()
         }
     }
 
@@ -632,7 +627,6 @@ private fun SettingsCategoryHome(
             SettingsCategory.REMINDERS,
             SettingsCategory.AI
         ),
-        icons = catIcons,
         summaries = summaries,
         onSelectCategory = onSelectCategory
     )
@@ -640,16 +634,55 @@ private fun SettingsCategoryHome(
     // 卡片 3：外观与关于分组（外观与壁纸 / 关于与诊断）
     SettingsNavCard(
         categories = listOf(SettingsCategory.APPEARANCE, SettingsCategory.ABOUT),
-        icons = catIcons,
         summaries = summaries,
         onSelectCategory = onSelectCategory
     )
 }
 
+/** U-03：设置首页统一 36dp 柔和圆角图标底托。 */
+@Composable
+private fun SettingsIconBadge(content: @Composable () -> Unit) {
+    val palette = LocalFreshPalette.current
+    Box(
+        modifier = Modifier
+            .size(36.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(palette.primary.copy(alpha = 0.10f)),
+        contentAlignment = Alignment.Center
+    ) {
+        content()
+    }
+}
+
+/** U-03：设置分类轻量化线性图标映射（修正语义错配，零新增图标依赖）。 */
+@Composable
+private fun SettingsCategoryIcon(category: SettingsCategory) {
+    val palette = LocalFreshPalette.current
+    SettingsIconBadge {
+        when (category) {
+            SettingsCategory.DATA -> TargetGaugeIcon(tint = palette.primary, size = 19.dp)
+            SettingsCategory.BACKUP -> CloudBackupIcon(tint = palette.primary, size = 19.dp)
+            SettingsCategory.REMINDERS -> Icon(
+                imageVector = Icons.Outlined.Notifications,
+                contentDescription = null,
+                tint = palette.primary,
+                modifier = Modifier.size(19.dp)
+            )
+            SettingsCategory.AI -> AssistantIcon(tint = palette.primary, size = 19.dp)
+            SettingsCategory.APPEARANCE -> ThemeDotsIcon(size = 19.dp)
+            SettingsCategory.ABOUT -> Icon(
+                imageVector = Icons.Outlined.Info,
+                contentDescription = null,
+                tint = palette.primary,
+                modifier = Modifier.size(19.dp)
+            )
+        }
+    }
+}
+
 @Composable
 private fun SettingsNavCard(
     categories: List<SettingsCategory>,
-    icons: Map<SettingsCategory, androidx.compose.ui.graphics.vector.ImageVector>,
     summaries: Map<SettingsCategory, String>,
     onSelectCategory: (SettingsCategory) -> Unit
 ) {
@@ -682,12 +715,7 @@ private fun SettingsNavCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                Icon(
-                    imageVector = icons[cat] ?: Icons.Default.Info,
-                    contentDescription = null,
-                    tint = palette.onSurfaceVariant,
-                    modifier = Modifier.size(21.dp)
-                )
+                SettingsCategoryIcon(cat)
                 Column(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(2.dp)
@@ -703,21 +731,21 @@ private fun SettingsNavCard(
                 }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
                         text = summaries[cat].orEmpty(),
                         style = FreshType.label,
                         color = palette.onSurfaceVariant
                     )
-                    Text(text = "›", style = FreshType.sectionTitle, color = palette.onSurfaceVariant)
+                    FreshChevron()
                 }
             }
             if (idx < categories.lastIndex) {
                 Box(
                     Modifier
                         .fillMaxWidth()
-                        .padding(start = 35.dp)
+                        .padding(start = 50.dp)
                         .height(1.dp)
                         .background(palette.track)
                 )
@@ -2227,15 +2255,21 @@ internal fun ActionRow(label: String, value: String, onClick: () -> Unit) {
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
-        Text(
-            text = "$value ›",
-            style = FreshType.label,
-            color = palette.onSurfaceVariant,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.widthIn(max = 180.dp)
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = value,
+                style = FreshType.label,
+                color = palette.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 180.dp)
+            )
+            FreshChevron()
+        }
     }
 }
 
