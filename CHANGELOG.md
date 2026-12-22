@@ -2,6 +2,23 @@
 
 All notable changes to **ScreenTrace（屏迹）** are documented in this file.
 
+## [1.2.0] - 2026-12-22
+
+Major feature & localization release (`versionCode = 120`, Room schema upgraded to `v13`, Backup protocol stays `schemaVersion = 7`).
+
+### Added
+- **ScreenTrace Assistant & Optional AI Analysis (BYOK)**: Full-screen conversational Assistant (`AssistantScreen`) with instant offline Room queries across 7 common intents (`LocalAssistantEngine`) and optional OpenAI/Anthropic/Gemini-compatible streaming BYOK analysis (`AssistantContextBuilder` + `AiProvider.chatStream`, per-profile encrypted keys in `EncryptedSharedPreferences`, HTTPS-only with redirects disabled, one-time data-scope confirmation preview, zero package names or raw event timestamps, and hardened `AiResponseSanitizer` stripping `<think>`/`<tool_call>` blocks).
+- **Google Drive Cloud Sync (`appDataFolder`)**: Zero-GMS, zero-`androidx.browser` pure OAuth 2.0 PKCE (`S256` + constant-time `state` CSRF guard + `GoogleDriveAuthActivity`) syncing strictly inside hidden `appDataFolder` via REST v3 (`PATCH ?uploadType=media` in-place updates, duplicate cleanup, pagination, single-flight 401 token refresh), with an independent Google Drive E2E encryption passphrase and 6-layer isolation from WebDAV.
+- **Full Bilingual Localization (`zh-CN` default + `en`)**: Zero-`androidx.appcompat` `AppLocale.wrap` covering `MainActivity.attachBaseContext`, WorkManager notifications (`PeriodReminderWorker` / `ShizukuDisconnectAlertNotifier` with channel-name refresh), and Glance widgets (`ScreenTraceWidget`), backed by **746 aligned string keys** in `values/strings.xml` and `values-en/strings.xml` (`StringResourcesParityTest` + `AppLocaleTest`) and explicit-Locale date/weekday/duration formatting.
+
+### Changed
+- **Architecture Modularization (`TD-05` / `TD-06`)**: Decomposed `BackupRepository` (1,113 → 137 lines facade) into `BackupSourceRows` / `BackupExporter` / `BackupRestorer`, and decomposed `AppViewModel` (2,752 → 1,551 lines) into 7 focused controllers/builders with an explicit `SyncBackend` multi-cloud routing boundary.
+- **Room `v12 → v13` Indices & Background Startup Maintenance**: Added 4 composite indices (`app_usage(pkg, date)`, `pull_log(sourceDeviceId, ok, pulledAt)`, `unlock_event(sourceDeviceId, occurredAtMs)`, `notification_event(sourceDeviceId, occurredAtMs)`) verified via `EXPLAIN QUERY PLAN` on-device, plus `EXISTS` preflight checks and staggered `StartupMaintenance` sharing `dbWriteMutex` with `PullCoordinator`.
+- **Navigation Streamlining**: Top bar switches from device switcher to Assistant; device switching & multi-device merge moved into `Settings → Export & Backup`; `PeriodScreen` now offers a single inline link to ask the Assistant to interpret the active report.
+
+### Fixed
+- **On-Device i18n & Layout Polish (Phase 6 Acceptance)**: Fixed English-mode leaks found on vivo V2352A (Android 16) across Home progress ring (`Goal 8:00`), App Breakdown (`m` / `Other`), Stats `Time of Day` / Ranking / Assistant app chips (`localizedDuration`), Appearance Color Mode preview cards (`System / Light / Dark`), top-bar / Settings / Stats / Calendar / Month / Heatmap accessibility descriptions, `Language` chip wrapping via `FlowRow` (preventing `Engli…` truncation), single-line `Save ID` button in Google Drive settings, and immediate empty-Assistant welcome refresh on language switch.
+
 ## [1.1.0] - 2026-12-10
 
 Product & UX polish release (`versionCode = 110`, Room schema stays `v12`, Backup protocol stays `schemaVersion = 7`).
