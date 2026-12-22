@@ -27,6 +27,7 @@ enum class DebugLaunchRoute(val routeKey: String) {
     companion object {
         const val EXTRA_DEBUG_ROUTE = "debug_route"
         const val EXTRA_DEBUG_LANG = "debug_lang"
+        const val EXTRA_DEBUG_SEED_MOCK = "debug_seed_mock"
 
         fun parseRoute(raw: String?, isDebug: Boolean = BuildConfig.DEBUG): DebugLaunchRoute? {
             if (!isDebug || raw.isNullOrBlank()) return null
@@ -43,5 +44,8 @@ enum class DebugLaunchRoute(val routeKey: String) {
                 else -> null
             }
         }
+
+        fun parseSeedMock(raw: Boolean, isDebug: Boolean = BuildConfig.DEBUG): Boolean =
+            isDebug && raw
     }
 }

@@ -55,6 +55,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -155,7 +156,9 @@ fun AppNav(
     launchDebugRoute: DebugLaunchRoute? = null,
     onConsumeLaunchDebugRoute: () -> Unit = {},
     launchDebugLanguage: com.screentrace.app.data.prefs.AppLanguage? = null,
-    onConsumeLaunchDebugLanguage: () -> Unit = {}
+    onConsumeLaunchDebugLanguage: () -> Unit = {},
+    launchDebugSeedMock: Boolean = false,
+    onConsumeLaunchDebugSeedMock: () -> Unit = {}
 ) {
     com.screentrace.app.uikit.PerfProbe.tick("Compose/AppNav")
     val context = LocalContext.current
@@ -427,9 +430,24 @@ fun AppNav(
     // 14a 余项（v4）：设置首页独立「分享长图」实时预览页
     var showSharePoster by rememberSaveable { mutableStateOf(false) }
 
-    // 仅 Debug：冷启动/热启动直达指定页面（供模拟器自动截屏自检，Release 恒忽略）
-    LaunchedEffect(launchDebugRoute, onboardingDone) {
-        if (!com.screentrace.app.BuildConfig.DEBUG || launchDebugRoute == null) return@LaunchedEffect
+    // 仅 Debug：冷启动/热启动灌入演示假数据（独立 key，避免 onboardingDone 切换取消事务）
+    LaunchedEffect(launchDebugSeedMock) {
+        if (!com.screentrace.app.BuildConfig.DEBUG || !launchDebugSeedMock || container == null) {
+            return@LaunchedEffect
+        }
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            DebugMockSeeder.seed(container)
+        }
+        viewModel.completeOnboarding()
+        viewModel.reload()
+        onConsumeLaunchDebugSeedMock()
+    }
+
+    // 仅 Debug：直达指定页面（供模拟器自动截屏自检，Release 恒忽略）
+    LaunchedEffect(launchDebugRoute, onboardingDone, launchDebugSeedMock) {
+        if (!com.screentrace.app.BuildConfig.DEBUG || launchDebugRoute == null || launchDebugSeedMock) {
+            return@LaunchedEffect
+        }
         when (onboardingDone) {
             null -> return@LaunchedEffect
             false -> {
@@ -507,9 +525,12 @@ fun AppNav(
     // （START→RESUME）与「从授权页返回」（PAUSE→RESUME）两种情况；
     // 重复调用由协调器的节流 + 互斥兜住，这里不需要自己去重。
     val lifecycleOwner = LocalLifecycleOwner.current
+    val skipPullForDebugSeed by rememberUpdatedState(
+        com.screentrace.app.BuildConfig.DEBUG && launchDebugSeedMock
+    )
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
+            if (event == Lifecycle.Event.ON_RESUME && !skipPullForDebugSeed) {
                 viewModel.onResumeForeground()
             }
         }
@@ -518,7 +539,9 @@ fun AppNav(
         // 之后（Compose 的首帧可能晚于 Activity 生命周期回调），这一次 ON_RESUME 就永远
         // 收不到，表现为「打开 App 压根不拉取」——真机就踩到了：装完新包反复冷启动，
         // pull_log 一条新记录都没有，应用构成一直是空的。所以这里补一次当前状态检查。
-        if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+        if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+            !skipPullForDebugSeed
+        ) {
             viewModel.onResumeForeground()
         }
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }

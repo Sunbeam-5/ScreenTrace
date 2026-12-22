@@ -22,6 +22,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * 手工依赖容器（§6 依赖白名单不含 Hilt/Dagger，一个 Application 级单例足够）。
@@ -66,6 +67,9 @@ class AppContainer(context: Context) {
     /** Phase 2（P1-3）：冷启动维护作用域与数据库写锁，与 PullCoordinator 共享，防止写库竞态。 */
     private val maintenanceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val dbWriteMutex = Mutex()
+
+    internal suspend fun <T> withDbWriteLock(block: suspend () -> T): T =
+        dbWriteMutex.withLock { block() }
 
     /** 入库时写库（之后列表/搜索/详情都用真实名字）。CR-28：写行携带本机来源 ID。 */
     val pipeline = IngestPipeline(db, localDeviceId = { settings.getOrCreateDeviceId() }, labelOf = labels)

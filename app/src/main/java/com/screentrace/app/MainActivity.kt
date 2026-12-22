@@ -20,6 +20,7 @@ class MainActivity : ComponentActivity() {
     private val pendingOpenDiagnostics = mutableStateOf(false)
     private val pendingDebugRoute = mutableStateOf<DebugLaunchRoute?>(null)
     private val pendingDebugLanguage = mutableStateOf<AppLanguage?>(null)
+    private val pendingDebugSeedMock = mutableStateOf(false)
 
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(AppLocale.wrap(newBase))
@@ -43,7 +44,9 @@ class MainActivity : ComponentActivity() {
                 launchDebugRoute = if (BuildConfig.DEBUG) pendingDebugRoute.value else null,
                 onConsumeLaunchDebugRoute = { pendingDebugRoute.value = null },
                 launchDebugLanguage = if (BuildConfig.DEBUG) pendingDebugLanguage.value else null,
-                onConsumeLaunchDebugLanguage = { pendingDebugLanguage.value = null }
+                onConsumeLaunchDebugLanguage = { pendingDebugLanguage.value = null },
+                launchDebugSeedMock = if (BuildConfig.DEBUG) pendingDebugSeedMock.value else false,
+                onConsumeLaunchDebugSeedMock = { pendingDebugSeedMock.value = false }
             )
         }
     }
@@ -80,6 +83,14 @@ class MainActivity : ComponentActivity() {
         if (debugRoute != null) {
             pendingDebugRoute.value = debugRoute
             intent.removeExtra(DebugLaunchRoute.EXTRA_DEBUG_ROUTE)
+        }
+        if (DebugLaunchRoute.parseSeedMock(
+                intent.getBooleanExtra(DebugLaunchRoute.EXTRA_DEBUG_SEED_MOCK, false),
+                isDebug = true
+            )
+        ) {
+            pendingDebugSeedMock.value = true
+            intent.removeExtra(DebugLaunchRoute.EXTRA_DEBUG_SEED_MOCK)
         }
         return false
     }
