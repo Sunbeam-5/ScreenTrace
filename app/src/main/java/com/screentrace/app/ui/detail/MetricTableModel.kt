@@ -3,6 +3,8 @@ package com.screentrace.app.ui.detail
 import com.screentrace.app.contract.Coverage
 import com.screentrace.app.contract.MetricDetail
 import com.screentrace.app.contract.MetricPoint
+import com.screentrace.app.data.prefs.AppLanguage
+import com.screentrace.app.data.prefs.AppLocale
 import java.time.LocalDate
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -35,11 +37,14 @@ data class MetricTableRow(
 object MetricTable {
 
     /** 表格行（时间升序）；单日 = 24 行逐小时，区间 = 逐日。 */
-    fun rows(detail: MetricDetail): List<MetricTableRow> =
+    fun rows(
+        detail: MetricDetail,
+        language: AppLanguage = AppLanguage.ZH_CN
+    ): List<MetricTableRow> =
         detail.points.map { point ->
             val recorded = point.coverage == Coverage.RECORDED
             MetricTableRow(
-                label = pointLabel(point),
+                label = pointLabel(point, language),
                 count = if (recorded) point.value else null,
                 percentText = if (recorded) percentText(point.value, detail.total) else "—",
                 coverage = point.coverage,
@@ -52,17 +57,42 @@ object MetricTable {
         if (total <= 0 || value <= 0) 0f else (value.toFloat() / total).coerceIn(0f, 1f)
 
     /** CR-30 阶段 D：无记录 / 采集缺口二态文案区分（§7-66）。 */
-    fun emptyLabel(coverage: Coverage, singleDay: Boolean): String = when (coverage) {
-        Coverage.GAP -> "采集缺口"
-        Coverage.NO_RECORD, Coverage.RECORDED -> if (singleDay) "该时段无记录" else "该日无记录"
+    fun emptyLabel(
+        coverage: Coverage,
+        singleDay: Boolean,
+        language: AppLanguage = AppLanguage.ZH_CN
+    ): String = if (language.isEnglish()) {
+        when (coverage) {
+            Coverage.GAP -> "Gap"
+            Coverage.NO_RECORD, Coverage.RECORDED -> if (singleDay) "No data" else "No record"
+        }
+    } else {
+        when (coverage) {
+            Coverage.GAP -> "采集缺口"
+            Coverage.NO_RECORD, Coverage.RECORDED -> if (singleDay) "该时段无记录" else "该日无记录"
+        }
     }
 
-    /** 单点标签：单日「9–10时」，区间「11月8日」。 */
-    fun pointLabel(point: MetricPoint): String = point.hour?.let { h ->
-        if (h == 23) "23–24时" else "$h–${h + 1}时"
-    } ?: dateLabel(point.date)
+    /** 单点标签：单日「9–10时」/「09:00–10:00」，区间「11月8日」/「Nov 8」。 */
+    fun pointLabel(
+        point: MetricPoint,
+        language: AppLanguage = AppLanguage.ZH_CN
+    ): String = point.hour?.let { h ->
+        if (language.isEnglish()) {
+            String.format(Locale.ROOT, "%02d:00–%02d:00", h, h + 1)
+        } else {
+            if (h == 23) "23–24时" else "$h–${h + 1}时"
+        }
+    } ?: dateLabel(point.date, language)
 
-    fun dateLabel(date: LocalDate): String = "${date.monthValue}月${date.dayOfMonth}日"
+    fun dateLabel(
+        date: LocalDate,
+        language: AppLanguage = AppLanguage.ZH_CN
+    ): String = if (language.isEnglish()) {
+        AppLocale.formatMonthDay(date, language)
+    } else {
+        "${date.monthValue}月${date.dayOfMonth}日"
+    }
 
     /**
      * 占比文本：`value / total`，保留 1 位小数。
@@ -75,25 +105,44 @@ object MetricTable {
     }
 
     /** 「最高频时段」文案（§5.7 解锁明细区）：无数据时诚实显示「—」。 */
-    fun peakHourText(peakHour: Int?): String = peakHour?.let { h ->
-        if (h == 23) "23–24时" else "$h–${h + 1}时"
+    fun peakHourText(
+        peakHour: Int?,
+        language: AppLanguage = AppLanguage.ZH_CN
+    ): String = peakHour?.let { h ->
+        if (language.isEnglish()) {
+            String.format(Locale.ROOT, "%02d:00–%02d:00", h, h + 1)
+        } else {
+            if (h == 23) "23–24时" else "$h–${h + 1}时"
+        }
     } ?: "—"
 
     /** 「每小时平均」文案：保留 1 位小数，单位次数/小时。 */
-    fun hourlyAverageText(average: Double?): String =
-        average?.let { "${String.format(Locale.ROOT, "%.1f", it)} 次/小时" } ?: "—"
+    fun hourlyAverageText(
+        average: Double?,
+        language: AppLanguage = AppLanguage.ZH_CN
+    ): String = average?.let {
+        val unit = if (language.isEnglish()) "/hr" else " 次/小时"
+        "${String.format(Locale.ROOT, "%.1f", it)}$unit"
+    } ?: "—"
 
     /** 「最活跃日期」文案。 */
-    fun busiestDateText(date: LocalDate?): String = date?.let { dateLabel(it) } ?: "—"
+    fun busiestDateText(
+        date: LocalDate?,
+        language: AppLanguage = AppLanguage.ZH_CN
+    ): String = date?.let { dateLabel(it, language) } ?: "—"
 
     /** 摘要副行：区间态给「合计 N 次」，单日态给「当日累计」。 */
-    fun summaryCaption(detail: MetricDetail): String {
+    fun summaryCaption(
+        detail: MetricDetail,
+        language: AppLanguage = AppLanguage.ZH_CN
+    ): String {
         val single = detail.selection is com.screentrace.app.contract.DateSelection.Day
-        return if (single) {
-            "当日累计"
+        return if (language.isEnglish()) {
+            if (single) "Today total"
+            else "Avg ${detail.dailyAverage ?: 0}/day · Total ${detail.total}"
         } else {
-            val average = detail.dailyAverage ?: 0
-            "日均 $average 次 · 区间合计 ${detail.total} 次"
+            if (single) "当日累计"
+            else "日均 ${detail.dailyAverage ?: 0} 次 · 区间合计 ${detail.total} 次"
         }
     }
 

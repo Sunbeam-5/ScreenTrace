@@ -78,10 +78,7 @@ import com.screentrace.app.uikit.SelectableMonthGrid
 import com.screentrace.app.uikit.SelectableMonthMath
 import java.time.LocalDate
 import java.time.YearMonth
-import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
-
-private val DAY_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("M月d日")
 
 /**
  * CR-14：日期弹层按入口页面裁剪选项；**CR-16：裁剪判据统一为「归属状态」**。
@@ -337,7 +334,7 @@ private fun SingleDayPicker(
     )
 
     PrimaryButton(
-        text = stringResource(R.string.date_apply_fmt, selectedDate.format(DAY_FORMAT)),
+        text = stringResource(R.string.date_apply_fmt, localizedMonthDay(selectedDate)),
         onClick = { onApply(DateSelection.Day(selectedDate)) },
         modifier = Modifier
             .fillMaxWidth()
@@ -728,22 +725,25 @@ fun FilterChipBar(
             verticalAlignment = Alignment.CenterVertically
         ) {
             val rangeText = when (val shown = shownSelection) {
-                is DateSelection.Day -> shown.date.format(DAY_FORMAT)
+                is DateSelection.Day -> localizedMonthDay(shown.date)
                 is DateSelection.Range ->
-                    "${shown.start.format(DAY_FORMAT)} – ${shown.end.format(DAY_FORMAT)}"
+                    "${localizedMonthDay(shown.start)} – ${localizedMonthDay(shown.end)}"
             }
-            val recordedText = shownDays?.let { "有记录 $it 天" } ?: "有记录 —"
+            val recordedText = shownDays?.let {
+                stringResource(R.string.filter_recorded_days, it)
+            } ?: stringResource(R.string.filter_recorded_none)
             Text(
-                text = "$rangeText · 共 ${shownSelection.days} 天 · $recordedText",
+                text = stringResource(R.string.filter_range_summary, rangeText, shownSelection.days, recordedText),
                 style = FreshType.label,
                 color = palette.onSurfaceVariant,
                 modifier = Modifier.weight(1f)
             )
+            val clearCd = stringResource(R.string.filter_clear_cd)
             Box(
                 modifier = Modifier
                     .size(48.dp)
                     .semantics {
-                        contentDescription = "清除日期筛选"
+                        contentDescription = clearCd
                         role = Role.Button
                     }
                     .clickable(onClick = onClear),

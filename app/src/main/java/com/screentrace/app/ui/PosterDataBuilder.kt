@@ -14,6 +14,8 @@ import com.screentrace.app.contract.UsageRepository
 import com.screentrace.app.data.export.PngExportRange
 import com.screentrace.app.data.export.PngPosterData
 import com.screentrace.app.data.export.PngReportExporter
+import com.screentrace.app.data.prefs.AppLanguage
+import com.screentrace.app.data.prefs.AppLocale
 import com.screentrace.app.uikit.AppBreakdownMath
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -31,7 +33,8 @@ import kotlinx.coroutines.withContext
 internal class PosterDataBuilder(
     private val repository: UsageRepository,
     private val todayProvider: () -> LocalDate,
-    private val dailyGoalMin: () -> Int
+    private val dailyGoalMin: () -> Int,
+    private val language: () -> AppLanguage = { AppLanguage.ZH_CN }
 ) {
     /**
      * 14a 余项（v4）：按预览页选中的周期（今日 / 近7天 / 近30天）一次性查齐同源数据快照。
@@ -92,15 +95,17 @@ internal class PosterDataBuilder(
                     monthLevels = monthLevelsDef.await()
                 )
             }
+            val lang = language()
+            val en = lang.isEnglish()
             val trendTitle = if (range == PngExportRange.TODAY) {
-                "近 7 天日均亮屏"
+                if (en) "7-day avg screen time" else "近 7 天日均亮屏"
             } else {
-                "日均亮屏"
+                if (en) "Daily avg screen time" else "日均亮屏"
             }
 
             // 时段分布：今日看当日累计，多日看 D-07 合格完整日日均
             val (periods, periodSubtitle) = if (range == PngExportRange.TODAY) {
-                UsageCalculator.periodBuckets(hours) to "今日"
+                UsageCalculator.periodBuckets(hours) to (if (en) "Today" else "今日")
             } else {
                 val eligibleDates = daily
                     .filter { it.isEligibleForFullDayStats(today) }
@@ -113,7 +118,7 @@ internal class PosterDataBuilder(
                 UsageCalculator.dailyAveragePeriods(
                     UsageCalculator.periodBuckets(qualifiedHourly.buckets),
                     qualifiedHourly.eligibleDays
-                ) to "日均"
+                ) to (if (en) "Daily avg" else "日均")
             }
 
             val reconciledPosterApps = if (range == PngExportRange.TODAY) {
@@ -127,7 +132,7 @@ internal class PosterDataBuilder(
             val data = PngPosterData(
                 range = range,
                 selection = selection,
-                rangeLabel = reportRangeLabel(selection),
+                rangeLabel = reportRangeLabel(selection, lang),
                 exportedAt = now.format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")),
                 appVersion = appVersion,
                 summary = summary,
@@ -156,12 +161,22 @@ internal class PosterDataBuilder(
     }
 
     /** 报告标题里的区间文案（与页面副标题同一口径，单日不带「天」）。 */
-    private fun reportRangeLabel(selection: DateSelection): String = when (selection) {
-        is DateSelection.Day -> "${selection.date.monthValue}月${selection.date.dayOfMonth}日 · 1天"
-        is DateSelection.Range ->
-            "${selection.start.monthValue}月${selection.start.dayOfMonth}日 – " +
-                "${selection.end.monthValue}月${selection.end.dayOfMonth}日 · ${selection.days}天"
-    }
+    private fun reportRangeLabel(selection: DateSelection, lang: AppLanguage): String =
+        if (lang.isEnglish()) {
+            when (selection) {
+                is DateSelection.Day -> "${AppLocale.formatMonthDay(selection.date, lang)} · 1 day"
+                is DateSelection.Range ->
+                    "${AppLocale.formatMonthDay(selection.start, lang)} – " +
+                        "${AppLocale.formatMonthDay(selection.end, lang)} · ${selection.days} days"
+            }
+        } else {
+            when (selection) {
+                is DateSelection.Day -> "${selection.date.monthValue}月${selection.date.dayOfMonth}日 · 1天"
+                is DateSelection.Range ->
+                    "${selection.start.monthValue}月${selection.start.dayOfMonth}日 – " +
+                        "${selection.end.monthValue}月${selection.end.dayOfMonth}日 · ${selection.days}天"
+            }
+        }
 }
 
 private data class PosterQueryBundle(

@@ -179,7 +179,8 @@ object PeriodSummaryCalculator {
         apps: List<AppUsage>,
         hours: List<HourBucket>,
         lastUpdatedAtMs: Long? = null,
-        hourEligibleDays: Int? = null
+        hourEligibleDays: Int? = null,
+        isEnglish: Boolean = false
     ): PeriodSummary {
         val range = type.natural(today)
         val inWindow = trend.filter { it.date in range.start..range.dataEnd }
@@ -224,7 +225,8 @@ object PeriodSummaryCalculator {
                 periods = periods,
                 nightPercent = nightPercent,
                 topApps = top5,
-                appTotalMinutes = appTotal
+                appTotalMinutes = appTotal,
+                isEnglish = isEnglish
             )
         }
 
@@ -243,22 +245,57 @@ object PeriodSummaryCalculator {
             nightPercent = nightPercent,
             insights = insights,
             insufficient = insufficient,
-            title = titleOf(type),
-            subtitle = subtitleOf(range)
+            title = titleOf(type, isEnglish),
+            subtitle = subtitleOf(range, isEnglish)
         )
     }
 
-    /** 标题：本周 / 本月 / 本年（当期未结束由副标题的「未结束」承担，不污染标题）。 */
-    fun titleOf(type: PeriodType): String = type.label
+    /** 标题：本周 / 本月 / 本年（或 English）。 */
+    fun titleOf(type: PeriodType, isEnglish: Boolean = false): String = if (isEnglish) {
+        when (type) {
+            PeriodType.WEEK -> "This Week"
+            PeriodType.MONTH -> "This Month"
+            PeriodType.YEAR -> "This Year"
+        }
+    } else {
+        type.label
+    }
 
     /** 副标题：`11月9日–11月15日 · 未结束（截至 11月12日）`。 */
-    fun subtitleOf(range: PeriodRange): String {
-        val span = "${range.start.format(MONTH_DAY)}–${range.end.format(MONTH_DAY)}"
-        return if (range.unfinished) {
-            "$span · 未结束（截至 ${range.dataEnd.format(MONTH_DAY)}）"
+    fun subtitleOf(range: PeriodRange, isEnglish: Boolean = false): String {
+        val enFmt = DateTimeFormatter.ofPattern("MMM d", java.util.Locale.ENGLISH)
+        return if (isEnglish) {
+            val span = "${range.start.format(enFmt)}–${range.end.format(enFmt)}"
+            if (range.unfinished) "$span · In progress (through ${range.dataEnd.format(enFmt)})"
+            else span
         } else {
-            span
+            val span = "${range.start.format(MONTH_DAY)}–${range.end.format(MONTH_DAY)}"
+            if (range.unfinished) "$span · 未结束（截至 ${range.dataEnd.format(MONTH_DAY)}）"
+            else span
         }
+    }
+
+    private fun fmtDur(minutes: Int, isEnglish: Boolean): String = if (isEnglish) {
+        val safe = minutes.coerceAtLeast(0)
+        val h = safe / 60
+        val m = safe % 60
+        when {
+            h > 0 && m > 0 -> "${h}h ${m}m"
+            h > 0 -> "${h}h"
+            else -> "${m}m"
+        }
+    } else {
+        UsageCalculator.formatDuration(minutes)
+    }
+
+    private fun enWeekday(date: LocalDate): String = when (date.dayOfWeek.value) {
+        1 -> "Mon"
+        2 -> "Tue"
+        3 -> "Wed"
+        4 -> "Thu"
+        5 -> "Fri"
+        6 -> "Sat"
+        else -> "Sun"
     }
 
     /**
@@ -296,97 +333,179 @@ object PeriodSummaryCalculator {
         periods: List<Int>,
         nightPercent: Int,
         topApps: List<AppUsage>,
-        appTotalMinutes: Int
+        appTotalMinutes: Int,
+        isEnglish: Boolean = false
     ): List<String> = buildList {
+        val enFmt = DateTimeFormatter.ofPattern("MMM d", java.util.Locale.ENGLISH)
         // ① 与上一等长周期对比（两边完整日日均）
         val curAvg = summary.averageScreenUnlockMin
         val prevAvg = previous?.averageScreenUnlockMin
         if (previous != null && previous.hasAnyRecord && curAvg != null && prevAvg != null) {
             val delta = curAvg - prevAvg
-            val direction = if (delta >= 0) "多" else "少"
-            add(
-                "${type.label}日均 ${UsageCalculator.formatDuration(curAvg)}，" +
-                    "比${type.previousLabel}（${UsageCalculator.formatDuration(prevAvg)}）" +
-                    "$direction ${UsageCalculator.formatDuration(kotlin.math.abs(delta))}"
-            )
+            if (isEnglish) {
+                val prevName = when (type) {
+                    PeriodType.WEEK -> "last week"
+                    PeriodType.MONTH -> "last month"
+                    PeriodType.YEAR -> "last year"
+                }
+                val dir = if (delta >= 0) "more" else "less"
+                add(
+                    "Daily avg ${fmtDur(curAvg, true)} — ${fmtDur(kotlin.math.abs(delta), true)} $dir than $prevName (${fmtDur(prevAvg, true)})"
+                )
+            } else {
+                val direction = if (delta >= 0) "多" else "少"
+                add(
+                    "${type.label}日均 ${UsageCalculator.formatDuration(curAvg)}，" +
+                        "比${type.previousLabel}（${UsageCalculator.formatDuration(prevAvg)}）" +
+                        "$direction ${UsageCalculator.formatDuration(kotlin.math.abs(delta))}"
+                )
+            }
         }
         // ② 最长的一天（周视图给星期几，月/年视图给日期）
         extremes.longestDate?.let { date ->
-            val dayPart = if (type == PeriodType.WEEK) {
-                "${weekdayLabel(date)}（${date.format(MONTH_DAY)}）"
+            if (isEnglish) {
+                val dayPart = if (type == PeriodType.WEEK) {
+                    "${enWeekday(date)} (${date.format(enFmt)})"
+                } else {
+                    date.format(enFmt)
+                }
+                add("Longest day: $dayPart at ${fmtDur(extremes.longestMinutes, true)}")
             } else {
-                date.format(MONTH_DAY)
+                val dayPart = if (type == PeriodType.WEEK) {
+                    "${weekdayLabel(date)}（${date.format(MONTH_DAY)}）"
+                } else {
+                    date.format(MONTH_DAY)
+                }
+                add("$dayPart 使用最长，共 ${UsageCalculator.formatDuration(extremes.longestMinutes)}")
             }
-            add("$dayPart 使用最长，共 ${UsageCalculator.formatDuration(extremes.longestMinutes)}")
         }
         // ③ 时段结构：只在四段确实有数据时陈述
         if (periods.sum() > 0) {
             val maxIndex = periods.indices.maxBy { periods[it] }
             val labels = listOf("06–12", "12–18", "18–22", "22–06")
-            add(
-                if (maxIndex == 3) {
-                    "夜间（22:00–06:00）占 ${nightPercent}%，是四段里最高的一段"
-                } else {
-                    "使用集中在 ${labels[maxIndex]}（占 " +
-                        "${periods[maxIndex] * 100 / periods.sum()}%），夜间占 ${nightPercent}%"
-                }
-            )
+            if (isEnglish) {
+                add(
+                    if (maxIndex == 3) {
+                        "Night (22:00–06:00) accounted for $nightPercent%, the highest window"
+                    } else {
+                        "Peak window: ${labels[maxIndex]} (${periods[maxIndex] * 100 / periods.sum()}%); night was $nightPercent%"
+                    }
+                )
+            } else {
+                add(
+                    if (maxIndex == 3) {
+                        "夜间（22:00–06:00）占 ${nightPercent}%，是四段里最高的一段"
+                    } else {
+                        "使用集中在 ${labels[maxIndex]}（占 " +
+                            "${periods[maxIndex] * 100 / periods.sum()}%），夜间占 ${nightPercent}%"
+                    }
+                )
+            }
         }
         // ④ 最常用的应用（占比分母 = 应用时长合计，避免与屏幕时长口径混淆）
         topApps.firstOrNull()?.let { top ->
             val percent = if (appTotalMinutes <= 0) 0 else top.minutes * 100 / appTotalMinutes
-            add(
-                "使用最多的是 ${top.name}，共 ${UsageCalculator.formatDuration(top.minutes)}，" +
-                    "占应用时长 $percent%"
-            )
+            if (isEnglish) {
+                add("Top app: ${top.name}, ${fmtDur(top.minutes, true)} ($percent% of app total)")
+            } else {
+                add(
+                    "使用最多的是 ${top.name}，共 ${UsageCalculator.formatDuration(top.minutes)}，" +
+                        "占应用时长 $percent%"
+                )
+            }
         }
         // ⑤ 覆盖：有缺口才说（没缺口时日均就是真实日均，不需要解释）
         val gap = range.dayCount - summary.recordedDays
         if (gap > 0) {
-            add(
-                "时间窗内 ${summary.recordedDays} 天有记录、$gap 天无数据，" +
-                    "日均只按有记录日计算"
-            )
+            if (isEnglish) {
+                add("${summary.recordedDays} recorded days, $gap missing; avg counts recorded days only")
+            } else {
+                add(
+                    "时间窗内 ${summary.recordedDays} 天有记录、$gap 天无数据，" +
+                        "日均只按有记录日计算"
+                )
+            }
         }
     }.take(6)
 
     /** 纯文本导出（§5.11「复制总结」，与页内数字同源，不另算一套）。 */
-    fun toPlainText(period: PeriodSummary, hideAppNames: Boolean = false): String = buildString {
-        appendLine("${period.title} · ${period.subtitle}")
-        appendLine("总时长 ${UsageCalculator.formatDuration(period.summary.totalScreenUnlockMin)}")
-        appendLine("日均 ${period.summary.averageScreenUnlockMin?.let { UsageCalculator.formatDuration(it) } ?: "—"}")
-        appendLine(period.compare.text)
-        appendLine(
-            "有记录 ${period.summary.recordedDays} 天 / 共 ${period.summary.totalDays} 天（完整日 ${period.summary.completeDays} 天" +
-                (if (period.gapDays > 0) "，${period.gapDays} 天无数据" else "") +
-                "）"
-        )
-        if (period.periods.sum() > 0) {
-            val labels = listOf("06–12", "12–18", "18–22", "22–06")
-            appendLine("时段占比：" + labels.indices.joinToString("，") { index ->
-                "${labels[index]} ${period.periods[index] * 100 / period.periods.sum()}%"
-            })
-        }
-        if (period.topApps.isNotEmpty()) {
-            append("应用 Top${period.topApps.size}：")
+    fun toPlainText(
+        period: PeriodSummary,
+        hideAppNames: Boolean = false,
+        isEnglish: Boolean = false
+    ): String = buildString {
+        if (isEnglish) {
+            appendLine("${period.title} · ${period.subtitle}")
+            appendLine("Total ${fmtDur(period.summary.totalScreenUnlockMin, true)}")
+            appendLine("Daily avg ${period.summary.averageScreenUnlockMin?.let { fmtDur(it, true) } ?: "—"}")
             appendLine(
-                period.topApps.joinToString("，") { app ->
-                    val percent =
-                        if (period.appTotalMinutes <= 0) 0 else app.minutes * 100 / period.appTotalMinutes
-                    val name = if (hideAppNames) "应用" else app.name
-                    "$name ${UsageCalculator.formatDuration(app.minutes)}（$percent%）"
-                }
+                "${period.summary.recordedDays}/${period.summary.totalDays} days recorded " +
+                    "(${period.summary.completeDays} full" +
+                    (if (period.gapDays > 0) ", ${period.gapDays} missing" else "") +
+                    ")"
             )
-        }
-        period.insights.forEach { line ->
-            // 「隐藏应用名称」必须连结论里的应用名一起隐去：只遮榜单却让结论里
-            // 原样写着「使用最多的是 微信」，等于没遮。
-            val masked = if (hideAppNames) {
-                period.topApps.fold(line) { acc, app -> acc.replace(app.name, "应用") }
-            } else {
-                line
+            if (period.periods.sum() > 0) {
+                val labels = listOf("06–12", "12–18", "18–22", "22–06")
+                appendLine("Time of day: " + labels.indices.joinToString(", ") { index ->
+                    "${labels[index]} ${period.periods[index] * 100 / period.periods.sum()}%"
+                })
             }
-            appendLine("· $masked")
+            if (period.topApps.isNotEmpty()) {
+                append("Top ${period.topApps.size}: ")
+                appendLine(
+                    period.topApps.joinToString(", ") { app ->
+                        val percent =
+                            if (period.appTotalMinutes <= 0) 0 else app.minutes * 100 / period.appTotalMinutes
+                        val name = if (hideAppNames) "App" else app.name
+                        "$name ${fmtDur(app.minutes, true)} ($percent%)"
+                    }
+                )
+            }
+            period.insights.forEach { line ->
+                val masked = if (hideAppNames) {
+                    period.topApps.fold(line) { acc, app -> acc.replace(app.name, "App") }
+                } else {
+                    line
+                }
+                appendLine("· $masked")
+            }
+        } else {
+            appendLine("${period.title} · ${period.subtitle}")
+            appendLine("总时长 ${UsageCalculator.formatDuration(period.summary.totalScreenUnlockMin)}")
+            appendLine("日均 ${period.summary.averageScreenUnlockMin?.let { UsageCalculator.formatDuration(it) } ?: "—"}")
+            appendLine(period.compare.text)
+            appendLine(
+                "有记录 ${period.summary.recordedDays} 天 / 共 ${period.summary.totalDays} 天（完整日 ${period.summary.completeDays} 天" +
+                    (if (period.gapDays > 0) "，${period.gapDays} 天无数据" else "") +
+                    "）"
+            )
+            if (period.periods.sum() > 0) {
+                val labels = listOf("06–12", "12–18", "18–22", "22–06")
+                appendLine("时段占比：" + labels.indices.joinToString("，") { index ->
+                    "${labels[index]} ${period.periods[index] * 100 / period.periods.sum()}%"
+                })
+            }
+            if (period.topApps.isNotEmpty()) {
+                append("应用 Top${period.topApps.size}：")
+                appendLine(
+                    period.topApps.joinToString("，") { app ->
+                        val percent =
+                            if (period.appTotalMinutes <= 0) 0 else app.minutes * 100 / period.appTotalMinutes
+                        val name = if (hideAppNames) "应用" else app.name
+                        "$name ${UsageCalculator.formatDuration(app.minutes)}（$percent%）"
+                    }
+                )
+            }
+            period.insights.forEach { line ->
+                // 「隐藏应用名称」必须连结论里的应用名一起隐去：只遮榜单却让结论里
+                // 原样写着「使用最多的是 微信」，等于没遮。
+                val masked = if (hideAppNames) {
+                    period.topApps.fold(line) { acc, app -> acc.replace(app.name, "应用") }
+                } else {
+                    line
+                }
+                appendLine("· $masked")
+            }
         }
     }.trim()
 }

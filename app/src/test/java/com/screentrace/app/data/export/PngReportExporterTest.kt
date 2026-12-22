@@ -13,6 +13,7 @@ import com.screentrace.app.contract.MetricKind
 import com.screentrace.app.contract.QualifiedHourlyDistribution
 import com.screentrace.app.contract.Summary
 import com.screentrace.app.contract.UsageRepository
+import com.screentrace.app.data.prefs.AppLanguage
 import com.screentrace.app.ui.AppViewModel
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -151,7 +152,11 @@ class PngReportExporterTest {
 
     @Test
     fun `M-14A1_今日模式自动补7天趋势且时段分布展示今日累计不空态`() = runTest(mainDispatcher) {
-        val vm = AppViewModel(repository = buildFakeRepo(), todayProvider = { day })
+        val vm = AppViewModel(
+            repository = buildFakeRepo(),
+            todayProvider = { day },
+            initialLanguage = AppLanguage.ZH_CN
+        )
         val result = vm.buildPngPosterData(range = PngExportRange.TODAY, appVersion = "1.0.0")
         assertNotNull(result)
         val data = result!!.second
@@ -189,7 +194,11 @@ class PngReportExporterTest {
 
     @Test
     fun `M-14A3_近7天与近30天区间长度与D07日均时段口径一致`() = runTest(mainDispatcher) {
-        val vm = AppViewModel(repository = buildFakeRepo(), todayProvider = { day })
+        val vm = AppViewModel(
+            repository = buildFakeRepo(),
+            todayProvider = { day },
+            initialLanguage = AppLanguage.ZH_CN
+        )
 
         val r7 = vm.buildPngPosterData(range = PngExportRange.LAST_7_DAYS, appVersion = "1.0.0")!!.second
         assertEquals(7, r7.trendDaily.size)
@@ -201,6 +210,23 @@ class PngReportExporterTest {
         assertEquals(30, r30.trendDaily.size)
         assertEquals("日均", r30.periodSubtitle)
         assertEquals(1, r30.monthLevels.size)
+    }
+
+    @Test
+    fun `english poster builder and sanitize emit English labels`() = runTest(mainDispatcher) {
+        val vm = AppViewModel(
+            repository = buildFakeRepo(),
+            todayProvider = { day },
+            initialLanguage = AppLanguage.EN
+        )
+        val todayPoster = vm.buildPngPosterData(range = PngExportRange.TODAY, appVersion = "1.2.0")!!.second
+        assertEquals("Today", todayPoster.periodSubtitle)
+        assertEquals("7-day avg screen time", todayPoster.trendTitle)
+
+        val r7 = vm.buildPngPosterData(range = PngExportRange.LAST_7_DAYS, appVersion = "1.2.0")!!.second
+        assertEquals("Daily avg", r7.periodSubtitle)
+        val sanitized = PngReportExporter.sanitize(r7.copy(hideAppNames = true), isEnglish = true)
+        assertEquals(listOf("App 1", "App 2"), sanitized.apps.map { it.name })
     }
 
     @Test

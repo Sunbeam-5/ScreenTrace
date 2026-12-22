@@ -380,6 +380,7 @@ private fun PeriodAppRow(app: AppUsage, maxMinutes: Int, percent: Int) {
 private fun CopySummaryButton(period: PeriodSummary) {
     val palette = LocalFreshPalette.current
     val context = LocalContext.current
+    val isEn = LocalAppLanguage.current.isEnglish()
     var copied by remember(period) { mutableStateOf(false) }
     if (copied) {
         LaunchedEffect(period) {
@@ -393,9 +394,10 @@ private fun CopySummaryButton(period: PeriodSummary) {
             .clip(CircleShape)
             .background(if (copied) palette.secondaryContainer else palette.surface)
             .clickable {
-                val text = PeriodSummaryCalculator.toPlainText(period)
+                val text = PeriodSummaryCalculator.toPlainText(period, isEnglish = isEn)
+                val clipLabel = if (isEn) "ScreenTrace · ${period.title}" else "屏迹 · ${period.title}总结"
                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                clipboard?.setPrimaryClip(ClipData.newPlainText("屏迹 · ${period.title}总结", text))
+                clipboard?.setPrimaryClip(ClipData.newPlainText(clipLabel, text))
                 copied = true
             }
             .padding(horizontal = 16.dp, vertical = 14.dp),

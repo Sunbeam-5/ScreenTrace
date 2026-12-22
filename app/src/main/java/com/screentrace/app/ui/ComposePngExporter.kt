@@ -216,7 +216,7 @@ suspend fun sharePosterViaSystemSheet(
                 putExtra(Intent.EXTRA_STREAM, uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            val chooser = Intent.createChooser(intent, "分享使用长图").apply {
+            val chooser = Intent.createChooser(intent, context.getString(com.screentrace.app.R.string.poster_share_chooser)).apply {
                 if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(chooser)
@@ -242,7 +242,8 @@ internal fun PngPosterContent(
 ) {
     val palette = LocalFreshPalette.current
     val wallpaper = LocalWallpaper.current
-    val displayData = PngReportExporter.sanitize(data)
+    val lang = LocalAppLanguage.current
+    val displayData = PngReportExporter.sanitize(data, isEnglish = lang.isEnglish())
 
     Box(
         modifier = modifier
@@ -357,7 +358,7 @@ internal fun PngPosterContent(
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = "屏迹",
+                        text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.poster_brand_name),
                         style = FreshType.pageTitle,
                         color = palette.onSurface
                     )
@@ -369,15 +370,15 @@ internal fun PngPosterContent(
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (displayData.hideAppNames) {
-                        PosterBadge(text = "已隐应用名")
+                        PosterBadge(text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.poster_badge_masked))
                     }
-                    PosterBadge(text = displayData.range.label)
+                    PosterBadge(text = androidx.compose.ui.res.stringResource(displayData.range.labelRes()))
                 }
             }
 
             if (!displayData.hasAnyContent) {
                 FreshCard {
-                    EmptyState(title = "该区间暂无可用记录")
+                    EmptyState(title = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.poster_no_records_range))
                 }
             } else {
                 val single = displayData.selection is DateSelection.Day
@@ -391,9 +392,12 @@ internal fun PngPosterContent(
                 if (PngExportModule.HERO_RING in displayData.modules) {
                     val displayDate = (displayData.selection as? DateSelection.Day)?.date
                     val caption = when {
-                        !single -> "日均亮屏"
-                        displayDate == displayData.today -> "今日亮屏"
-                        else -> "${displayDate?.monthValue}月${displayDate?.dayOfMonth}日亮屏"
+                        !single -> androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.poster_avg_screen_time)
+                        displayDate == displayData.today -> androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.poster_today_screen_time)
+                        else -> androidx.compose.ui.res.stringResource(
+                            com.screentrace.app.R.string.poster_day_screen_time_fmt,
+                            displayDate?.let { localizedMonthDay(it) }.orEmpty()
+                        )
                     }
                     FreshCard(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -417,7 +421,7 @@ internal fun PngPosterContent(
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     StatusChip(
-                                        text = "超出目标 ${UsageCalculator.formatDuration(overMinutes)}",
+                                        text = localizedOverTargetText(overMinutes),
                                         kind = ChipKind.OVER
                                     )
                                 }
@@ -426,13 +430,19 @@ internal fun PngPosterContent(
                             Text(text = caption, style = FreshType.label, color = palette.onSurfaceVariant)
                             Text(text = "—", style = FreshType.pageTitle, color = palette.onSurface)
                             Text(
-                                text = "当前区间暂无完整日统计（合计 ${UsageCalculator.formatDuration(displayData.summary.totalScreenUnlockMin)}）",
+                                text = androidx.compose.ui.res.stringResource(
+                                    com.screentrace.app.R.string.poster_no_complete_days_fmt,
+                                    localizedDuration(displayData.summary.totalScreenUnlockMin)
+                                ),
                                 style = FreshType.label,
                                 color = palette.onSurfaceVariant
                             )
                         }
                         Text(
-                            text = "最长连续 ${UsageCalculator.formatDuration(displayData.summary.longestSessionMin)}",
+                            text = androidx.compose.ui.res.stringResource(
+                                com.screentrace.app.R.string.poster_longest_session_fmt,
+                                localizedDuration(displayData.summary.longestSessionMin)
+                            ),
                             style = FreshType.label,
                             color = palette.onSurfaceVariant
                         )
@@ -446,15 +456,23 @@ internal fun PngPosterContent(
                     val unlockValue = posterMetricCardValue(displayData.unlock, single)
                     val notifValue = posterMetricCardValue(displayData.notification, single)
                     MetricCardPair(
-                        leftLabel = if (single) "解锁次数" else "日均解锁",
+                        leftLabel = androidx.compose.ui.res.stringResource(
+                            if (single) com.screentrace.app.R.string.poster_card_unlock_day
+                            else com.screentrace.app.R.string.poster_card_unlock_avg
+                        ),
                         leftValue = MetricValue.Number(unlockValue),
-                        rightLabel = if (single) "通知打扰" else "日均通知打扰",
+                        rightLabel = androidx.compose.ui.res.stringResource(
+                            if (single) com.screentrace.app.R.string.poster_card_notif_day
+                            else com.screentrace.app.R.string.poster_card_notif_avg
+                        ),
                         rightValue = MetricValue.Number(notifValue),
-                        leftNote = if (unlockAvailable) null else "未采集到解锁事件",
+                        leftNote = if (unlockAvailable) null else androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.poster_note_no_unlock_events),
                         rightNote = if (notifAvailable) {
-                            displayData.notification?.notification?.let { "已查看 ${it.seen} 次" }
+                            displayData.notification?.notification?.let {
+                                androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.poster_note_seen_fmt, it.seen)
+                            }
                         } else {
-                            "未采集到通知事件"
+                            androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.poster_note_no_notif_events)
                         },
                         leftIcon = Icons.Default.Lock,
                         rightIcon = Icons.Default.Notifications,
@@ -472,15 +490,22 @@ internal fun PngPosterContent(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(text = "应用构成", style = FreshType.sectionTitle, color = palette.onSurface)
                             Text(
-                                text = "共 ${UsageCalculator.formatDuration(totalAppMinutes)}",
+                                text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.poster_app_breakdown_title),
+                                style = FreshType.sectionTitle,
+                                color = palette.onSurface
+                            )
+                            Text(
+                                text = androidx.compose.ui.res.stringResource(
+                                    com.screentrace.app.R.string.poster_total_fmt,
+                                    localizedDuration(totalAppMinutes)
+                                ),
                                 style = FreshType.bodySmall,
                                 color = palette.onSurfaceVariant
                             )
                         }
                         if (rows.isEmpty()) {
-                            EmptyState(title = "暂无应用数据")
+                            EmptyState(title = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.poster_no_app_data))
                         } else {
                             AppBreakdownSection(rows = rows, dayPercent = displayData.dayPercent)
                         }
@@ -524,7 +549,10 @@ internal fun PngPosterContent(
                                     )
                                 }
                                 Text(
-                                    text = "日均 ${UsageCalculator.formatDuration(avg)}",
+                                    text = androidx.compose.ui.res.stringResource(
+                                        com.screentrace.app.R.string.poster_daily_avg_fmt,
+                                        localizedDuration(avg)
+                                    ),
                                     style = FreshType.label,
                                     color = palette.onSurfaceVariant
                                 )
@@ -552,12 +580,12 @@ internal fun PngPosterContent(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "${displayData.yearMonth.year}年${displayData.yearMonth.monthValue}月",
+                                text = localizedYearMonth(displayData.yearMonth),
                                 style = FreshType.sectionTitle,
                                 color = palette.onSurface
                             )
                             Text(
-                                text = "月度使用日历",
+                                text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.poster_monthly_calendar_title),
                                 style = FreshType.bodySmall,
                                 color = palette.onSurfaceVariant
                             )
@@ -581,7 +609,7 @@ internal fun PngPosterContent(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "屏迹 · ${displayData.exportedAt}",
+                        text = "${androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.poster_brand_name)} · ${displayData.exportedAt}",
                         style = FreshType.label,
                         color = palette.onSurfaceMuted
                     )
@@ -608,8 +636,9 @@ private fun PosterBadge(text: String) {
     }
 }
 
+@Composable
 private fun posterMetricCardValue(detail: MetricDetail?, single: Boolean): String {
     if (detail == null || !detail.hasEventSource) return "—"
     val value = if (single) detail.total else detail.dailyAverage
-    return if (value == null) "—" else "$value 次"
+    return if (value == null) "—" else androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.poster_count_times_fmt, value)
 }

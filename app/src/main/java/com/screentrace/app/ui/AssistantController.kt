@@ -126,7 +126,13 @@ internal class AssistantController(
             stopGenerating()
         }
         pendingPeriodContext = period
-        sendMessage("帮我解读一下${period.title}（${period.subtitle}）的使用情况")
+        val en = appLanguageProvider().isEnglish()
+        val prompt = if (en) {
+            "Summarize my usage for ${period.title} (${period.subtitle})"
+        } else {
+            "帮我解读一下${period.title}（${period.subtitle}）的使用情况"
+        }
+        sendMessage(prompt)
     }
 
     fun sendMessage(rawText: String) {
@@ -190,7 +196,9 @@ internal class AssistantController(
             if (!msg.isStreaming) {
                 msg
             } else {
-                val fallback = msg.text.ifBlank { "已停止生成" }
+                val fallback = msg.text.ifBlank {
+                    if (appLanguageProvider().isEnglish()) "Generation stopped" else "已停止生成"
+                }
                 msg.copy(
                     text = fallback,
                     isStreaming = false,
@@ -278,11 +286,15 @@ internal class AssistantController(
         val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
                 val answer = runCatching {
-                    localEngine.answer(question, dailyGoalMinProvider())
+                    localEngine.answer(question, dailyGoalMinProvider(), appLanguageProvider())
                 }.getOrElse {
                     updateMessage(placeholderId) {
                         it.copy(
-                            text = "本地数据读取出错，请稍后重试。",
+                            text = if (appLanguageProvider().isEnglish()) {
+                                "Failed to read local data. Please try again."
+                            } else {
+                                "本地数据读取出错，请稍后重试。"
+                            },
                             isStreaming = false,
                             isError = true
                         )
@@ -403,7 +415,11 @@ internal class AssistantController(
                         } else if (cleaned.reasoningOnlyFallback) {
                             AiResponseSanitizer.REASONING_ONLY_MESSAGE
                         } else {
-                            "模型未返回有效正文内容，请稍后重试。"
+                            if (appLanguageProvider().isEnglish()) {
+                                "Model returned no visible content. Please try again."
+                            } else {
+                                "模型未返回有效正文内容，请稍后重试。"
+                            }
                         }
                         updateMessage(placeholderId) { cur ->
                             cur.copy(
@@ -420,8 +436,13 @@ internal class AssistantController(
                         val snap = accumulator.snapshot()
                         updateMessage(placeholderId) { cur ->
                             if (snap.visibleContent.isNotBlank()) {
+                                val interrupted = if (appLanguageProvider().isEnglish()) {
+                                    " (Connection interrupted: ${result.message})"
+                                } else {
+                                    "（连接中断：${result.message}）"
+                                }
                                 cur.copy(
-                                    text = "${snap.visibleContent}\n\n（连接中断：${result.message}）",
+                                    text = "${snap.visibleContent}\n\n$interrupted",
                                     reasoning = snap.reasoning.ifBlank { cur.reasoning },
                                     isStreaming = false,
                                     isThinking = false,
@@ -445,7 +466,11 @@ internal class AssistantController(
             } catch (t: Throwable) {
                 updateMessage(placeholderId) { cur ->
                     cur.copy(
-                        text = t.message?.takeIf { it.isNotBlank() } ?: "生成失败，请检查网络或配置后重试",
+                        text = t.message?.takeIf { it.isNotBlank() } ?: if (appLanguageProvider().isEnglish()) {
+                            "Generation failed. Check your network or settings and try again."
+                        } else {
+                            "生成失败，请检查网络或配置后重试"
+                        },
                         isStreaming = false,
                         isThinking = false,
                         isError = true,

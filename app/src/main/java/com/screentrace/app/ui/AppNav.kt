@@ -429,6 +429,8 @@ fun AppNav(
     var showWallpaperEditor by rememberSaveable { mutableStateOf(false) }
     // 14a 余项（v4）：设置首页独立「分享长图」实时预览页
     var showSharePoster by rememberSaveable { mutableStateOf(false) }
+    // 仅 Debug：通过 debug_route=onboarding 预览首启五步向导而不清空 DataStore
+    var debugForceOnboarding by rememberSaveable { mutableStateOf(false) }
 
     // 仅 Debug：冷启动/热启动灌入演示假数据（独立 key，避免 onboardingDone 切换取消事务）
     LaunchedEffect(launchDebugSeedMock) {
@@ -460,8 +462,12 @@ fun AppNav(
         showStyleSheet = false
         showDevicePanel = false
         showSharePoster = false
+        debugForceOnboarding = false
         when (launchDebugRoute) {
             DebugLaunchRoute.TODAY -> viewModel.returnToMain(AppPage.Today)
+            DebugLaunchRoute.ONBOARDING -> {
+                debugForceOnboarding = true
+            }
             DebugLaunchRoute.STATS -> viewModel.returnToMain(AppPage.Stats)
             DebugLaunchRoute.CALENDAR -> viewModel.returnToMain(AppPage.Calendar)
             DebugLaunchRoute.SETTINGS_HOME -> viewModel.openSettings()
@@ -586,13 +592,13 @@ fun AppNav(
         // §5.8 首启向导：没看过就先盖向导。
         // `null` 是「DataStore 还没读出来」，这一帧只铺底色——否则会先完整画一遍主界面
         // （连带触发一次拉取与四页加载），再被向导盖住，视觉上就是一次白闪。
-        if (onboardingDone != true) {
+        if (onboardingDone != true || debugForceOnboarding) {
             Box(
                 Modifier
                     .fillMaxSize()
                     .background(palette.background)
             ) {
-                if (onboardingDone == false) {
+                if (onboardingDone == false || debugForceOnboarding) {
                     OnboardingScreen(
                         themeVariant = variant,
                         onThemeVariantChange = viewModel::setThemeVariant,
@@ -604,7 +610,15 @@ fun AppNav(
                         onPullFrequencyChange = viewModel::setPullFrequency,
                         channelStatuses = channelStatuses,
                         onRefreshStatuses = viewModel::refreshChannelStatuses,
-                        onFinish = viewModel::completeOnboarding
+                        onFinish = {
+                            debugForceOnboarding = false
+                            viewModel.completeOnboarding()
+                        },
+                        appLanguage = appLanguage,
+                        onAppLanguageChange = { lang ->
+                            viewModel.setAppLanguage(lang)
+                            context.findActivity()?.recreate()
+                        }
                     )
                 }
             }
@@ -1526,10 +1540,15 @@ fun AppNav(
                 collectionVerdict?.showOnMainScreen == true &&
                 collectionVerdict?.state == com.screentrace.app.data.pull.DataCollectionState.FAILED
             val retryLabel = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.action_retry)
+            val localizedPullErr = pullError?.let { localizedPullError(it) }
+            val localizedNotice = notice?.let { localizedNoticeText(it) }
+            val localizedTransient = transientNotice?.let {
+                it.copy(text = localizedNoticeText(it.text))
+            }
             val activeFeedback = resolveActiveFeedback(
-                pullError = if (suppressPullErrorBanner) null else pullError,
-                persistentNotice = notice,
-                transientNotice = transientNotice,
+                pullError = if (suppressPullErrorBanner) null else localizedPullErr,
+                persistentNotice = localizedNotice,
+                transientNotice = localizedTransient,
                 retryActionText = retryLabel
             )
             // U-04：需行动/错误提示贴合状态栏安全区上方悬浮，绝不压住首页/详情页第一张大数字卡
@@ -2039,20 +2058,18 @@ private fun buildCloudSummary(
     googleDriveLastOk: Boolean?,
     googleDriveLastMessage: String
 ): String {
-    val okLabel = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.cloud_status_ok)
-    val failLabel = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.cloud_status_fail)
     val connectedLabel = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.cloud_status_connected)
     val disconnectedLabel = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.cloud_status_disconnected)
     val unconfiguredLabel = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.cloud_status_unconfigured)
     val parts = mutableListOf<String>()
     if (webdavLastAt != null) {
-        val st = webdavLastMessage.ifEmpty { if (webdavLastOk == true) okLabel else failLabel }
+        val st = localizedSyncMessage(webdavLastMessage, webdavLastOk)
         parts += "WebDAV: $st"
     }
     if (googleDriveConnected || googleDriveLastAt != null) {
         val st = when {
             googleDriveLastAt != null ->
-                googleDriveLastMessage.ifEmpty { if (googleDriveLastOk == true) okLabel else failLabel }
+                localizedSyncMessage(googleDriveLastMessage, googleDriveLastOk)
             googleDriveConnected -> connectedLabel
             else -> disconnectedLabel
         }

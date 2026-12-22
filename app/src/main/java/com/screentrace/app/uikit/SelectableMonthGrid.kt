@@ -363,7 +363,7 @@ fun SelectableMonthGrid(
                     .background(palette.primary)
             )
             Text(
-                text = "有记录",
+                text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.cal_legend_recorded),
                 style = FreshType.label,
                 color = palette.onSurfaceVariant,
                 modifier = Modifier.padding(start = 5.dp)
@@ -375,14 +375,18 @@ fun SelectableMonthGrid(
                     .border(1.8.dp, palette.primary, CircleShape)
             )
             Text(
-                text = "今天",
+                text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.cal_legend_today),
                 style = FreshType.label,
                 color = palette.onSurfaceVariant,
                 modifier = Modifier.padding(start = 5.dp)
             )
             Spacer(modifier = Modifier.weight(1f))
             Text(
-                text = if (recordedInMonthCount > 0) "本月有记录 $recordedInMonthCount 天" else "本月暂无记录",
+                text = if (recordedInMonthCount > 0) {
+                    androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.cal_month_recorded_count, recordedInMonthCount)
+                } else {
+                    androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.cal_month_no_record)
+                },
                 style = FreshType.label,
                 color = palette.onSurfaceVariant
             )

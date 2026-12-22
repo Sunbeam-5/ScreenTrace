@@ -9,6 +9,7 @@ import com.screentrace.app.data.prefs.AppLanguage
  */
 enum class DebugLaunchRoute(val routeKey: String) {
     TODAY("today"),
+    ONBOARDING("onboarding"),
     STATS("stats"),
     CALENDAR("calendar"),
     SETTINGS_HOME("settings_home"),

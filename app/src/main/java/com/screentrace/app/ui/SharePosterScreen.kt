@@ -350,7 +350,7 @@ fun SharePosterScreen(
             ) {
                 // 1. 周期切换（今日 / 近7天 / 近30天）
                 SegmentedControl(
-                    items = PngExportRange.entries.map { it.label },
+                    items = PngExportRange.entries.map { stringResource(it.labelRes()) },
                     selectedIndex = range.ordinal,
                     onSelect = { idx ->
                         val next = PngExportRange.entries[idx]
@@ -375,7 +375,7 @@ fun SharePosterScreen(
                     PngExportModule.entries.forEach { module ->
                         val checked = module in selectedModules
                         TogglePillChip(
-                            label = module.label,
+                            label = stringResource(module.labelRes()),
                             checked = checked,
                             onToggle = { on ->
                                 selectedModules = if (on) {
@@ -405,7 +405,7 @@ fun SharePosterScreen(
                     )
                     if (wallpaper != null) {
                         TogglePillChip(
-                            label = stringResource(R.string.poster_wallpaper_mode, backgroundMode.label),
+                            label = stringResource(R.string.poster_wallpaper_mode, stringResource(backgroundMode.labelRes())),
                             checked = backgroundMode == PngBackgroundMode.TOP_FADE,
                             onToggle = {
                                 backgroundMode = if (backgroundMode == PngBackgroundMode.TOP_FADE) {
@@ -462,7 +462,7 @@ fun SharePosterScreen(
                         modifier = Modifier.weight(1.4f)
                     )
                     SecondaryButton(
-                        text = "分享",
+                        text = stringResource(R.string.poster_share_btn),
                         enabled = canExport,
                         onClick = {
                             val pair = loadedPair ?: return@SecondaryButton

@@ -172,7 +172,7 @@ private fun UnlockSummary(detail: MetricDetail) {
     NumberEnter { SummaryNumber(value = "$main", unit = stringResource(R.string.unit_times)) }
     Text(text = stringResource(R.string.today_unlocks_single), style = FreshType.label, color = palette.onSurfaceVariant)
     Text(
-        text = MetricTable.summaryCaption(detail),
+        text = MetricTable.summaryCaption(detail, LocalAppLanguage.current),
         style = FreshType.body,
         color = palette.onSurfaceVariant
     )
@@ -188,10 +188,11 @@ private fun UnlockSummary(detail: MetricDetail) {
 @Composable
 private fun UnlockInsights(detail: MetricDetail) {
     val palette = LocalFreshPalette.current
+    val lang = LocalAppLanguage.current
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        InsightRow(stringResource(R.string.detail_unlock_peak_hour), MetricTable.peakHourText(detail.peakHour))
-        InsightRow(stringResource(R.string.detail_unlock_hourly_avg), MetricTable.hourlyAverageText(detail.hourlyAverage))
-        InsightRow(stringResource(R.string.detail_unlock_busiest_day), MetricTable.busiestDateText(detail.busiestDate))
+        InsightRow(stringResource(R.string.detail_unlock_peak_hour), MetricTable.peakHourText(detail.peakHour, lang))
+        InsightRow(stringResource(R.string.detail_unlock_hourly_avg), MetricTable.hourlyAverageText(detail.hourlyAverage, lang))
+        InsightRow(stringResource(R.string.detail_unlock_busiest_day), MetricTable.busiestDateText(detail.busiestDate, lang))
         Text(
             text = stringResource(R.string.detail_unlock_no_app_note),
             style = FreshType.label,
@@ -279,7 +280,7 @@ private fun NotificationSummary(
         onSelect = { onSelectBySeen(it == 1) }
     )
     Text(
-        text = MetricTable.summaryCaption(activeDetail),
+        text = MetricTable.summaryCaption(activeDetail, LocalAppLanguage.current),
         style = FreshType.body,
         color = palette.onSurfaceVariant
     )

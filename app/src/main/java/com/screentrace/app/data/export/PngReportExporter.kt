@@ -167,7 +167,7 @@ object PngReportExporter {
      * 隐私脱敏：开启 `hideAppNames` 时，把 [PngPosterData.apps] 与 [PngPosterData.topAppsPerDay]
      * 中的应用名替换为「应用 1」「应用 2」，并同步脱敏 `pkg`（`_masked_N_`），避免应用图标泄露真实应用。
      */
-    fun sanitize(data: PngPosterData): PngPosterData {
+    fun sanitize(data: PngPosterData, isEnglish: Boolean = false): PngPosterData {
         if (!data.hideAppNames) return data
         val pkgToRank = LinkedHashMap<String, Int>()
         data.apps.forEach { app ->
@@ -180,7 +180,7 @@ object PngReportExporter {
             val rank = pkgToRank[app.pkg] ?: 1
             return app.copy(
                 pkg = "_masked_${rank}_",
-                name = "应用 $rank"
+                name = if (isEnglish) "App $rank" else "应用 $rank"
             )
         }
         return data.copy(

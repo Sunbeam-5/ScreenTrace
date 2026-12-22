@@ -172,7 +172,8 @@ private fun MetricDataTable(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalFreshPalette.current
-    val rows = MetricTable.rows(detail)
+    val language = LocalAppLanguage.current
+    val rows = MetricTable.rows(detail, language)
     val single = detail.selection is DateSelection.Day
 
     Column(modifier = modifier) {
@@ -206,7 +207,7 @@ private fun MetricDataTable(
         Column(Modifier.verticalScroll(rememberScrollState())) {
             rows.forEach { row ->
                 val countText = row.count?.toString()
-                    ?: MetricTable.emptyLabel(row.coverage, single)
+                    ?: MetricTable.emptyLabel(row.coverage, single, language)
                 val rowDesc = AccessibilityDescriptions.metricTableRowSummary(row, detail.metric, single)
                 Row(
                     Modifier

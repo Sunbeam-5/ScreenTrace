@@ -15,6 +15,7 @@ import com.screentrace.app.data.prefs.PullFrequency
 import com.screentrace.app.data.prefs.SyncFrequency
 import com.screentrace.app.data.prefs.ThemeMode
 import com.screentrace.app.data.sync.SyncFailure
+import com.screentrace.app.data.sync.userMessage
 import com.screentrace.app.theme.ThemeVariant
 import java.time.LocalDate
 import java.time.YearMonth
@@ -185,3 +186,154 @@ fun SyncFailure.messageRes(): Int = when (this) {
 
 fun SyncFailure.localizedMessage(context: Context): String =
     AppLocale.wrap(context).getString(messageRes())
+
+@StringRes
+fun com.screentrace.app.data.export.PngExportRange.labelRes(): Int = when (this) {
+    com.screentrace.app.data.export.PngExportRange.TODAY -> R.string.poster_range_today
+    com.screentrace.app.data.export.PngExportRange.LAST_7_DAYS -> R.string.poster_range_7d
+    com.screentrace.app.data.export.PngExportRange.LAST_30_DAYS -> R.string.poster_range_30d
+}
+
+@StringRes
+fun com.screentrace.app.data.export.PngBackgroundMode.labelRes(): Int = when (this) {
+    com.screentrace.app.data.export.PngBackgroundMode.TOP_FADE -> R.string.poster_bg_top_fade
+    com.screentrace.app.data.export.PngBackgroundMode.FULL_FILL -> R.string.poster_bg_full_fill
+}
+
+@StringRes
+fun com.screentrace.app.data.export.PngExportModule.labelRes(): Int = when (this) {
+    com.screentrace.app.data.export.PngExportModule.HERO_RING -> R.string.poster_mod_hero
+    com.screentrace.app.data.export.PngExportModule.UNLOCK_NOTIFICATION -> R.string.poster_mod_unlock_notif
+    com.screentrace.app.data.export.PngExportModule.APP_BREAKDOWN -> R.string.poster_mod_apps
+    com.screentrace.app.data.export.PngExportModule.DAILY_TREND -> R.string.poster_mod_trend
+    com.screentrace.app.data.export.PngExportModule.PERIOD_DISTRIBUTION -> R.string.poster_mod_periods
+    com.screentrace.app.data.export.PngExportModule.MONTH_CALENDAR -> R.string.poster_mod_calendar
+}
+
+@Composable
+fun localizedSyncMessage(raw: String, lastOk: Boolean?): String {
+    if (raw == "SYNC_OK" || raw == "成功") return stringResource(R.string.cloud_status_ok)
+    if (raw.startsWith("SYNC_ERR:")) {
+        val key = raw.removePrefix("SYNC_ERR:")
+        val failure = SyncFailure.entries.firstOrNull { it.name == key }
+        if (failure != null) return stringResource(failure.messageRes())
+    }
+    val matchedFailure = SyncFailure.entries.firstOrNull { it.userMessage() == raw }
+    if (matchedFailure != null) return stringResource(matchedFailure.messageRes())
+    if (raw.isEmpty()) {
+        return stringResource(if (lastOk == true) R.string.cloud_status_ok else R.string.cloud_status_fail)
+    }
+    return raw
+}
+
+@Composable
+fun localizedPullError(raw: String): String {
+    if (!LocalAppLanguage.current.isEnglish()) return raw
+    if (raw == "系统暂无可解析的使用记录（dump 为空），已保留原有数据") {
+        return stringResource(R.string.pull_empty_dump_msg)
+    }
+    val keptSuffix = "（已保留原有数据）"
+    val kept = raw.endsWith(keptSuffix)
+    val body = raw
+        .removePrefix("拉取失败：")
+        .removeSuffix(keptSuffix)
+    val translatedReason = when (body) {
+        "Shizuku 未安装或未启动" -> stringResource(R.string.pull_reason_not_installed)
+        "Shizuku 未授权" -> stringResource(R.string.pull_reason_perm_denied)
+        "未授予「使用情况访问」权限" -> stringResource(R.string.pull_reason_usage_denied)
+        else -> {
+            if (body.endsWith("通道暂时不可用")) {
+                stringResource(R.string.pull_reason_temp_unavail_fmt, body.removeSuffix("通道暂时不可用").trim())
+            } else {
+                body
+            }
+        }
+    }
+    return if (kept) {
+        stringResource(R.string.pull_failed_kept_fmt, translatedReason)
+    } else if (raw.startsWith("拉取失败：")) {
+        stringResource(R.string.pull_failed_fmt, translatedReason)
+    } else {
+        raw
+    }
+}
+
+@Composable
+fun localizedNoticeText(raw: String): String {
+    if (!LocalAppLanguage.current.isEnglish()) return raw
+    return when (raw) {
+        "Shizuku 已断开，已降级为系统使用情况访问（解锁与通知暂停采集）" ->
+            stringResource(R.string.notice_shizuku_degraded)
+        "Shizuku 服务已断开，当前无可用数据通道" ->
+            stringResource(R.string.notice_shizuku_lost)
+        "保存提醒设置失败，请重试" ->
+            stringResource(R.string.notice_save_reminder_failed)
+        else -> raw
+    }
+}
+
+@Composable
+fun localizedVerdictTitle(
+    verdict: com.screentrace.app.data.pull.DataCollectionVerdict
+): String {
+    if (!LocalAppLanguage.current.isEnglish()) return verdict.title
+    return when (verdict.state) {
+        com.screentrace.app.data.pull.DataCollectionState.PULLING -> stringResource(R.string.collect_title_pulling)
+        com.screentrace.app.data.pull.DataCollectionState.UNAUTHORIZED -> stringResource(R.string.collect_title_unauthorized)
+        com.screentrace.app.data.pull.DataCollectionState.SERVICE_UNAVAILABLE -> stringResource(R.string.collect_title_unavailable)
+        com.screentrace.app.data.pull.DataCollectionState.FAILED -> stringResource(R.string.collect_title_failed)
+        com.screentrace.app.data.pull.DataCollectionState.NO_RECORD -> stringResource(R.string.collect_title_no_record)
+        com.screentrace.app.data.pull.DataCollectionState.STALE -> stringResource(R.string.collect_title_stale)
+        com.screentrace.app.data.pull.DataCollectionState.PARTIAL -> stringResource(R.string.collect_title_partial)
+        com.screentrace.app.data.pull.DataCollectionState.NORMAL -> stringResource(R.string.collect_title_normal)
+    }
+}
+
+@Composable
+fun localizedVerdictBanner(
+    verdict: com.screentrace.app.data.pull.DataCollectionVerdict
+): String {
+    if (!LocalAppLanguage.current.isEnglish()) return verdict.bannerText
+    val raw = verdict.bannerText
+    return when (verdict.state) {
+        com.screentrace.app.data.pull.DataCollectionState.PULLING -> stringResource(R.string.collect_banner_pulling)
+        com.screentrace.app.data.pull.DataCollectionState.UNAUTHORIZED -> stringResource(R.string.collect_banner_unauthorized)
+        com.screentrace.app.data.pull.DataCollectionState.SERVICE_UNAVAILABLE -> stringResource(R.string.collect_banner_unavailable)
+        com.screentrace.app.data.pull.DataCollectionState.FAILED ->
+            if (raw.contains("已保留历史数据")) stringResource(R.string.collect_banner_failed_kept)
+            else stringResource(R.string.collect_banner_failed)
+        com.screentrace.app.data.pull.DataCollectionState.NO_RECORD -> stringResource(R.string.collect_banner_no_record)
+        com.screentrace.app.data.pull.DataCollectionState.STALE -> {
+            val hours = Regex("\\d+").find(raw)?.value?.toIntOrNull() ?: 1
+            stringResource(R.string.collect_banner_stale_fmt, hours)
+        }
+        com.screentrace.app.data.pull.DataCollectionState.PARTIAL -> when {
+            raw.contains("降级") -> stringResource(R.string.collect_banner_partial_degraded)
+            raw.contains("缺口") -> {
+                val days = Regex("存在\\s*(\\d+)").find(raw)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 1
+                stringResource(R.string.collect_banner_partial_gaps_fmt, days)
+            }
+            raw.contains("不完整") -> stringResource(R.string.collect_banner_partial_incomplete)
+            else -> stringResource(R.string.collect_banner_partial_building)
+        }
+        com.screentrace.app.data.pull.DataCollectionState.NORMAL -> stringResource(R.string.collect_banner_normal)
+    }
+}
+
+@Composable
+fun localizedVerdictActionLabel(
+    verdict: com.screentrace.app.data.pull.DataCollectionVerdict
+): String? {
+    val raw = verdict.quickActionLabel ?: return null
+    if (!LocalAppLanguage.current.isEnglish()) return raw
+    return when (verdict.quickAction) {
+        com.screentrace.app.data.pull.CollectionQuickAction.REQUEST_AUTHORIZATION ->
+            stringResource(R.string.collect_action_authorize)
+        com.screentrace.app.data.pull.CollectionQuickAction.OPEN_DIAGNOSTICS ->
+            stringResource(R.string.collect_action_diagnostics)
+        com.screentrace.app.data.pull.CollectionQuickAction.RETRY_PULL ->
+            if (raw.contains("立即")) stringResource(R.string.collect_action_pull_now)
+            else stringResource(R.string.collect_action_retry)
+        com.screentrace.app.data.pull.CollectionQuickAction.NONE -> raw
+    }
+}

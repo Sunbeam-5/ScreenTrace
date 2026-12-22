@@ -500,7 +500,7 @@ fun GoogleDriveSyncGroup(
             text = if (lastAt == null) {
                 stringResource(R.string.sync_never)
             } else {
-                "${formatDriveSyncTime(lastAt)} · ${lastMessage.ifEmpty { if (lastOk == true) "OK" else "Error" }}"
+                "${formatDriveSyncTime(lastAt)} · ${localizedSyncMessage(lastMessage, lastOk)}"
             },
             style = FreshType.label,
             color = if (lastOk == false) palette.error else palette.onSurfaceVariant

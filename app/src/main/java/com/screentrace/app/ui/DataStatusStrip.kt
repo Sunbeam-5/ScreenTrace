@@ -70,8 +70,10 @@ internal fun DataStatusStrip(
     }
 
     val clickableRow = verdict.state != DataCollectionState.PULLING
-    val actionLabel = verdict.quickActionLabel
-    val prefixDesc = stringResource(R.string.status_strip_prefix, verdict.title, verdict.bannerText)
+    val localizedTitle = localizedVerdictTitle(verdict)
+    val localizedBanner = localizedVerdictBanner(verdict)
+    val actionLabel = localizedVerdictActionLabel(verdict)
+    val prefixDesc = stringResource(R.string.status_strip_prefix, localizedTitle, localizedBanner)
     val suffixDesc = when {
         !actionLabel.isNullOrBlank() -> stringResource(R.string.status_strip_tap_action, actionLabel)
         clickableRow -> stringResource(R.string.status_strip_tap_diag)
@@ -121,7 +123,7 @@ internal fun DataStatusStrip(
             )
         }
         Text(
-            text = verdict.bannerText,
+            text = localizedBanner,
             style = FreshType.label,
             color = fgColor,
             maxLines = 2,

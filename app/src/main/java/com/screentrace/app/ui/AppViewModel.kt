@@ -329,7 +329,8 @@ class AppViewModel(
     private val posterBuilder = PosterDataBuilder(
         repository = repository,
         todayProvider = todayProvider,
-        dailyGoalMin = { _dailyGoalMin.value }
+        dailyGoalMin = { _dailyGoalMin.value },
+        language = { _appLanguage.value }
     )
 
     private val ai = AiAnalysisController(
@@ -584,7 +585,9 @@ class AppViewModel(
                         return@collect
                     }
                     _appLanguage.value = stored
+                    periodCache.clear()
                     assistant.refreshWelcomeIfEmpty()
+                    if (_page.value is AppPage.Period) loadPeriod()
                 }
             }
         }
@@ -936,7 +939,9 @@ class AppViewModel(
         languageExplicitlySet = true
         _appLanguage.value = language
         if (changed) {
+            periodCache.clear()
             assistant.refreshWelcomeIfEmpty()
+            if (_page.value is AppPage.Period) loadPeriod()
         }
         persist { it.setAppLanguage(language) }
         onLanguageChanged?.invoke(language)
@@ -1737,7 +1742,8 @@ class AppViewModel(
                     apps = apps,
                     hours = qualifiedHourly.buckets,
                     lastUpdatedAtMs = latestPulledAt,
-                    hourEligibleDays = qualifiedHourly.eligibleDays
+                    hourEligibleDays = qualifiedHourly.eligibleDays,
+                    isEnglish = _appLanguage.value.isEnglish()
                 )
                 if (!period.summary.hasAnyRecord) {
                     periodCache.remove(type)

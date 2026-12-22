@@ -25,6 +25,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,14 +35,17 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.screentrace.app.R
+import com.screentrace.app.data.prefs.AppLanguage
 import com.screentrace.app.data.prefs.PullFrequency
 import com.screentrace.app.data.pull.PullChannel
 import com.screentrace.app.data.pull.ProviderStatus
 import com.screentrace.app.data.pull.ShizukuAuth
 import com.screentrace.app.theme.FreshType
 import com.screentrace.app.theme.LocalFreshPalette
+import com.screentrace.app.theme.ScreenTimeTheme
 import com.screentrace.app.theme.ThemeVariant
 import com.screentrace.app.ui.localizedLabel
 import com.screentrace.app.uikit.FreshSlider
@@ -50,11 +54,11 @@ import com.screentrace.app.uikit.PrimaryButton
 import com.screentrace.app.uikit.SecondaryButton
 import kotlin.math.roundToInt
 
-/** 向导步数（§5.8：欢迎与主题 → Shizuku → 目标与频率 → 备份与云端）。 */
-private const val STEP_COUNT = 4
+/** 向导步数（§5.8：选择语言 → 欢迎与主题 → Shizuku → 目标与频率 → 备份与云端）。 */
+private const val STEP_COUNT = 5
 
 /**
- * 首启向导（§5.8）。四步状态卡片，任何一步都能「稍后在设置中配置」。
+ * 首启向导（§5.8）。五步状态卡片，任何一步都能「稍后在设置中配置」。
  *
  * 设计取舍：**不阻断使用**。每一步都有跳过，最后一步的「开始使用」才是主按钮——
  * 屏幕使用统计的核心数据来自 Shizuku 授权，但没授权也应该能进 App 看到
@@ -72,10 +76,12 @@ fun OnboardingScreen(
     onPullFrequencyChange: (PullFrequency) -> Unit,
     channelStatuses: List<Pair<PullChannel, ProviderStatus>>,
     onRefreshStatuses: () -> Unit,
-    onFinish: () -> Unit
+    onFinish: () -> Unit,
+    appLanguage: AppLanguage = AppLanguage.SYSTEM,
+    onAppLanguageChange: (AppLanguage) -> Unit = {}
 ) {
     val palette = LocalFreshPalette.current
-    var step by remember { mutableIntStateOf(0) }
+    var step by rememberSaveable { mutableIntStateOf(0) }
     val scrollState = rememberScrollState()
 
     val shizuku = channelStatuses.firstOrNull { it.first == PullChannel.SHIZUKU }?.second
@@ -107,17 +113,21 @@ fun OnboardingScreen(
         }
 
         when (step) {
-            0 -> WelcomeStep(
+            0 -> LanguageStep(
+                appLanguage = appLanguage,
+                onAppLanguageChange = onAppLanguageChange
+            )
+            1 -> WelcomeStep(
                 themeVariant = themeVariant,
                 onThemeVariantChange = onThemeVariantChange,
                 darkTheme = darkTheme,
                 onDarkThemeChange = onDarkThemeChange
             )
-            1 -> ShizukuStep(
+            2 -> ShizukuStep(
                 status = shizuku,
                 onRefresh = onRefreshStatuses
             )
-            2 -> GoalStep(
+            3 -> GoalStep(
                 dailyGoalMin = dailyGoalMin,
                 onDailyGoalChange = onDailyGoalChange,
                 pullFrequency = pullFrequency,
@@ -178,7 +188,35 @@ private fun StepCard(content: @Composable () -> Unit) {
     }
 }
 
-// ---------------------------------------------------------------- ① 欢迎与主题
+// ---------------------------------------------------------------- ① 选择语言（中英双语自称）
+
+@Composable
+private fun LanguageStep(
+    appLanguage: AppLanguage,
+    onAppLanguageChange: (AppLanguage) -> Unit
+) {
+    StepTitle(
+        title = "选择语言 / Choose Language",
+        subtitle = "随时可在设置中更改 · Change anytime in Settings"
+    )
+    StepCard {
+        val options = listOf(
+            AppLanguage.SYSTEM to "跟随系统 / Follow System",
+            AppLanguage.ZH_CN to "简体中文",
+            AppLanguage.EN to "English"
+        )
+        options.forEach { (lang, label) ->
+            OnboardingChoice(
+                label = label,
+                selected = appLanguage == lang,
+                onClick = { onAppLanguageChange(lang) },
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+}
+
+// ---------------------------------------------------------------- ② 欢迎与主题
 
 @Composable
 private fun WelcomeStep(
@@ -403,6 +441,28 @@ private fun OnboardingChoice(
             text = label,
             style = FreshType.label,
             color = if (selected) palette.onPrimary else palette.onSurfaceVariant
+        )
+    }
+}
+
+@Preview(widthDp = 360, showBackground = true)
+@Composable
+private fun OnboardingLanguageStepPreview() {
+    ScreenTimeTheme {
+        OnboardingScreen(
+            themeVariant = ThemeVariant.MINT,
+            onThemeVariantChange = {},
+            darkTheme = false,
+            onDarkThemeChange = {},
+            dailyGoalMin = 240,
+            onDailyGoalChange = {},
+            pullFrequency = PullFrequency.DAILY,
+            onPullFrequencyChange = {},
+            channelStatuses = emptyList(),
+            onRefreshStatuses = {},
+            onFinish = {},
+            appLanguage = AppLanguage.SYSTEM,
+            onAppLanguageChange = {}
         )
     }
 }

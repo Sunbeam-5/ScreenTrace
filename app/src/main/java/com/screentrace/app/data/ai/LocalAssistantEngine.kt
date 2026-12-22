@@ -1,11 +1,14 @@
 package com.screentrace.app.data.ai
 
+import com.screentrace.app.contract.AppCategory
 import com.screentrace.app.contract.AppUsage
 import com.screentrace.app.contract.DateSelection
 import com.screentrace.app.contract.MetricKind
 import com.screentrace.app.contract.PeriodSummaryCalculator
 import com.screentrace.app.contract.UsageCalculator
 import com.screentrace.app.contract.UsageRepository
+import com.screentrace.app.data.prefs.AppLanguage
+import com.screentrace.app.data.prefs.AppLocale
 import com.screentrace.app.uikit.AppBreakdownMath
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -61,46 +64,57 @@ class LocalAssistantEngine(
         val categoryLabel: String
     )
 
-    suspend fun answer(question: String, dailyGoalMin: Int?): LocalAnswer {
+    suspend fun answer(
+        question: String,
+        dailyGoalMin: Int?,
+        language: AppLanguage = AppLanguage.ZH_CN
+    ): LocalAnswer {
+        val en = language.isEnglish()
         val normalized = question.trim()
         val today = todayProvider()
         if (normalized.isEmpty()) {
             return answerTotalUsage(
-                window = parseWindow("", today, defaultRangeDays = null),
-                dailyGoalMin = dailyGoalMin
+                window = parseWindow("", today, defaultRangeDays = null, en = en),
+                dailyGoalMin = dailyGoalMin,
+                en = en
             )
         }
         val lower = normalized.lowercase()
 
         return when {
             containsAny(lower, GOAL_KEYWORDS) -> {
-                val window = parseWindow(lower, today, defaultRangeDays = null)
-                answerGoalProgress(window, dailyGoalMin)
+                val window = parseWindow(lower, today, defaultRangeDays = null, en = en)
+                answerGoalProgress(window, dailyGoalMin, en)
             }
             containsAny(lower, NIGHT_KEYWORDS) -> {
-                val window = parseWindow(lower, today, defaultRangeDays = 7)
-                answerNightUsage(window)
+                val window = parseWindow(lower, today, defaultRangeDays = 7, en = en)
+                answerNightUsage(window, en)
             }
             containsAny(lower, UNLOCK_NOTIF_KEYWORDS) -> {
-                val window = parseWindow(lower, today, defaultRangeDays = null)
-                answerUnlockAndNotification(window, lower)
+                val window = parseWindow(lower, today, defaultRangeDays = null, en = en)
+                answerUnlockAndNotification(window, lower, en)
             }
             else -> {
-                val window = parseWindow(lower, today, defaultRangeDays = null)
+                val window = parseWindow(lower, today, defaultRangeDays = null, en = en)
                 val specificApp = findMentionedApp(lower, window.selection)
                 when {
                     specificApp != null && !containsAny(lower, BREAKDOWN_ONLY_KEYWORDS) ->
-                        answerSpecificApp(window, specificApp)
+                        answerSpecificApp(window, specificApp, en)
                     containsAny(lower, BREAKDOWN_KEYWORDS) ->
-                        answerAppBreakdown(window)
+                        answerAppBreakdown(window, en)
                     containsAny(lower, TREND_KEYWORDS) ->
-                        answerWeekTrend(parseWindow(lower, today, defaultRangeDays = 7))
+                        answerWeekTrend(parseWindow(lower, today, defaultRangeDays = 7, en = en), en)
                     containsAny(lower, TOTAL_KEYWORDS) || (window.explicitWindow && normalized.length <= 12) ->
-                        answerTotalUsage(window, dailyGoalMin)
+                        answerTotalUsage(window, dailyGoalMin, en)
                     else -> LocalAnswer(
                         intent = LocalIntent.UNSUPPORTED,
-                        text = "当前为「本机问答 · 不联网」模式，主要支持查询使用时长、每日目标、Top 应用与分类、指定应用时长、解锁/通知次数以及夜间熬夜情况。\n\n" +
-                            "这个问题需要结合语境做综合解读：你可以在设置中接入自己的 AI 接口开启联网回答，或先复制脱敏后的屏幕数据到常用 AI 查看。",
+                        text = if (en) {
+                            "You're currently in **On-device · Offline** mode, which supports screen time totals, daily goals, top apps & categories, specific app usage, unlocks/notifications, and late-night trends.\n\n" +
+                                "This question needs broader context: connect your own AI API in Settings for online answers, or copy your anonymized usage snapshot to another AI."
+                        } else {
+                            "当前为「本机问答 · 不联网」模式，主要支持查询使用时长、每日目标、Top 应用与分类、指定应用时长、解锁/通知次数以及夜间熬夜情况。\n\n" +
+                                "这个问题需要结合语境做综合解读：你可以在设置中接入自己的 AI 接口开启联网回答，或先复制脱敏后的屏幕数据到常用 AI 查看。"
+                        },
                         suggestOnlineAi = true
                     )
                 }
@@ -110,12 +124,14 @@ class LocalAssistantEngine(
 
     private suspend fun answerTotalUsage(
         window: QueryWindow,
-        dailyGoalMin: Int?
+        dailyGoalMin: Int?,
+        en: Boolean
     ): LocalAnswer {
         if (!repository.hasDataIn(window.selection)) {
             return LocalAnswer(
                 intent = LocalIntent.TOTAL_USAGE,
-                text = "${window.label}暂无屏幕使用记录。"
+                text = if (en) "No screen time records for ${window.label.lowercase()}."
+                else "${window.label}暂无屏幕使用记录。"
             )
         }
         val summary = repository.summary(window.selection)
@@ -125,36 +141,68 @@ class LocalAssistantEngine(
         val apps = reconciledApps(window.selection, summary.totalScreenUnlockMin).take(3)
         val isSingleDay = window.selection is DateSelection.Day
         val compare = UsageCalculator.compare(summary, previous, single = isSingleDay)
+        val totalText = fmtDur(summary.totalScreenUnlockMin, en)
 
         val sb = StringBuilder()
-        sb.append("**${window.label}累计亮屏 ${UsageCalculator.formatDuration(summary.totalScreenUnlockMin)}**")
-        if (!isSingleDay) {
-            sb.append("（有记录 ${summary.recordedDays}/${summary.totalDays} 天")
-            summary.averageScreenUnlockMin?.let { avg ->
-                sb.append("，完整日日均 ${UsageCalculator.formatDuration(avg)}")
+        if (en) {
+            sb.append("**${window.label} screen time: $totalText**")
+            if (!isSingleDay) {
+                sb.append(" (${summary.recordedDays}/${summary.totalDays} days recorded")
+                summary.averageScreenUnlockMin?.let { avg ->
+                    sb.append(", full-day avg ${fmtDur(avg, true)}")
+                }
+                sb.append(")")
             }
-            sb.append("）")
-        }
-        if (compare.text != "暂无上一周期数据") {
-            sb.append("，${compare.text}")
-        }
-        sb.append("。")
+            val cmp = fmtCompare(compare, true)
+            if (cmp != null) sb.append(", $cmp")
+            sb.append(".")
 
-        if (isSingleDay && window.selection.startDate == todayProvider() && dailyGoalMin != null && dailyGoalMin > 0) {
-            val delta = dailyGoalMin - summary.totalScreenUnlockMin
-            sb.append("\n\n")
-            if (delta >= 0) {
-                sb.append("距离今日目标（${UsageCalculator.formatDuration(dailyGoalMin)}）还剩 **${UsageCalculator.formatDuration(delta)}**。")
-            } else {
-                sb.append("已超出今日目标（${UsageCalculator.formatDuration(dailyGoalMin)}）**${UsageCalculator.formatDuration(-delta)}**。")
+            if (isSingleDay && window.selection.startDate == todayProvider() && dailyGoalMin != null && dailyGoalMin > 0) {
+                val delta = dailyGoalMin - summary.totalScreenUnlockMin
+                sb.append("\n\n")
+                if (delta >= 0) {
+                    sb.append("**${fmtDur(delta, true)}** remaining toward today's goal (${fmtDur(dailyGoalMin, true)}).")
+                } else {
+                    sb.append("**${fmtDur(-delta, true)}** over today's goal (${fmtDur(dailyGoalMin, true)}).")
+                }
             }
-        }
 
-        if (apps.isNotEmpty()) {
-            val topDesc = apps.joinToString("、") {
-                "${it.name}（${UsageCalculator.formatDuration(it.minutes)}）"
+            if (apps.isNotEmpty()) {
+                val topDesc = apps.joinToString(", ") {
+                    "${it.name} (${fmtDur(it.minutes, true)})"
+                }
+                sb.append("\n\nTop apps: $topDesc.")
             }
-            sb.append("\n\n主要使用应用：$topDesc。")
+        } else {
+            sb.append("**${window.label}累计亮屏 $totalText**")
+            if (!isSingleDay) {
+                sb.append("（有记录 ${summary.recordedDays}/${summary.totalDays} 天")
+                summary.averageScreenUnlockMin?.let { avg ->
+                    sb.append("，完整日日均 ${fmtDur(avg, false)}")
+                }
+                sb.append("）")
+            }
+            if (compare.text != "暂无上一周期数据") {
+                sb.append("，${compare.text}")
+            }
+            sb.append("。")
+
+            if (isSingleDay && window.selection.startDate == todayProvider() && dailyGoalMin != null && dailyGoalMin > 0) {
+                val delta = dailyGoalMin - summary.totalScreenUnlockMin
+                sb.append("\n\n")
+                if (delta >= 0) {
+                    sb.append("距离今日目标（${fmtDur(dailyGoalMin, false)}）还剩 **${fmtDur(delta, false)}**。")
+                } else {
+                    sb.append("已超出今日目标（${fmtDur(dailyGoalMin, false)}）**${fmtDur(-delta, false)}**。")
+                }
+            }
+
+            if (apps.isNotEmpty()) {
+                val topDesc = apps.joinToString("、") {
+                    "${it.name}（${fmtDur(it.minutes, false)}）"
+                }
+                sb.append("\n\n主要使用应用：$topDesc。")
+            }
         }
 
         return LocalAnswer(
@@ -166,12 +214,17 @@ class LocalAssistantEngine(
 
     private suspend fun answerGoalProgress(
         window: QueryWindow,
-        dailyGoalMin: Int?
+        dailyGoalMin: Int?,
+        en: Boolean
     ): LocalAnswer {
         if (dailyGoalMin == null || dailyGoalMin <= 0) {
             return LocalAnswer(
                 intent = LocalIntent.GOAL_PROGRESS,
-                text = "你还没有设置有效的每日使用目标，可在「设置 → 目标与采集」中设定每日时长上限。"
+                text = if (en) {
+                    "You haven't set a daily screen time goal yet. Set one in Settings → Goals & Data."
+                } else {
+                    "你还没有设置有效的每日使用目标，可在「设置 → 目标与采集」中设定每日时长上限。"
+                }
             )
         }
         val today = todayProvider()
@@ -180,33 +233,49 @@ class LocalAssistantEngine(
         } else {
             DateSelection.Day(today)
         }
-        val targetLabel = if (targetSelection.startDate == today) "今天" else window.label
+        val targetLabel = if (targetSelection.startDate == today) {
+            if (en) "Today" else "今天"
+        } else {
+            window.label
+        }
         val summary = repository.summary(targetSelection)
         if (!summary.hasAnyRecord && !repository.hasDataIn(targetSelection)) {
             return LocalAnswer(
                 intent = LocalIntent.GOAL_PROGRESS,
-                text = "${targetLabel}暂无使用记录，每日目标为 **${UsageCalculator.formatDuration(dailyGoalMin)}**。"
+                text = if (en) {
+                    "No usage records for ${targetLabel.lowercase()}. Daily goal: **${fmtDur(dailyGoalMin, true)}**."
+                } else {
+                    "${targetLabel}暂无使用记录，每日目标为 **${fmtDur(dailyGoalMin, false)}**。"
+                }
             )
         }
         val used = summary.totalScreenUnlockMin
         val pct = (used * 100 / dailyGoalMin).coerceAtLeast(0)
         val delta = dailyGoalMin - used
-        val statusText = if (delta >= 0) {
-            "还剩 **${UsageCalculator.formatDuration(delta)}** 可用"
+        val text = if (en) {
+            val statusText = if (delta >= 0) {
+                "**${fmtDur(delta, true)}** remaining"
+            } else {
+                "**${fmtDur(-delta, true)}** over your goal"
+            }
+            "Used **${fmtDur(used, true)}** ($targetLabel) — **$pct%** of your ${fmtDur(dailyGoalMin, true)} daily goal, $statusText."
         } else {
-            "已超出目标 **${UsageCalculator.formatDuration(-delta)}**"
+            val statusText = if (delta >= 0) {
+                "还剩 **${fmtDur(delta, false)}** 可用"
+            } else {
+                "已超出目标 **${fmtDur(-delta, false)}**"
+            }
+            "${targetLabel}已使用 **${fmtDur(used, false)}**，占每日目标（${fmtDur(dailyGoalMin, false)}）的 **$pct%**，$statusText。"
         }
-        return LocalAnswer(
-            intent = LocalIntent.GOAL_PROGRESS,
-            text = "${targetLabel}已使用 **${UsageCalculator.formatDuration(used)}**，占每日目标（${UsageCalculator.formatDuration(dailyGoalMin)}）的 **$pct%**，$statusText。"
-        )
+        return LocalAnswer(intent = LocalIntent.GOAL_PROGRESS, text = text)
     }
 
-    private suspend fun answerAppBreakdown(window: QueryWindow): LocalAnswer {
+    private suspend fun answerAppBreakdown(window: QueryWindow, en: Boolean): LocalAnswer {
         if (!repository.hasDataIn(window.selection)) {
             return LocalAnswer(
                 intent = LocalIntent.APP_BREAKDOWN,
-                text = "${window.label}暂无应用使用明细记录。"
+                text = if (en) "No app usage details for ${window.label.lowercase()}."
+                else "${window.label}暂无应用使用明细记录。"
             )
         }
         val summary = repository.summary(window.selection)
@@ -214,29 +283,52 @@ class LocalAssistantEngine(
         if (ranking.isEmpty()) {
             return LocalAnswer(
                 intent = LocalIntent.APP_BREAKDOWN,
-                text = "${window.label}有基础汇总（${UsageCalculator.formatDuration(summary.totalScreenUnlockMin)}），但暂无分应用使用排行。"
+                text = if (en) {
+                    "${window.label} has total screen time (${fmtDur(summary.totalScreenUnlockMin, true)}), but no per-app ranking yet."
+                } else {
+                    "${window.label}有基础汇总（${fmtDur(summary.totalScreenUnlockMin, false)}），但暂无分应用使用排行。"
+                }
             )
         }
         val denom = summary.totalScreenUnlockMin.takeIf { it > 0 }
             ?: ranking.sumOf { it.minutes }.coerceAtLeast(1)
 
         val sb = StringBuilder()
-        sb.append("**${window.label}时间分布（Top ${minOf(5, ranking.size)}）**\n")
-        ranking.take(5).forEachIndexed { idx, app ->
-            val pct = (app.minutes * 100 / denom).coerceAtLeast(0)
-            sb.append("${idx + 1}. **${app.name}** · ${UsageCalculator.formatDuration(app.minutes)}（$pct%，${app.categoryLabel}）\n")
-        }
-
-        val catTotals = LinkedHashMap<String, Int>()
-        ranking.forEach { app ->
-            catTotals[app.categoryLabel] = (catTotals[app.categoryLabel] ?: 0) + app.minutes
-        }
-        val catLine = catTotals.entries
-            .sortedByDescending { it.value }
-            .take(3)
-            .joinToString("、") { (cat, mins) -> "$cat ${UsageCalculator.formatDuration(mins)}" }
-        if (catLine.isNotEmpty()) {
-            sb.append("\n主要分类：$catLine。")
+        if (en) {
+            sb.append("**${window.label} breakdown (Top ${minOf(5, ranking.size)})**\n")
+            ranking.take(5).forEachIndexed { idx, app ->
+                val pct = (app.minutes * 100 / denom).coerceAtLeast(0)
+                sb.append("${idx + 1}. **${app.name}** · ${fmtDur(app.minutes, true)} ($pct%, ${fmtCategory(app.categoryLabel, true)})\n")
+            }
+            val catTotals = LinkedHashMap<String, Int>()
+            ranking.forEach { app ->
+                val cat = fmtCategory(app.categoryLabel, true)
+                catTotals[cat] = (catTotals[cat] ?: 0) + app.minutes
+            }
+            val catLine = catTotals.entries
+                .sortedByDescending { it.value }
+                .take(3)
+                .joinToString(", ") { (cat, mins) -> "$cat ${fmtDur(mins, true)}" }
+            if (catLine.isNotEmpty()) {
+                sb.append("\nTop categories: $catLine.")
+            }
+        } else {
+            sb.append("**${window.label}时间分布（Top ${minOf(5, ranking.size)}）**\n")
+            ranking.take(5).forEachIndexed { idx, app ->
+                val pct = (app.minutes * 100 / denom).coerceAtLeast(0)
+                sb.append("${idx + 1}. **${app.name}** · ${fmtDur(app.minutes, false)}（$pct%，${app.categoryLabel}）\n")
+            }
+            val catTotals = LinkedHashMap<String, Int>()
+            ranking.forEach { app ->
+                catTotals[app.categoryLabel] = (catTotals[app.categoryLabel] ?: 0) + app.minutes
+            }
+            val catLine = catTotals.entries
+                .sortedByDescending { it.value }
+                .take(3)
+                .joinToString("、") { (cat, mins) -> "$cat ${fmtDur(mins, false)}" }
+            if (catLine.isNotEmpty()) {
+                sb.append("\n主要分类：$catLine。")
+            }
         }
 
         return LocalAnswer(
@@ -248,12 +340,14 @@ class LocalAssistantEngine(
 
     private suspend fun answerSpecificApp(
         window: QueryWindow,
-        candidate: CandidateApp
+        candidate: CandidateApp,
+        en: Boolean
     ): LocalAnswer {
         if (!repository.hasDataIn(window.selection)) {
             return LocalAnswer(
                 intent = LocalIntent.SPECIFIC_APP,
-                text = "${window.label}暂无使用记录。"
+                text = if (en) "No usage records for ${window.label.lowercase()}."
+                else "${window.label}暂无使用记录。"
             )
         }
         val summary = repository.summary(window.selection)
@@ -263,17 +357,24 @@ class LocalAssistantEngine(
         if (matched == null || matched.minutes <= 0) {
             return LocalAnswer(
                 intent = LocalIntent.SPECIFIC_APP,
-                text = "${window.label}没有记录到「${candidate.name}」的使用时长。",
+                text = if (en) "No usage recorded for **${candidate.name}** (${window.label.lowercase()})."
+                else "${window.label}没有记录到「${candidate.name}」的使用时长。",
                 highlightedApps = listOf(AssistantAppChip(candidate.pkg, candidate.name, 0))
             )
         }
         val denom = summary.totalScreenUnlockMin.takeIf { it > 0 }
             ?: ranking.sumOf { it.minutes }.coerceAtLeast(1)
         val pct = (matched.minutes * 100 / denom).coerceAtLeast(0)
-        val launchPart = if (matched.launches > 0) "，启动 **${matched.launches}** 次" else ""
+        val text = if (en) {
+            val launchPart = if (matched.launches > 0) ", **${matched.launches}** launches" else ""
+            "**${matched.name}** (${fmtCategory(matched.categoryLabel, true)}, ${window.label.lowercase()}): **${fmtDur(matched.minutes, true)}**, **$pct%** of total$launchPart."
+        } else {
+            val launchPart = if (matched.launches > 0) "，启动 **${matched.launches}** 次" else ""
+            "${window.label}「**${matched.name}**」（${matched.categoryLabel}）累计使用 **${fmtDur(matched.minutes, false)}**，占同期总时长的 **$pct%**$launchPart。"
+        }
         return LocalAnswer(
             intent = LocalIntent.SPECIFIC_APP,
-            text = "${window.label}「**${matched.name}**」（${matched.categoryLabel}）累计使用 **${UsageCalculator.formatDuration(matched.minutes)}**，占同期总时长的 **$pct%**$launchPart。",
+            text = text,
             highlightedApps = listOf(AssistantAppChip(matched.pkg, matched.name, matched.minutes))
         )
     }
@@ -285,7 +386,8 @@ class LocalAssistantEngine(
 
     private suspend fun answerUnlockAndNotification(
         window: QueryWindow,
-        lowerQuestion: String
+        lowerQuestion: String,
+        en: Boolean
     ): LocalAnswer {
         val askUnlock = containsAny(lowerQuestion, UNLOCK_ONLY_KEYWORDS)
         val askNotif = containsAny(lowerQuestion, NOTIF_ONLY_KEYWORDS)
@@ -300,7 +402,16 @@ class LocalAssistantEngine(
 
         if (unlockDetail != null) {
             if (!unlockDetail.hasEventSource) {
-                parts += "解锁次数：暂无解锁事件记录（当前数据源未记录锁屏/解锁事件）"
+                parts += if (en) "Unlocks: no unlock event source recorded"
+                else "解锁次数：暂无解锁事件记录（当前数据源未记录锁屏/解锁事件）"
+            } else if (en) {
+                val extra = buildString {
+                    unlockDetail.dailyAverage?.let { avg -> append(", avg $avg/day") }
+                    unlockDetail.peakHour?.let { hr ->
+                        append(", peak ${hr.toString().padStart(2, '0')}:00")
+                    }
+                }
+                parts += "Screen unlocks: **${unlockDetail.total}**$extra"
             } else {
                 val extra = buildString {
                     unlockDetail.dailyAverage?.let { avg -> append("，日均 $avg 次") }
@@ -314,7 +425,23 @@ class LocalAssistantEngine(
 
         if (notifDetail != null) {
             if (!notifDetail.hasEventSource) {
-                parts += "通知打扰：暂无通知事件记录（当前数据源未记录系统通知事件）"
+                parts += if (en) "Notifications: no notification event source recorded"
+                else "通知打扰：暂无通知事件记录（当前数据源未记录系统通知事件）"
+            } else if (en) {
+                val counts = notifDetail.notification
+                val seenText = if (counts != null) " (${counts.seen} seen)" else ""
+                val topNotifText = if (notifDetail.appRanking.isNotEmpty()) {
+                    val topNames = notifDetail.appRanking.take(3).joinToString(", ") {
+                        "${it.name} ${it.interruptions}"
+                    }
+                    ", mainly from $topNames"
+                } else {
+                    ""
+                }
+                parts += "Notifications: **${notifDetail.total}**$seenText$topNotifText"
+                notifDetail.appRanking.take(3).forEach { item ->
+                    chips += AssistantAppChip(item.pkg, item.name, 0)
+                }
             } else {
                 val counts = notifDetail.notification
                 val seenText = if (counts != null) "（已查看 ${counts.seen} 次）" else ""
@@ -334,7 +461,10 @@ class LocalAssistantEngine(
         }
 
         val text = if (parts.isEmpty()) {
-            "${window.label}暂无解锁与通知事件记录。"
+            if (en) "No unlock or notification records for ${window.label.lowercase()}."
+            else "${window.label}暂无解锁与通知事件记录。"
+        } else if (en) {
+            "**${window.label} unlocks & notifications**\n" + parts.joinToString("\n") { "- $it" }
         } else {
             "**${window.label}互动情况**\n" + parts.joinToString("\n") { "- $it" }
         }
@@ -345,11 +475,12 @@ class LocalAssistantEngine(
         )
     }
 
-    private suspend fun answerNightUsage(window: QueryWindow): LocalAnswer {
+    private suspend fun answerNightUsage(window: QueryWindow, en: Boolean): LocalAnswer {
         if (!repository.hasDataIn(window.selection)) {
             return LocalAnswer(
                 intent = LocalIntent.NIGHT_USAGE,
-                text = "${window.label}暂无使用记录，无法分析夜间熬夜情况。"
+                text = if (en) "No usage records for ${window.label.lowercase()} to analyze late-night usage."
+                else "${window.label}暂无使用记录，无法分析夜间熬夜情况。"
             )
         }
         val dates = enumerateDates(window.selection)
@@ -389,36 +520,47 @@ class LocalAssistantEngine(
         if (totalHourlyMinutes == 0) {
             return LocalAnswer(
                 intent = LocalIntent.NIGHT_USAGE,
-                text = "${window.label}暂无逐小时分布记录，无法统计夜间（23:00–05:00）熬夜情况。"
+                text = if (en) "No hourly breakdown for ${window.label.lowercase()} to analyze late-night (23:00–05:00) usage."
+                else "${window.label}暂无逐小时分布记录，无法统计夜间（23:00–05:00）熬夜情况。"
             )
         }
         if (nightMinutes == 0) {
             return LocalAnswer(
                 intent = LocalIntent.NIGHT_USAGE,
-                text = "${window.label}在夜间（23:00–05:00）暂未记录到亮屏使用，整体作息很规律。"
+                text = if (en) "No late-night (23:00–05:00) screen time recorded for ${window.label.lowercase()}."
+                else "${window.label}在夜间（23:00–05:00）暂未记录到亮屏使用，整体作息很规律。"
             )
         }
 
         val sb = StringBuilder()
-        sb.append("${window.label}夜间（23:00–05:00）共有 **$nightActiveDays** 天存在亮屏，累计 **${UsageCalculator.formatDuration(nightMinutes)}**。")
-        peakNightDate?.let { d ->
-            sb.append("\n- 夜间使用最久：${d.format(MONTH_DAY)}（${PeriodSummaryCalculator.weekdayLabel(d)}）${UsageCalculator.formatDuration(peakNightMinutes)}")
+        if (en) {
+            sb.append("Late-night (23:00–05:00) usage in ${window.label.lowercase()}: **$nightActiveDays** active days, total **${fmtDur(nightMinutes, true)}**.")
+            peakNightDate?.let { d ->
+                sb.append("\n- Longest night: ${fmtMonthDay(d, true)} (${fmtWeekday(d, true)}) ${fmtDur(peakNightMinutes, true)}")
+            }
+            if (latestNightDate != null && latestNightHour != null) {
+                val hStr = latestNightHour!!.toString().padStart(2, '0')
+                sb.append("\n- Latest active hour: ${fmtMonthDay(latestNightDate!!, true)} $hStr:00")
+            }
+        } else {
+            sb.append("${window.label}夜间（23:00–05:00）共有 **$nightActiveDays** 天存在亮屏，累计 **${fmtDur(nightMinutes, false)}**。")
+            peakNightDate?.let { d ->
+                sb.append("\n- 夜间使用最久：${fmtMonthDay(d, false)}（${fmtWeekday(d, false)}）${fmtDur(peakNightMinutes, false)}")
+            }
+            if (latestNightDate != null && latestNightHour != null) {
+                val hStr = latestNightHour!!.toString().padStart(2, '0')
+                sb.append("\n- 最晚活跃时段：${fmtMonthDay(latestNightDate!!, false)} $hStr:00 档")
+            }
         }
-        if (latestNightDate != null && latestNightHour != null) {
-            val hStr = latestNightHour!!.toString().padStart(2, '0')
-            sb.append("\n- 最晚活跃时段：${latestNightDate!!.format(MONTH_DAY)} $hStr:00 档")
-        }
-        return LocalAnswer(
-            intent = LocalIntent.NIGHT_USAGE,
-            text = sb.toString()
-        )
+        return LocalAnswer(intent = LocalIntent.NIGHT_USAGE, text = sb.toString())
     }
 
-    private suspend fun answerWeekTrend(window: QueryWindow): LocalAnswer {
+    private suspend fun answerWeekTrend(window: QueryWindow, en: Boolean): LocalAnswer {
         if (!repository.hasDataIn(window.selection)) {
             return LocalAnswer(
                 intent = LocalIntent.WEEK_TREND,
-                text = "${window.label}暂无趋势数据。"
+                text = if (en) "No trend data for ${window.label.lowercase()}."
+                else "${window.label}暂无趋势数据。"
             )
         }
         val summary = repository.summary(window.selection)
@@ -429,29 +571,98 @@ class LocalAssistantEngine(
         val compare = UsageCalculator.compare(summary, previous, single = false)
 
         val sb = StringBuilder()
-        sb.append("**${window.label}使用趋势**\n")
-        sb.append("- 累计 **${UsageCalculator.formatDuration(summary.totalScreenUnlockMin)}**（有记录 ${summary.recordedDays}/${summary.totalDays} 天")
-        summary.averageScreenUnlockMin?.let { avg ->
-            sb.append("，完整日日均 ${UsageCalculator.formatDuration(avg)}")
-        }
-        sb.append("）")
-        if (compare.text != "暂无上一周期数据") {
-            sb.append("，${compare.text}")
-        }
-        if (trend.isNotEmpty()) {
-            val maxDay = trend.maxByOrNull { it.minutes }
-            val minDay = trend.minByOrNull { it.minutes }
-            if (maxDay != null) {
-                sb.append("\n- 最久一天：${maxDay.date.format(MONTH_DAY)}（${PeriodSummaryCalculator.weekdayLabel(maxDay.date)}）${UsageCalculator.formatDuration(maxDay.minutes)}")
+        if (en) {
+            sb.append("**${window.label} trend**\n")
+            sb.append("- Total **${fmtDur(summary.totalScreenUnlockMin, true)}** (${summary.recordedDays}/${summary.totalDays} days recorded")
+            summary.averageScreenUnlockMin?.let { avg ->
+                sb.append(", full-day avg ${fmtDur(avg, true)}")
             }
-            if (minDay != null && minDay.date != maxDay?.date) {
-                sb.append("\n- 最少一天：${minDay.date.format(MONTH_DAY)}（${PeriodSummaryCalculator.weekdayLabel(minDay.date)}）${UsageCalculator.formatDuration(minDay.minutes)}")
+            sb.append(")")
+            val cmp = fmtCompare(compare, true)
+            if (cmp != null) sb.append(", $cmp")
+            if (trend.isNotEmpty()) {
+                val maxDay = trend.maxByOrNull { it.minutes }
+                val minDay = trend.minByOrNull { it.minutes }
+                if (maxDay != null) {
+                    sb.append("\n- Highest day: ${fmtMonthDay(maxDay.date, true)} (${fmtWeekday(maxDay.date, true)}) ${fmtDur(maxDay.minutes, true)}")
+                }
+                if (minDay != null && minDay.date != maxDay?.date) {
+                    sb.append("\n- Lowest day: ${fmtMonthDay(minDay.date, true)} (${fmtWeekday(minDay.date, true)}) ${fmtDur(minDay.minutes, true)}")
+                }
+            }
+        } else {
+            sb.append("**${window.label}使用趋势**\n")
+            sb.append("- 累计 **${fmtDur(summary.totalScreenUnlockMin, false)}**（有记录 ${summary.recordedDays}/${summary.totalDays} 天")
+            summary.averageScreenUnlockMin?.let { avg ->
+                sb.append("，完整日日均 ${fmtDur(avg, false)}")
+            }
+            sb.append("）")
+            if (compare.text != "暂无上一周期数据") {
+                sb.append("，${compare.text}")
+            }
+            if (trend.isNotEmpty()) {
+                val maxDay = trend.maxByOrNull { it.minutes }
+                val minDay = trend.minByOrNull { it.minutes }
+                if (maxDay != null) {
+                    sb.append("\n- 最久一天：${fmtMonthDay(maxDay.date, false)}（${fmtWeekday(maxDay.date, false)}）${fmtDur(maxDay.minutes, false)}")
+                }
+                if (minDay != null && minDay.date != maxDay?.date) {
+                    sb.append("\n- 最少一天：${fmtMonthDay(minDay.date, false)}（${fmtWeekday(minDay.date, false)}）${fmtDur(minDay.minutes, false)}")
+                }
             }
         }
-        return LocalAnswer(
-            intent = LocalIntent.WEEK_TREND,
-            text = sb.toString()
-        )
+        return LocalAnswer(intent = LocalIntent.WEEK_TREND, text = sb.toString())
+    }
+
+    private fun fmtDur(minutes: Int, en: Boolean): String =
+        if (en) AppLocale.formatDuration(minutes, AppLanguage.EN)
+        else UsageCalculator.formatDuration(minutes)
+
+    private fun fmtMonthDay(date: LocalDate, en: Boolean): String =
+        if (en) AppLocale.formatMonthDay(date, AppLanguage.EN)
+        else date.format(MONTH_DAY)
+
+    private fun fmtWeekday(date: LocalDate, en: Boolean): String =
+        if (en) AppLocale.formatWeekdayShort(date.dayOfWeek, AppLanguage.EN)
+        else PeriodSummaryCalculator.weekdayLabel(date)
+
+    private fun fmtCategory(raw: String, en: Boolean): String {
+        if (!en) return raw
+        return when (AppCategory.entries.firstOrNull { it.label == raw }) {
+            AppCategory.VIDEO -> "Video"
+            AppCategory.SOCIAL -> "Social"
+            AppCategory.AI -> "AI"
+            AppCategory.TOOLS -> "Tools"
+            AppCategory.GAME -> "Games"
+            AppCategory.SHOPPING -> "Shopping"
+            AppCategory.OTHER -> "Other"
+            null -> raw
+        }
+    }
+
+    private fun fmtCompare(compare: UsageCalculator.CompareInfo, en: Boolean): String? {
+        val raw = compare.text
+        if (raw == "暂无上一周期数据" || raw.contains("暂无")) return null
+        if (!en) return raw
+        if (raw.contains("持平")) return "same as previous period"
+        val translated = raw
+            .replace("较昨日增加 ", "+")
+            .replace("较昨日减少 ", "-")
+            .replace("较上一区间日均增加 ", "+")
+            .replace("较上一区间日均减少 ", "-")
+            .replace("较上一区间增加 ", "+")
+            .replace("较上一区间减少 ", "-")
+            .replace("较上周日均增加 ", "+")
+            .replace("较上周日均减少 ", "-")
+            .replace("较上月日均增加 ", "+")
+            .replace("较上月日均减少 ", "-")
+            .replace("较上年日均增加 ", "+")
+            .replace("较上年日均减少 ", "-")
+            .replace("小时", "h ")
+            .replace("分钟", "m")
+            .replace("分", "m")
+            .trim()
+        return "$translated vs previous"
     }
 
     private suspend fun findMentionedApp(
@@ -489,40 +700,43 @@ class LocalAssistantEngine(
     private fun parseWindow(
         lowerQuestion: String,
         today: LocalDate,
-        defaultRangeDays: Int?
+        defaultRangeDays: Int?,
+        en: Boolean
     ): QueryWindow {
         return when {
-            lowerQuestion.contains("前天") -> {
+            lowerQuestion.contains("前天") || lowerQuestion.contains("day before yesterday") || lowerQuestion.contains("2 days ago") -> {
                 val d = today.minusDays(2)
-                QueryWindow("前天（${d.format(MONTH_DAY)}）", DateSelection.Day(d), DateSelection.Day(d.minusDays(1)), true)
+                val label = if (en) "2 days ago (${fmtMonthDay(d, true)})" else "前天（${d.format(MONTH_DAY)}）"
+                QueryWindow(label, DateSelection.Day(d), DateSelection.Day(d.minusDays(1)), true)
             }
             lowerQuestion.contains("昨天") || lowerQuestion.contains("昨日") || lowerQuestion.contains("yesterday") -> {
                 val d = today.minusDays(1)
-                QueryWindow("昨天（${d.format(MONTH_DAY)}）", DateSelection.Day(d), DateSelection.Day(d.minusDays(1)), true)
+                val label = if (en) "Yesterday (${fmtMonthDay(d, true)})" else "昨天（${d.format(MONTH_DAY)}）"
+                QueryWindow(label, DateSelection.Day(d), DateSelection.Day(d.minusDays(1)), true)
             }
             lowerQuestion.contains("今天") || lowerQuestion.contains("今日") || lowerQuestion.contains("today") -> {
-                QueryWindow("今天", DateSelection.Day(today), DateSelection.Day(today.minusDays(1)), true)
+                QueryWindow(if (en) "Today" else "今天", DateSelection.Day(today), DateSelection.Day(today.minusDays(1)), true)
             }
             lowerQuestion.contains("上周") || lowerQuestion.contains("last week") -> {
                 val mon = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).minusWeeks(1)
                 val sun = mon.plusDays(6)
-                QueryWindow("上周", DateSelection.Range(mon, sun), DateSelection.Range(mon.minusWeeks(1), sun.minusWeeks(1)), true)
+                QueryWindow(if (en) "Last week" else "上周", DateSelection.Range(mon, sun), DateSelection.Range(mon.minusWeeks(1), sun.minusWeeks(1)), true)
             }
             lowerQuestion.contains("本周") || lowerQuestion.contains("这周") || lowerQuestion.contains("this week") -> {
                 val mon = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
                 val prevMon = mon.minusWeeks(1)
                 val prevEnd = today.minusWeeks(1)
-                QueryWindow("本周", DateSelection.Range(mon, today), DateSelection.Range(prevMon, prevEnd), true)
+                QueryWindow(if (en) "This week" else "本周", DateSelection.Range(mon, today), DateSelection.Range(prevMon, prevEnd), true)
             }
             containsAny(lowerQuestion, LAST_7_DAYS_KEYWORDS) -> {
                 val start = today.minusDays(6)
-                QueryWindow("近 7 天", DateSelection.Range(start, today), DateSelection.Range(start.minusDays(7), start.minusDays(1)), true)
+                QueryWindow(if (en) "Last 7 days" else "近 7 天", DateSelection.Range(start, today), DateSelection.Range(start.minusDays(7), start.minusDays(1)), true)
             }
             lowerQuestion.contains("上月") || lowerQuestion.contains("上个月") || lowerQuestion.contains("last month") -> {
                 val prevYm = YearMonth.from(today).minusMonths(1)
                 val prevPrevYm = prevYm.minusMonths(1)
                 QueryWindow(
-                    "上月",
+                    if (en) "Last month" else "上月",
                     DateSelection.Range(prevYm.atDay(1), prevYm.atEndOfMonth()),
                     DateSelection.Range(prevPrevYm.atDay(1), prevPrevYm.atEndOfMonth()),
                     true
@@ -534,7 +748,7 @@ class LocalAssistantEngine(
                 val daySpan = today.dayOfMonth
                 val prevEndDay = minOf(daySpan, prevYm.lengthOfMonth())
                 QueryWindow(
-                    "本月",
+                    if (en) "This month" else "本月",
                     DateSelection.Range(ym.atDay(1), today),
                     DateSelection.Range(prevYm.atDay(1), prevYm.atDay(prevEndDay)),
                     true
@@ -545,7 +759,7 @@ class LocalAssistantEngine(
                 val prevStart = yearStart.minusYears(1)
                 val prevEnd = minOf(today.minusYears(1), prevStart.withDayOfYear(prevStart.lengthOfYear()))
                 QueryWindow(
-                    "本年",
+                    if (en) "This year" else "本年",
                     DateSelection.Range(yearStart, today),
                     DateSelection.Range(prevStart, prevEnd),
                     true
@@ -553,18 +767,18 @@ class LocalAssistantEngine(
             }
             containsAny(lowerQuestion, LAST_30_DAYS_KEYWORDS) -> {
                 val start = today.minusDays(29)
-                QueryWindow("近 30 天", DateSelection.Range(start, today), DateSelection.Range(start.minusDays(30), start.minusDays(1)), true)
+                QueryWindow(if (en) "Last 30 days" else "近 30 天", DateSelection.Range(start, today), DateSelection.Range(start.minusDays(30), start.minusDays(1)), true)
             }
             defaultRangeDays != null && defaultRangeDays > 1 -> {
                 val start = today.minusDays(defaultRangeDays.toLong() - 1)
                 QueryWindow(
-                    "近 $defaultRangeDays 天",
+                    if (en) "Last $defaultRangeDays days" else "近 $defaultRangeDays 天",
                     DateSelection.Range(start, today),
                     DateSelection.Range(start.minusDays(defaultRangeDays.toLong()), start.minusDays(1)),
                     false
                 )
             }
-            else -> QueryWindow("今天", DateSelection.Day(today), DateSelection.Day(today.minusDays(1)), false)
+            else -> QueryWindow(if (en) "Today" else "今天", DateSelection.Day(today), DateSelection.Day(today.minusDays(1)), false)
         }
     }
 
