@@ -51,4 +51,27 @@ class NoticeFeedbackPolicyTest {
         assertEquals(FeedbackSeverity.SUCCESS, fb.severity)
         assertEquals("已导出 backup.json", fb.text)
     }
+
+    @Test
+    fun `自定义重试文案与短时提示资源ID透传`() {
+        val err = resolveActiveFeedback(
+            pullError = "Pull failed",
+            persistentNotice = null,
+            transientNotice = null,
+            retryActionText = "Retry"
+        )!!
+        assertEquals("Retry", err.actionText)
+
+        val resNotice = resolveActiveFeedback(
+            pullError = null,
+            persistentNotice = null,
+            transientNotice = TransientNotice(
+                text = "该时段尚无数据，请先拉取",
+                seq = 4,
+                messageRes = com.screentrace.app.R.string.notice_no_data_in_range
+            )
+        )!!
+        assertEquals(FeedbackChannel.TRANSIENT, resNotice.channel)
+        assertEquals(com.screentrace.app.R.string.notice_no_data_in_range, resNotice.messageRes)
+    }
 }

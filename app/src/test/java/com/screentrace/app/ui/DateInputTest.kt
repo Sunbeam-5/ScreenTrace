@@ -1,6 +1,7 @@
 package com.screentrace.app.ui
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -181,5 +182,61 @@ class DateInputTest {
         val (text, _) = DateInput.normalizeInput("202635")
         assertEquals(LocalDate.of(2026, 3, 5), DateInput.parse(text))
         assertEquals("", DateInput.error(text))
+    }
+
+    // ---- Batch A (B-01)：错误枚举、尾部单日补零与防回退区间解析 ----
+
+    @Test
+    fun `errorKind 准确映射四类校验错误与合法空态`() {
+        assertNull(DateInput.errorKind(""))
+        assertNull(DateInput.errorKind("2026111"))
+        assertNull(DateInput.errorKind("20261101"))
+        assertEquals(DateInputError.YEAR_OUT_OF_RANGE, DateInput.errorKind("18990101"))
+        assertEquals(DateInputError.INVALID_MONTH, DateInput.errorKind("202613"))
+        assertEquals(DateInputError.INVALID_FORMAT, DateInput.errorKind("2026/11/11"))
+        assertEquals(DateInputError.INVALID_DATE, DateInput.errorKind("20260230"))
+    }
+
+    @Test
+    fun `autoPadTrailingDay 仅对合法的 7 位尾部单日 1 至 9 补零`() {
+        assertEquals("20261101", DateInput.autoPadTrailingDay("2026111"))
+        assertEquals("20261109", DateInput.autoPadTrailingDay("2026119"))
+        assertEquals("20260209", DateInput.autoPadTrailingDay("2026029"))
+        assertEquals("2026110", DateInput.autoPadTrailingDay("2026110"))
+        assertEquals("2026131", DateInput.autoPadTrailingDay("2026131"))
+        assertEquals("2026-11-1", DateInput.autoPadTrailingDay("2026-11-1"))
+        assertEquals("202611", DateInput.autoPadTrailingDay("202611"))
+    }
+
+    @Test
+    fun `resolveManualRange 未输完或为空时禁止回退旧值误报起止倒置`() {
+        val incomplete = DateInput.resolveManualRange("2026111", "20261111")
+        assertNull(incomplete.start)
+        assertEquals(LocalDate.of(2026, 11, 11), incomplete.end)
+        assertFalse(incomplete.reversed)
+        assertFalse(incomplete.complete)
+        assertTrue(incomplete.incompleteHint)
+
+        val empty = DateInput.resolveManualRange("", "20261111")
+        assertNull(empty.start)
+        assertFalse(empty.reversed)
+        assertFalse(empty.complete)
+        assertFalse(empty.incompleteHint)
+
+        val reversed = DateInput.resolveManualRange("20261123", "20261111")
+        assertTrue(reversed.reversed)
+        assertFalse(reversed.complete)
+        assertFalse(reversed.incompleteHint)
+
+        val overLimit = DateInput.resolveManualRange("20250101", "20260201", maxDays = 365)
+        assertTrue(overLimit.complete)
+        assertTrue(overLimit.overLimit)
+
+        val valid = DateInput.resolveManualRange("20261101", "20261111")
+        assertTrue(valid.complete)
+        assertFalse(valid.reversed)
+        assertFalse(valid.overLimit)
+        assertFalse(valid.incompleteHint)
+        assertEquals(11L, valid.days)
     }
 }

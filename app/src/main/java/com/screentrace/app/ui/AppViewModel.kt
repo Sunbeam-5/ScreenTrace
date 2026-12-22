@@ -531,6 +531,12 @@ class AppViewModel(
         _transientNotice.value = null
     }
 
+    /** U-04：路由切换时清理非拉取错误类的页面级提示，避免跨页残留（保留 pullError）。 */
+    fun clearPageScopedNotices() {
+        _notice.value = null
+        _transientNotice.value = null
+    }
+
     /** §5.8 首启向导完成（含跳过）。 */
     fun completeOnboarding() {
         if (_onboardingDone.value == true) return
@@ -858,7 +864,11 @@ class AppViewModel(
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
             if (!repository.hasDataIn(newSelection)) {
-                _notice.value = "该时段尚无数据，请先拉取"
+                _transientNotice.value = TransientNotice(
+                    text = "该时段尚无数据，请先拉取",
+                    seq = ++transientSeq,
+                    messageRes = com.screentrace.app.R.string.notice_no_data_in_range
+                )
             } else {
                 // CR-18：周期口径的排行上显式选日 → 退出周期窗口，按所选单日排行
                 // （否则 rankingScope 优先，弹层选了页面没反应，重现「选了没反应」）

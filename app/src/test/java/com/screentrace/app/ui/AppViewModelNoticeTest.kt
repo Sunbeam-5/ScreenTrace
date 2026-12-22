@@ -90,4 +90,17 @@ class AppViewModelNoticeTest {
         assertNull(vm.transientNotice.value)
         assertEquals("导出失败，请换个位置再试", vm.notice.value)
     }
+
+    @Test
+    fun `clearPageScopedNotices 同时清空常驻提示与短时提示`() = runTest(dispatcher) {
+        val vm = AppViewModel(repository = EmptyUsageRepository())
+        advanceUntilIdle()
+
+        vm.showNotice("已导出 report.json")
+        vm.showNotice("导出失败，请换个位置再试")
+        vm.clearPageScopedNotices()
+
+        assertNull(vm.notice.value)
+        assertNull(vm.transientNotice.value)
+    }
 }

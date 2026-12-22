@@ -4,10 +4,31 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
+import com.screentrace.app.contract.DateSelection
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
 import java.time.format.ResolverStyle
+import java.time.temporal.ChronoUnit
+
+/** 手输日期校验错误类型（用于 UI 层映射双语字符串资源）。 */
+internal enum class DateInputError {
+    YEAR_OUT_OF_RANGE,
+    INVALID_MONTH,
+    INVALID_FORMAT,
+    INVALID_DATE
+}
+
+/** 手输日期区间解析结果（禁止在未输完/删空时静默回退到旧值）。 */
+internal data class ManualRangeResolution(
+    val start: LocalDate?,
+    val end: LocalDate?,
+    val reversed: Boolean,
+    val complete: Boolean,
+    val days: Long,
+    val overLimit: Boolean,
+    val incompleteHint: Boolean
+)
 
 /**
  * §5.6 / §7-25：自定义区间的手输日期解析（纯函数，便于单测）。
@@ -158,28 +179,80 @@ internal object DateInput {
         return "${digits.substring(0, 4)}-${digits.substring(4, 6)}-${digits.substring(6, 8)}"
     }
 
-    /** 分段即时校验：年 / 月 / 完整日期逐级提示，未输完的中间态不打扰。 */
-    fun error(text: String): String {
+    /** 分段即时校验枚举：年 / 月 / 完整日期逐级提示，未输完的中间态返回 null。 */
+    fun errorKind(text: String): DateInputError? {
         val digits = text.filter { it.isDigit() }
-        if (digits.isEmpty()) return ""
+        if (digits.isEmpty()) return null
         if (digits.length >= 4) {
             val year = digits.take(4).toIntOrNull()
             if (year != null && year !in MIN_YEAR..MAX_YEAR) {
-                return "年份需在 $MIN_YEAR–$MAX_YEAR 之间"
+                return DateInputError.YEAR_OUT_OF_RANGE
             }
         }
         if (digits.length >= 6) {
             val month = digits.substring(4, 6).toIntOrNull()
-            if (month == null || month !in 1..12) return "月份需在 01–12 之间"
+            if (month == null || month !in 1..12) return DateInputError.INVALID_MONTH
         }
         if (digits.length >= 8 && parse(text) == null) {
             return if (!SHAPE.matches(normalize(text))) {
-                "按 年-月-日 输入，例如 2026-11-11"
+                DateInputError.INVALID_FORMAT
             } else {
-                "这个日期不存在，请检查月份和日期"
+                DateInputError.INVALID_DATE
             }
         }
-        return ""
+        return null
+    }
+
+    /** 分段即时校验：年 / 月 / 完整日期逐级提示，未输完的中间态不打扰。 */
+    fun error(text: String): String = when (errorKind(text)) {
+        DateInputError.YEAR_OUT_OF_RANGE -> "年份需在 $MIN_YEAR–$MAX_YEAR 之间"
+        DateInputError.INVALID_MONTH -> "月份需在 01–12 之间"
+        DateInputError.INVALID_FORMAT -> "按 年-月-日 输入，例如 2026-11-11"
+        DateInputError.INVALID_DATE -> "这个日期不存在，请检查月份和日期"
+        null -> ""
+    }
+
+    /**
+     * B-01：失焦或点击 Next/Done 时，若输入恰好为 7 位纯数字且尾部单日为 `1..9`，
+     * 自动补零成 `yyyyMM0d`（如 `2026111` → `20261101`）；仅在补零后合法可解析时生效。
+     */
+    internal fun autoPadTrailingDay(raw: String): String {
+        if (raw.contains('-')) return raw
+        val digits = raw.filter { it.isDigit() }
+        if (digits.length == 7 && digits[6] in '1'..'9') {
+            val candidate = digits.substring(0, 6) + "0" + digits[6]
+            if (parse(candidate) != null) return candidate
+        }
+        return raw
+    }
+
+    /**
+     * B-01：解析手动区间输入。任意一侧为空或未解析出合法日期时，绝不回退旧日历值，
+     * 避免出现虚假的「结束早于开始」报错。
+     */
+    internal fun resolveManualRange(
+        startText: String,
+        endText: String,
+        maxDays: Int = DateSelection.MAX_DAYS
+    ): ManualRangeResolution {
+        val start = parse(startText)
+        val end = parse(endText)
+        val reversed = start != null && end != null && end.isBefore(start)
+        val complete = start != null && end != null && !reversed
+        val days = if (complete) ChronoUnit.DAYS.between(start, end) + 1 else 0L
+        val overLimit = complete && days > maxDays
+        val incompleteHint =
+            (startText.isNotBlank() && start == null && errorKind(startText) == null) ||
+                (endText.isNotBlank() && end == null && errorKind(endText) == null)
+        return ManualRangeResolution(
+            start = start,
+            end = end,
+            reversed = reversed,
+            complete = complete,
+            days = days,
+            overLimit = overLimit,
+            incompleteHint = incompleteHint
+        )
     }
 
     /** 日历 → 输入框的回填写**数字流**（与显示掩码约定一致，字段文本永远不含 `-`）。 */

@@ -405,7 +405,7 @@ internal fun AssistantTopBar(
             .fillMaxWidth()
             .padding(horizontal = 20.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         TopCircleIconButton(
             contentDescription = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.action_back),
@@ -425,8 +425,11 @@ internal fun AssistantTopBar(
         ) {
             Text(
                 text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.assistant_short_title),
-                style = FreshType.pageTitle,
-                color = palette.onSurface
+                style = FreshType.sectionTitle,
+                color = palette.onSurface,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = subtitle,

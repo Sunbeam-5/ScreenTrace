@@ -804,4 +804,14 @@
     <string name="settings_cat_row_cd">%1$s, %2$s</string>
     <string name="calendar_prev_month_cd">Previous month</string>
     <string name="calendar_next_month_cd">Next month</string>
+
+    <!-- Batch A: date input validation & notice bar accessibility/empty-range strings -->
+    <string name="date_err_year_range">Year must be between %1$d and %2$d</string>
+    <string name="date_err_month_range">Month must be between 01 and 12</string>
+    <string name="date_err_format">Use YYYY-MM-DD, e.g. 2026-11-11</string>
+    <string name="date_err_invalid_date">This date does not exist. Check month and day</string>
+    <string name="date_err_incomplete">Enter a full 8-digit date, e.g. 2026-11-01</string>
+    <string name="notice_no_data_in_range">No data in this period yet. Pull data first</string>
+    <string name="notice_dismiss_cd">Dismiss notice</string>
+    <string name="notice_action_cd">%1$s: %2$s</string>
 </resources>

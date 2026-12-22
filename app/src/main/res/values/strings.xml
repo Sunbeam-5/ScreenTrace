@@ -804,4 +804,14 @@
     <string name="settings_cat_row_cd">%1$s，%2$s</string>
     <string name="calendar_prev_month_cd">上一个月</string>
     <string name="calendar_next_month_cd">下一个月</string>
+
+    <!-- Batch A：日期手输校验枚举与全局提示条无障碍/无数据文案 -->
+    <string name="date_err_year_range">年份需在 %1$d–%2$d 之间</string>
+    <string name="date_err_month_range">月份需在 01–12 之间</string>
+    <string name="date_err_format">按 年-月-日 输入，例如 2026-11-11</string>
+    <string name="date_err_invalid_date">这个日期不存在，请检查月份和日期</string>
+    <string name="date_err_incomplete">请输入完整 8 位日期，例如 2026-11-01</string>
+    <string name="notice_no_data_in_range">该时段尚无数据，请先拉取</string>
+    <string name="notice_dismiss_cd">关闭提示</string>
+    <string name="notice_action_cd">%1$s：%2$s</string>
 </resources>

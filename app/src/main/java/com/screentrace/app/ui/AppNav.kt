@@ -28,12 +28,14 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshContainer
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
@@ -381,6 +383,11 @@ fun AppNav(
     // 向导第 2 步要显示真实授权状态，进向导时就探一次
     LaunchedEffect(onboardingDone) {
         if (onboardingDone == false) viewModel.refreshChannelStatuses()
+    }
+
+    // U-04：切换页面时自动清理非拉取错误类的页面级提示，杜绝跨页残留
+    LaunchedEffect(page) {
+        viewModel.clearPageScopedNotices()
     }
 
     // CR-17：短时提示 2.5s 后自动消失；key 用 seq，连发同文案也重启计时
@@ -1391,12 +1398,14 @@ fun AppNav(
             val suppressPullErrorBanner = isRootPage(page) &&
                 collectionVerdict?.showOnMainScreen == true &&
                 collectionVerdict?.state == com.screentrace.app.data.pull.DataCollectionState.FAILED
+            val retryLabel = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.action_retry)
             val activeFeedback = resolveActiveFeedback(
                 pullError = if (suppressPullErrorBanner) null else pullError,
                 persistentNotice = notice,
-                transientNotice = transientNotice
+                transientNotice = transientNotice,
+                retryActionText = retryLabel
             )
-            // 需行动/错误提示留在顶部覆盖层（AppHeader 下方 108dp）
+            // U-04：需行动/错误提示贴合状态栏安全区上方悬浮，绝不压住首页/详情页第一张大数字卡
             val topFeedback = activeFeedback?.takeIf { it.channel != FeedbackChannel.TRANSIENT }
             var lastTopFeedback by remember { mutableStateOf(topFeedback) }
             if (topFeedback != null) lastTopFeedback = topFeedback
@@ -1404,8 +1413,9 @@ fun AppNav(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .widthIn(max = 600.dp)
+                    .statusBarsPadding()
                     .padding(horizontal = 20.dp)
-                    .padding(top = 108.dp)
+                    .padding(top = 8.dp)
             ) {
                 AnimatedVisibility(
                     visible = topFeedback != null,
@@ -1492,8 +1502,11 @@ fun AppNav(
                         androidx.compose.animation.slideOutVertically(tween(240)) { it / 2 }
                 ) {
                     lastBottomFeedback?.let { fb ->
+                        val resolvedText = fb.messageRes?.let {
+                            androidx.compose.ui.res.stringResource(it)
+                        } ?: fb.text
                         NoticeBar(
-                            text = fb.text,
+                            text = resolvedText,
                             isError = false,
                             onDismiss = viewModel::consumeTransient
                         )
@@ -1711,53 +1724,61 @@ private fun NoticeBar(
     onAction: (() -> Unit)? = null
 ) {
     val palette = LocalFreshPalette.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(CircleShape)
-            // CR-20 ③：提示条叠在内容之上，底色保持不透明
-            .background(palette.panelSurface)
-            .padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically
+    val dismissCd = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.notice_dismiss_cd)
+    val actionCd = actionText?.let {
+        androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.notice_action_cd, it, text)
+    }
+    Surface(
+        shape = CircleShape,
+        color = palette.panelSurface,
+        shadowElevation = 6.dp,
+        modifier = Modifier.fillMaxWidth()
     ) {
-        Text(
-            text = text,
-            style = FreshType.label,
-            // 真机反馈：操作反馈（成功/提示）不应用错误红——红色只留给真错误
-            color = if (isError) palette.error else palette.onSurface,
-            modifier = Modifier.weight(1f)
-        )
-        if (actionText != null && onAction != null) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Text(
-                text = actionText,
+                text = text,
                 style = FreshType.label,
-                color = palette.primary,
+                // 真机反馈：操作反馈（成功/提示）不应用错误红——红色只留给真错误
+                color = if (isError) palette.error else palette.onSurface,
+                modifier = Modifier.weight(1f)
+            )
+            if (actionText != null && onAction != null) {
+                Text(
+                    text = actionText,
+                    style = FreshType.label,
+                    color = palette.primary,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable(onClick = onAction)
+                        .semantics {
+                            contentDescription = actionCd ?: actionText
+                            role = Role.Button
+                        }
+                        .padding(horizontal = 12.dp, vertical = 12.dp)
+                )
+            }
+            Box(
                 modifier = Modifier
-                    .clip(CircleShape)
-                    .clickable(onClick = onAction)
+                    .size(48.dp)
                     .semantics {
-                        contentDescription = "$actionText：$text"
+                        contentDescription = dismissCd
                         role = Role.Button
                     }
-                    .padding(horizontal = 12.dp, vertical = 12.dp)
-            )
-        }
-        Box(
-            modifier = Modifier
-                .size(48.dp)
-                .semantics {
-                    contentDescription = "关闭提示"
-                    role = Role.Button
-                }
-                .clickable(onClick = onDismiss),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Default.Close,
-                contentDescription = null,
-                tint = palette.onSurfaceVariant,
-                modifier = Modifier.size(16.dp)
-            )
+                    .clickable(onClick = onDismiss),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = null,
+                    tint = palette.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
         }
     }
 }

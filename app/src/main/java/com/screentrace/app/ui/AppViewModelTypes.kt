@@ -20,12 +20,14 @@ private val TRANSIENT_NOTICE_PREFIXES = listOf(
     "已导出", "已保存", "已恢复", "云端配置已保存", "云端配置与新加密口令已保存",
     "连接成功", "已上传", "刚刚已更新", "已复制", "已发送",
     "已新增", "已将", "已删除", "提醒时间已更新", "已清除", "已切回", "已切换", "已并入",
+    "该时段尚无数据",
     "Google Drive Client ID 已保存", "Google Drive 连接成功", "Google Drive 加密口令已保存",
     "Google Drive 新加密口令已保存",
     // 英文确认前缀（Phase 5 P1-2）
     "Exported", "Saved", "Restored", "Cloud config", "Connected", "Connection successful",
     "Uploaded", "Updated", "Copied", "Sent", "Added", "Deleted", "Cleared",
     "Switched", "Merged", "Poster saved", "Test notification sent",
+    "No data in this period",
     "Google Drive Client ID saved", "Google Drive connected", "Google Drive passphrase",
     "New Google Drive passphrase saved", "Cloud encryption passphrase cleared"
 )
@@ -44,7 +46,11 @@ enum class CloudBackupHealth {
 }
 
 /** 短时提示带序号：连发同文案也要重启 2.5s 计时（`LaunchedEffect` 的 key 会变）。 */
-data class TransientNotice(val text: String, val seq: Int)
+data class TransientNotice(
+    val text: String,
+    val seq: Int,
+    @androidx.annotation.StringRes val messageRes: Int? = null
+)
 
 /** CR-30 阶段 B（§7-64）：设置首页分类入口，点入对应三级子页。 */
 enum class SettingsCategory(val title: String, val subtitle: String) {

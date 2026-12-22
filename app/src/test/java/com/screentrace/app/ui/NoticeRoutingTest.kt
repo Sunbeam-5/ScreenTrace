@@ -30,7 +30,9 @@ class NoticeRoutingTest {
             "已清除云端加密口令",
             "已切回本机",
             "已切换到该设备",
-            "已并入 3 天的数据，已自动上传一次"
+            "已并入 3 天的数据，已自动上传一次",
+            "该时段尚无数据，请先拉取",
+            "No data in this period yet. Pull data first"
         ).forEach { message ->
             assertTrue("$message 应走 2.5s 短时条", isTransientNotice(message))
         }
@@ -48,7 +50,6 @@ class NoticeRoutingTest {
             "读取文件失败",
             "无法导入：格式不正确",
             "报告生成失败，请稍后再试",
-            "该时段尚无数据，请先拉取",
             "Shizuku 服务未运行，请先安装并启动 Shizuku",
             "没有找到系统授权页，请手动到系统设置里开启",
             "已并入 3 天的数据，自动上传失败（本机合并已保留）"

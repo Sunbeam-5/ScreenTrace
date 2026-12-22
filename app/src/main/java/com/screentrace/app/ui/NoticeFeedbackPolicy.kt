@@ -16,19 +16,21 @@ data class ActiveFeedback(
     val channel: FeedbackChannel,
     val text: String,
     val severity: FeedbackSeverity,
-    val actionText: String? = null
+    val actionText: String? = null,
+    @androidx.annotation.StringRes val messageRes: Int? = null
 )
 
 fun resolveActiveFeedback(
     pullError: String?,
     persistentNotice: String?,
-    transientNotice: TransientNotice?
+    transientNotice: TransientNotice?,
+    retryActionText: String = "重试"
 ): ActiveFeedback? = when {
     !pullError.isNullOrBlank() -> ActiveFeedback(
         channel = FeedbackChannel.PULL_ERROR,
         text = pullError,
         severity = FeedbackSeverity.ERROR,
-        actionText = "重试"
+        actionText = retryActionText
     )
     !persistentNotice.isNullOrBlank() -> ActiveFeedback(
         channel = FeedbackChannel.PERSISTENT,
@@ -38,7 +40,8 @@ fun resolveActiveFeedback(
     transientNotice != null && transientNotice.text.isNotBlank() -> ActiveFeedback(
         channel = FeedbackChannel.TRANSIENT,
         text = transientNotice.text,
-        severity = FeedbackSeverity.SUCCESS
+        severity = FeedbackSeverity.SUCCESS,
+        messageRes = transientNotice.messageRes
     )
     else -> null
 }

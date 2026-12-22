@@ -176,7 +176,12 @@ class AppViewModelDegradedTest {
         vm.applySelection(DateSelection.Day(day.minusDays(3)))
         advanceUntilIdle()
 
-        assertEquals("该时段尚无数据，请先拉取", vm.notice.value)
+        assertNull(vm.notice.value)
+        assertEquals("该时段尚无数据，请先拉取", vm.transientNotice.value?.text)
+        assertEquals(
+            com.screentrace.app.R.string.notice_no_data_in_range,
+            vm.transientNotice.value?.messageRes
+        )
     }
 
     // ---------- 3. 主通道（有 day_summary）：不许被修坏 ----------

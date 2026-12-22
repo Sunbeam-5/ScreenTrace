@@ -23,13 +23,18 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -51,13 +56,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.tooling.preview.Preview
@@ -132,6 +141,7 @@ fun DateSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        modifier = Modifier.statusBarsPadding(),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         containerColor = palette.panelSurface,
         windowInsets = WindowInsets(0, 0, 0, 0),
@@ -152,7 +162,7 @@ fun DateSheet(
                 .heightIn(max = screenHeight * 0.86f)
                 .verticalScroll(rememberScrollState())
                 .padding(bottom = 28.dp)
-                .navigationBarsPadding(),
+                .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars)),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
@@ -387,20 +397,35 @@ private fun RangePicker(
         mutableStateOf(TextFieldValue(text, TextRange(text.length)))
     }
 
+    val focusManager = LocalFocusManager.current
     fun syncCalendarFromInputs() {
         val s = DateInput.parse(startText.text)
         val e = DateInput.parse(endText.text)
-        if (s != null && s.year in DateInput.MIN_YEAR..DateInput.MAX_YEAR) {
-            rangeStart = s
-            if (e == null) {
-                val targetMonth = YearMonth.from(s)
-                if (!targetMonth.isAfter(YearMonth.from(today))) displayedMonth = targetMonth
-            }
+        rangeStart = s?.takeIf { it.year in DateInput.MIN_YEAR..DateInput.MAX_YEAR }
+        rangeEnd = e?.takeIf { it.year in DateInput.MIN_YEAR..DateInput.MAX_YEAR }
+        if (s != null && s.year in DateInput.MIN_YEAR..DateInput.MAX_YEAR && e == null) {
+            val targetMonth = YearMonth.from(s)
+            if (!targetMonth.isAfter(YearMonth.from(today))) displayedMonth = targetMonth
         }
         if (e != null && e.year in DateInput.MIN_YEAR..DateInput.MAX_YEAR) {
-            rangeEnd = e
             val targetMonth = YearMonth.from(e)
             if (!targetMonth.isAfter(YearMonth.from(today))) displayedMonth = targetMonth
+        }
+    }
+
+    fun padStartIfNeeded() {
+        val padded = DateInput.autoPadTrailingDay(startText.text)
+        if (padded != startText.text) {
+            startText = TextFieldValue(padded, TextRange(padded.length))
+            syncCalendarFromInputs()
+        }
+    }
+
+    fun padEndIfNeeded() {
+        val padded = DateInput.autoPadTrailingDay(endText.text)
+        if (padded != endText.text) {
+            endText = TextFieldValue(padded, TextRange(padded.length))
+            syncCalendarFromInputs()
         }
     }
 
@@ -413,7 +438,13 @@ private fun RangePicker(
         DateInputField(
             label = stringResource(R.string.date_start_label),
             value = startText,
-            error = DateInput.error(startText.text),
+            error = dateErrorText(DateInput.errorKind(startText.text)),
+            imeAction = ImeAction.Next,
+            onImeAction = {
+                padStartIfNeeded()
+                focusManager.moveFocus(FocusDirection.Next)
+            },
+            onBlur = ::padStartIfNeeded,
             modifier = Modifier.weight(1f),
             onValueChange = { input ->
                 val (text, caret) = DateInput.normalizeInput(input.text)
@@ -424,7 +455,13 @@ private fun RangePicker(
         DateInputField(
             label = stringResource(R.string.date_end_label),
             value = endText,
-            error = DateInput.error(endText.text),
+            error = dateErrorText(DateInput.errorKind(endText.text)),
+            imeAction = ImeAction.Done,
+            onImeAction = {
+                padEndIfNeeded()
+                focusManager.clearFocus()
+            },
+            onBlur = ::padEndIfNeeded,
             modifier = Modifier.weight(1f),
             onValueChange = { input ->
                 val (text, caret) = DateInput.normalizeInput(input.text)
@@ -458,50 +495,55 @@ private fun RangePicker(
         modifier = Modifier.padding(horizontal = 16.dp)
     )
 
-    val manualStart = DateInput.parse(startText.text)
-    val manualEnd = DateInput.parse(endText.text)
-    val useManual = manualStart != null && manualEnd != null
-    val effectiveStart = if (useManual) manualStart else rangeStart
-    val effectiveEnd = if (useManual) manualEnd else rangeEnd
-    val reversed = effectiveStart != null && effectiveEnd != null &&
-        effectiveEnd.isBefore(effectiveStart)
-    val complete = effectiveStart != null && effectiveEnd != null && !reversed
-    val days = if (complete) {
-        ChronoUnit.DAYS.between(effectiveStart, effectiveEnd) + 1
-    } else {
-        0L
-    }
-    val overLimit = complete && days > DateSelection.MAX_DAYS
+    val rangeRes = DateInput.resolveManualRange(startText.text, endText.text, DateSelection.MAX_DAYS)
     when {
-        reversed -> Text(
+        rangeRes.reversed -> Text(
             text = stringResource(R.string.date_err_reversed),
             style = FreshType.label,
             color = palette.error,
             modifier = Modifier.padding(horizontal = 20.dp)
         )
-        overLimit -> Text(
-            text = stringResource(R.string.date_err_over_limit, DateSelection.MAX_DAYS, days),
+        rangeRes.overLimit -> Text(
+            text = stringResource(R.string.date_err_over_limit, DateSelection.MAX_DAYS, rangeRes.days),
             style = FreshType.label,
             color = palette.error,
             modifier = Modifier.padding(horizontal = 20.dp)
         )
+        rangeRes.incompleteHint -> Text(
+            text = stringResource(R.string.date_err_incomplete),
+            style = FreshType.label,
+            color = palette.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 20.dp)
+        )
     }
     PrimaryButton(
-        text = if (complete && !overLimit) {
-            stringResource(R.string.date_apply_days_fmt, days)
+        text = if (rangeRes.complete && !rangeRes.overLimit) {
+            stringResource(R.string.date_apply_days_fmt, rangeRes.days)
         } else {
             stringResource(R.string.date_apply_btn)
         },
         onClick = {
-            if (effectiveStart != null && effectiveEnd != null && complete && !overLimit) {
-                onApply(DateSelection.Range.normalized(effectiveStart, effectiveEnd))
+            val s = rangeRes.start
+            val e = rangeRes.end
+            if (s != null && e != null && rangeRes.complete && !rangeRes.overLimit) {
+                onApply(DateSelection.Range.normalized(s, e))
             }
         },
-        enabled = complete && !overLimit,
+        enabled = rangeRes.complete && !rangeRes.overLimit,
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp)
     )
+}
+
+@Composable
+private fun dateErrorText(kind: DateInputError?): String = when (kind) {
+    DateInputError.YEAR_OUT_OF_RANGE ->
+        stringResource(R.string.date_err_year_range, DateInput.MIN_YEAR, DateInput.MAX_YEAR)
+    DateInputError.INVALID_MONTH -> stringResource(R.string.date_err_month_range)
+    DateInputError.INVALID_FORMAT -> stringResource(R.string.date_err_format)
+    DateInputError.INVALID_DATE -> stringResource(R.string.date_err_invalid_date)
+    null -> ""
 }
 
 /** 单个日期输入框：即时校验文案、数字键盘、单行。CR-15 A0 起用 TextFieldValue 管光标。 */
@@ -510,10 +552,14 @@ private fun DateInputField(
     label: String,
     value: TextFieldValue,
     error: String,
+    imeAction: ImeAction = ImeAction.Done,
+    onImeAction: () -> Unit = {},
+    onBlur: () -> Unit = {},
     modifier: Modifier = Modifier,
     onValueChange: (TextFieldValue) -> Unit
 ) {
     val palette = LocalFreshPalette.current
+    var wasFocused by remember { mutableStateOf(false) }
     Column(modifier = modifier) {
         OutlinedTextField(
             value = value,
@@ -522,9 +568,23 @@ private fun DateInputField(
             placeholder = { Text("2026-11-11", style = FreshType.label) },
             singleLine = true,
             isError = error.isNotEmpty(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Number,
+                imeAction = imeAction
+            ),
+            keyboardActions = KeyboardActions(
+                onNext = { onImeAction() },
+                onDone = { onImeAction() }
+            ),
             visualTransformation = DateInput.mask,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .onFocusChanged { state ->
+                    if (wasFocused && !state.isFocused) {
+                        onBlur()
+                    }
+                    wasFocused = state.isFocused
+                }
         )
         if (error.isNotEmpty()) {
             Text(
