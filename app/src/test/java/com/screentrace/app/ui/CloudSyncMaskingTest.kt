@@ -19,6 +19,10 @@ class CloudSyncMaskingTest {
             "cloud.example.com/dav/...",
             maskWebDavEndpoint("cloud.example.com/dav/backup/device1")
         )
+        assertEquals(
+            "bad host/dav",
+            maskWebDavEndpoint("https://user:secret@bad host/dav?token=123#frag")
+        )
         assertEquals("", maskWebDavEndpoint("   "))
     }
 

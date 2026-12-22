@@ -14,6 +14,7 @@ internal fun maskWebDavEndpoint(url: String): String {
     if (host == null) {
         return trimmed
             .substringAfter("://", trimmed)
+            .substringAfter('@')
             .substringBefore('?')
             .substringBefore('#')
             .trimEnd('/')

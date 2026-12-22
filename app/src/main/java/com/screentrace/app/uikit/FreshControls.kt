@@ -40,6 +40,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,7 +61,6 @@ import androidx.compose.ui.unit.sp
 import com.screentrace.app.R
 import com.screentrace.app.theme.FreshType
 import com.screentrace.app.theme.LocalFreshPalette
-import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** U-11：极淡组内分割线（`0.5.dp` + `onSurface` 8% alpha）。 */
@@ -92,7 +92,7 @@ fun HelpSheetTrigger(
 
     Box(
         modifier = modifier
-            .size(36.dp)
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
             .clip(CircleShape)
             .semantics {
                 role = Role.Button
@@ -230,6 +230,21 @@ fun FreshSwitch(
 }
 
 /**
+ * P0-1：纯函数计算滑块在触摸横向偏移 [xPx] 对应的目标值（JVM 单测可覆盖，避免闭包捕获陈旧轨宽）。
+ */
+internal fun sliderValueForOffset(
+    xPx: Float,
+    trackWidthPx: Float,
+    thumbRadiusPx: Float,
+    valueRange: ClosedFloatingPointRange<Float>
+): Float {
+    val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(0.001f)
+    val usable = (trackWidthPx - thumbRadiusPx * 2f).coerceAtLeast(1f)
+    val ratio = ((xPx - thumbRadiusPx) / usable).coerceIn(0f, 1f)
+    return valueRange.start + ratio * span
+}
+
+/**
  * U-12：细轨道轻量化滑块（`6dp` 轨 + `18dp` 圆点 + 拖动时浮出数值气泡 + 可选快捷预设胶囊）。
  */
 @Composable
@@ -285,6 +300,8 @@ fun FreshSlider(
         val thumbRadiusPx = with(density) { 9.dp.toPx() }
         val usableWidthPx = (trackWidthPx - thumbRadiusPx * 2f).coerceAtLeast(1f)
         val thumbCenterX = thumbRadiusPx + fraction * usableWidthPx
+        val currentOnValueChange by rememberUpdatedState(onValueChange)
+        val currentOnValueChangeFinished by rememberUpdatedState(onValueChangeFinished)
 
         Box(
             modifier = Modifier
@@ -296,28 +313,40 @@ fun FreshSlider(
                 .then(
                     if (enabled) {
                         Modifier
-                            .pointerInput(valueRange) {
+                            .pointerInput(valueRange, thumbRadiusPx) {
                                 detectTapGestures { offset ->
-                                    val ratio = ((offset.x - thumbRadiusPx) / usableWidthPx).coerceIn(0f, 1f)
-                                    onValueChange(valueRange.start + ratio * span)
-                                    onValueChangeFinished()
+                                    currentOnValueChange(
+                                        sliderValueForOffset(
+                                            xPx = offset.x,
+                                            trackWidthPx = size.width.toFloat(),
+                                            thumbRadiusPx = thumbRadiusPx,
+                                            valueRange = valueRange
+                                        )
+                                    )
+                                    currentOnValueChangeFinished()
                                 }
                             }
-                            .pointerInput(valueRange) {
+                            .pointerInput(valueRange, thumbRadiusPx) {
                                 detectHorizontalDragGestures(
                                     onDragStart = { dragging = true },
                                     onDragEnd = {
                                         dragging = false
-                                        onValueChangeFinished()
+                                        currentOnValueChangeFinished()
                                     },
                                     onDragCancel = {
                                         dragging = false
-                                        onValueChangeFinished()
+                                        currentOnValueChangeFinished()
                                     }
                                 ) { change, _ ->
                                     change.consume()
-                                    val ratio = ((change.position.x - thumbRadiusPx) / usableWidthPx).coerceIn(0f, 1f)
-                                    onValueChange(valueRange.start + ratio * span)
+                                    currentOnValueChange(
+                                        sliderValueForOffset(
+                                            xPx = change.position.x,
+                                            trackWidthPx = size.width.toFloat(),
+                                            thumbRadiusPx = thumbRadiusPx,
+                                            valueRange = valueRange
+                                        )
+                                    )
                                 }
                             }
                     } else Modifier
@@ -393,7 +422,7 @@ fun FreshSlider(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 presets.forEach { (presetVal, presetText) ->
-                    val selected = abs(value.toInt() - presetVal) <= 1
+                    val selected = value.roundToInt() == presetVal
                     Box(
                         modifier = Modifier
                             .weight(1f)

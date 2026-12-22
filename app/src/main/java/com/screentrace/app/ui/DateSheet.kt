@@ -433,7 +433,14 @@ private fun RangePicker(
                     role = Role.Button
                     contentDescription = toggleCd
                 }
-                .clickable { manualInputOpen = !manualInputOpen },
+                .clickable {
+                    if (manualInputOpen) {
+                        padStartIfNeeded()
+                        padEndIfNeeded()
+                        focusManager.clearFocus()
+                    }
+                    manualInputOpen = !manualInputOpen
+                },
             contentAlignment = Alignment.Center
         ) {
             Box(
@@ -453,81 +460,81 @@ private fun RangePicker(
         }
     }
 
-    // 默认展示双态只读胶囊；点铅笔或点胶囊按需展开手输框
-    if (!manualInputOpen) {
-        val awaitingEnd = rangeStart != null && rangeEnd == null
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            RangeReadOnlyCapsule(
-                label = stringResource(R.string.date_start_label),
-                value = rangeStart?.toString()
-                    ?: stringResource(R.string.date_pick_placeholder),
-                hasValue = rangeStart != null,
-                highlighted = rangeStart == null,
-                onClick = { manualInputOpen = true },
-                modifier = Modifier.weight(1f)
-            )
-            RangeReadOnlyCapsule(
-                label = stringResource(R.string.date_end_label),
-                value = rangeEnd?.toString()
-                    ?: stringResource(R.string.date_pick_placeholder),
-                hasValue = rangeEnd != null,
-                highlighted = awaitingEnd,
-                onClick = { manualInputOpen = true },
-                modifier = Modifier.weight(1f)
-            )
-        }
-    }
-
-    AnimatedVisibility(
-        visible = manualInputOpen,
-        enter = expandVertically(tween(180)) + fadeIn(tween(160)),
-        exit = shrinkVertically(tween(150)) + fadeOut(tween(120))
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            DateInputField(
-                label = stringResource(R.string.date_start_label),
-                value = startText,
-                error = dateErrorText(DateInput.errorKind(startText.text)),
-                imeAction = ImeAction.Next,
-                onImeAction = {
-                    padStartIfNeeded()
-                    focusManager.moveFocus(FocusDirection.Next)
-                },
-                onBlur = ::padStartIfNeeded,
-                modifier = Modifier.weight(1f),
-                onValueChange = { input ->
-                    val (text, caret) = DateInput.normalizeInput(input.text)
-                    startText = TextFieldValue(text, TextRange(caret))
-                    syncCalendarFromInputs()
-                }
-            )
-            DateInputField(
-                label = stringResource(R.string.date_end_label),
-                value = endText,
-                error = dateErrorText(DateInput.errorKind(endText.text)),
-                imeAction = ImeAction.Done,
-                onImeAction = {
-                    padEndIfNeeded()
-                    focusManager.clearFocus()
-                },
-                onBlur = ::padEndIfNeeded,
-                modifier = Modifier.weight(1f),
-                onValueChange = { input ->
-                    val (text, caret) = DateInput.normalizeInput(input.text)
-                    endText = TextFieldValue(text, TextRange(caret))
-                    syncCalendarFromInputs()
-                }
-            )
+    // 默认展示双态只读胶囊；点铅笔或点胶囊按需切换为手输框（P2-2：AnimatedContent 避免收起动画叠加）
+    AnimatedContent(
+        targetState = manualInputOpen,
+        transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(120)) },
+        label = "rangeInputMode"
+    ) { editing ->
+        if (!editing) {
+            val awaitingEnd = rangeStart != null && rangeEnd == null
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                RangeReadOnlyCapsule(
+                    label = stringResource(R.string.date_start_label),
+                    value = rangeStart?.toString()
+                        ?: stringResource(R.string.date_pick_placeholder),
+                    hasValue = rangeStart != null,
+                    highlighted = rangeStart == null,
+                    onClick = { manualInputOpen = true },
+                    modifier = Modifier.weight(1f)
+                )
+                RangeReadOnlyCapsule(
+                    label = stringResource(R.string.date_end_label),
+                    value = rangeEnd?.toString()
+                        ?: stringResource(R.string.date_pick_placeholder),
+                    hasValue = rangeEnd != null,
+                    highlighted = awaitingEnd,
+                    onClick = { manualInputOpen = true },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                DateInputField(
+                    label = stringResource(R.string.date_start_label),
+                    value = startText,
+                    error = dateErrorText(DateInput.errorKind(startText.text)),
+                    imeAction = ImeAction.Next,
+                    onImeAction = {
+                        padStartIfNeeded()
+                        focusManager.moveFocus(FocusDirection.Next)
+                    },
+                    onBlur = ::padStartIfNeeded,
+                    modifier = Modifier.weight(1f),
+                    onValueChange = { input ->
+                        val (text, caret) = DateInput.normalizeInput(input.text)
+                        startText = TextFieldValue(text, TextRange(caret))
+                        syncCalendarFromInputs()
+                    }
+                )
+                DateInputField(
+                    label = stringResource(R.string.date_end_label),
+                    value = endText,
+                    error = dateErrorText(DateInput.errorKind(endText.text)),
+                    imeAction = ImeAction.Done,
+                    onImeAction = {
+                        padEndIfNeeded()
+                        focusManager.clearFocus()
+                    },
+                    onBlur = ::padEndIfNeeded,
+                    modifier = Modifier.weight(1f),
+                    onValueChange = { input ->
+                        val (text, caret) = DateInput.normalizeInput(input.text)
+                        endText = TextFieldValue(text, TextRange(caret))
+                        syncCalendarFromInputs()
+                    }
+                )
+            }
         }
     }
 

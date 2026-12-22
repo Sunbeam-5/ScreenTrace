@@ -671,14 +671,18 @@ fun CloudSyncGroup(
             },
             confirmButton = {
                 TextButton(onClick = {
+                    val savedPwd = password.isNotEmpty()
                     onPassphraseSet(newPass)
                     onConfigChange(url, username, remoteDir)
-                    if (password.isNotEmpty()) {
+                    if (savedPwd) {
                         onPasswordSet(password)
                         password = ""
                     }
                     passphrase = ""
                     pendingReplacePassphrase = null
+                    if (url.isNotBlank() && username.isNotBlank() && (passwordSaved || savedPwd)) {
+                        editingConfig = false
+                    }
                     onNotice(context.getString(R.string.sync_replace_pass_done))
                 }) { Text(stringResource(R.string.sync_replace_pass_confirm)) }
             },
