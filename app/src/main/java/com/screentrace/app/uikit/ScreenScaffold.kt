@@ -510,3 +510,24 @@ private fun AppHeaderPreview() {
         }
     }
 }
+
+@Preview(widthDp = 360, showBackground = true, name = "SubPageHeader")
+@Composable
+private fun SubPageHeaderPreview() {
+    ScreenTimeTheme {
+        Column {
+            SubPageHeader(
+                title = "外观与主题",
+                subtitle = "实时预览顶栏文字与壁纸渐变",
+                onBack = {}
+            )
+            SubPageHeader(
+                title = "Export & Backup Configuration",
+                onBack = {},
+                actions = {
+                    HelpSheetTrigger(title = "Help", body = "Preview body")
+                }
+            )
+        }
+    }
+}

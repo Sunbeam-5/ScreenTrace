@@ -9,13 +9,17 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.mutableStateOf
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.screentrace.app.contract.PeriodType
+import com.screentrace.app.data.prefs.AppLanguage
 import com.screentrace.app.data.prefs.AppLocale
 import com.screentrace.app.data.reminder.PeriodReminderScheduler
 import com.screentrace.app.ui.AppNav
+import com.screentrace.app.ui.DebugLaunchRoute
 
 class MainActivity : ComponentActivity() {
     private val pendingPeriodType = mutableStateOf<PeriodType?>(null)
     private val pendingOpenDiagnostics = mutableStateOf(false)
+    private val pendingDebugRoute = mutableStateOf<DebugLaunchRoute?>(null)
+    private val pendingDebugLanguage = mutableStateOf<AppLanguage?>(null)
 
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(AppLocale.wrap(newBase))
@@ -25,6 +29,7 @@ class MainActivity : ComponentActivity() {
         installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (handleDebugIntent(intent)) return
         if (savedInstanceState == null) {
             pendingPeriodType.value = parsePeriodIntent(intent)
             pendingOpenDiagnostics.value = parseDiagnosticsIntent(intent)
@@ -34,7 +39,11 @@ class MainActivity : ComponentActivity() {
                 launchPeriodType = pendingPeriodType.value,
                 onConsumeLaunchPeriod = { pendingPeriodType.value = null },
                 launchOpenDiagnostics = pendingOpenDiagnostics.value,
-                onConsumeLaunchDiagnostics = { pendingOpenDiagnostics.value = false }
+                onConsumeLaunchDiagnostics = { pendingOpenDiagnostics.value = false },
+                launchDebugRoute = if (BuildConfig.DEBUG) pendingDebugRoute.value else null,
+                onConsumeLaunchDebugRoute = { pendingDebugRoute.value = null },
+                launchDebugLanguage = if (BuildConfig.DEBUG) pendingDebugLanguage.value else null,
+                onConsumeLaunchDebugLanguage = { pendingDebugLanguage.value = null }
             )
         }
     }
@@ -42,10 +51,37 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        handleDebugIntent(intent)
         parsePeriodIntent(intent)?.let { pendingPeriodType.value = it }
         if (parseDiagnosticsIntent(intent)) {
             pendingOpenDiagnostics.value = true
         }
+    }
+
+    private fun handleDebugIntent(intent: Intent?): Boolean {
+        if (!BuildConfig.DEBUG || intent == null) return false
+        val debugLang = DebugLaunchRoute.parseLanguage(
+            intent.getStringExtra(DebugLaunchRoute.EXTRA_DEBUG_LANG),
+            isDebug = true
+        )
+        if (debugLang != null) {
+            intent.removeExtra(DebugLaunchRoute.EXTRA_DEBUG_LANG)
+            if (AppLocale.readSaved(applicationContext) != debugLang) {
+                AppLocale.saveSync(applicationContext, debugLang)
+                recreate()
+                return true
+            }
+            pendingDebugLanguage.value = debugLang
+        }
+        val debugRoute = DebugLaunchRoute.parseRoute(
+            intent.getStringExtra(DebugLaunchRoute.EXTRA_DEBUG_ROUTE),
+            isDebug = true
+        )
+        if (debugRoute != null) {
+            pendingDebugRoute.value = debugRoute
+            intent.removeExtra(DebugLaunchRoute.EXTRA_DEBUG_ROUTE)
+        }
+        return false
     }
 
     private fun parseDiagnosticsIntent(intent: Intent?): Boolean =

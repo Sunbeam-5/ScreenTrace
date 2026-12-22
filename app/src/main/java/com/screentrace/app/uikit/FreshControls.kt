@@ -55,12 +55,14 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.screentrace.app.R
 import com.screentrace.app.theme.FreshType
 import com.screentrace.app.theme.LocalFreshPalette
+import com.screentrace.app.theme.ScreenTimeTheme
 import kotlin.math.roundToInt
 
 /** U-11：极淡组内分割线（`0.5.dp` + `onSurface` 8% alpha）。 */
@@ -444,6 +446,46 @@ fun FreshSlider(
                     }
                 }
             }
+        }
+    }
+}
+
+@Preview(widthDp = 360, showBackground = true, name = "FreshControls")
+@Composable
+private fun FreshControlsPreview() {
+    ScreenTimeTheme {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(text = "FreshSwitch / Help", style = FreshType.body)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    FreshSwitch(checked = true, onCheckedChange = {})
+                    FreshSwitch(checked = false, onCheckedChange = {})
+                    HelpSheetTrigger(title = "Help", body = "Preview help content")
+                }
+            }
+            FreshDivider()
+            FreshSlider(
+                label = "Wallpaper Dim",
+                valueLabel = "30%",
+                value = 30f,
+                valueRange = 0f..60f,
+                enabled = true,
+                presets = listOf(0 to "0%", 20 to "20%", 40 to "40%", 60 to "60%"),
+                onValueChange = {},
+                onValueChangeFinished = {}
+            )
         }
     }
 }

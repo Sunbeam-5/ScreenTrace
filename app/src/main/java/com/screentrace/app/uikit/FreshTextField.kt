@@ -30,9 +30,11 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.screentrace.app.theme.FreshType
 import com.screentrace.app.theme.LocalFreshPalette
+import com.screentrace.app.theme.ScreenTimeTheme
 
 /**
  * U-02：全应用统一柔和填充输入框，替换原生硬边框 Material 3 `OutlinedTextField`。
@@ -272,6 +274,48 @@ private fun FreshTextFieldContainer(
                 style = FreshType.label,
                 color = palette.onSurfaceVariant,
                 modifier = Modifier.padding(start = 4.dp)
+            )
+        }
+    }
+}
+
+@Preview(widthDp = 360, showBackground = true, name = "FreshTextField")
+@Composable
+private fun FreshTextFieldPreview() {
+    ScreenTimeTheme {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            FreshTextField(
+                value = "https://dav.jianguoyun.com/dav/",
+                onValueChange = {},
+                label = "WebDAV 服务器地址",
+                modifier = Modifier.fillMaxWidth()
+            )
+            FreshTextField(
+                value = "",
+                onValueChange = {},
+                label = "API Key",
+                placeholder = "sk-...",
+                supportingText = "Stored encrypted on this device only",
+                trailingContent = {
+                    Text(
+                        text = "Show",
+                        style = FreshType.labelBold,
+                        color = LocalFreshPalette.current.primary
+                    )
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
+            FreshTextField(
+                value = "2026-13-01",
+                onValueChange = {},
+                label = "Start Date",
+                errorText = "Month must be between 01 and 12",
+                modifier = Modifier.fillMaxWidth()
             )
         }
     }

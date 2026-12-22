@@ -31,6 +31,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.screentrace.app.R
 import com.screentrace.app.data.backup.BackupFile
@@ -46,6 +47,7 @@ import com.screentrace.app.data.sync.deviceBackupSummary
 import com.screentrace.app.data.sync.userMessage
 import com.screentrace.app.theme.FreshType
 import com.screentrace.app.theme.LocalFreshPalette
+import com.screentrace.app.theme.ScreenTimeTheme
 import com.screentrace.app.uikit.SecondaryButton
 import java.time.Instant
 import java.time.ZoneId
@@ -742,3 +744,73 @@ fun CloudSyncGroup(
 private fun formatSyncTime(ms: Long): String =
     DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
         .format(Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()))
+
+@Preview(widthDp = 360, showBackground = true, name = "CloudSyncStatusCard")
+@Composable
+private fun CloudSyncStatusCardPreview() {
+    ScreenTimeTheme {
+        val palette = LocalFreshPalette.current
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(palette.surfaceVariant.copy(alpha = 0.55f))
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = maskWebDavEndpoint("https://dav.jianguoyun.com/dav/ScreenTrace/"),
+                        style = FreshType.body,
+                        color = palette.onSurface,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(palette.primaryContainer)
+                            .padding(horizontal = 10.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            text = "已连接",
+                            style = FreshType.label,
+                            color = palette.onPrimaryContainer
+                        )
+                    }
+                }
+                Text(
+                    text = "${maskAccountLabel("alice@example.com")} · 端到端加密",
+                    style = FreshType.label,
+                    color = palette.onSurfaceVariant
+                )
+                Text(
+                    text = "2026-12-22 10:30 · 成功",
+                    style = FreshType.label,
+                    color = palette.onSurfaceVariant
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SecondaryButton(
+                    text = "编辑配置",
+                    onClick = {},
+                    modifier = Modifier.weight(1f)
+                )
+                SecondaryButton(
+                    text = "测试连接",
+                    onClick = {},
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}

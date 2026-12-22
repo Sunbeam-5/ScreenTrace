@@ -85,6 +85,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.screentrace.app.contract.DEFAULT_LOW_THRESHOLD_MIN
 import com.screentrace.app.data.prefs.LowUsageThreshold
@@ -98,6 +99,7 @@ import com.screentrace.app.data.wallpaper.WallpaperConfig
 import com.screentrace.app.data.wallpaper.WallpaperTuning
 import com.screentrace.app.theme.FreshType
 import com.screentrace.app.theme.LocalFreshPalette
+import com.screentrace.app.theme.ScreenTimeTheme
 import com.screentrace.app.theme.ThemeVariant
 import com.screentrace.app.uikit.NumberWheelSheet
 import com.screentrace.app.uikit.PrimaryButton
@@ -2474,6 +2476,40 @@ private fun ThemeModeMiniMock(
                     Box(Modifier.fillMaxWidth(0.7f).height(5.dp).clip(CircleShape).background(darkLine))
                 }
             }
+        }
+    }
+}
+
+@Preview(widthDp = 360, showBackground = true, name = "WallpaperPreview Light")
+@Composable
+private fun WallpaperLivePreviewCardLightPreview() {
+    ScreenTimeTheme(darkTheme = false) {
+        val sample = remember {
+            androidx.compose.ui.graphics.ImageBitmap(width = 4, height = 4)
+        }
+        Box(modifier = Modifier.padding(16.dp)) {
+            WallpaperLivePreviewCard(
+                fallbackBitmap = sample,
+                dimPercent = 30,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+}
+
+@Preview(widthDp = 360, showBackground = true, name = "WallpaperPreview Dark")
+@Composable
+private fun WallpaperLivePreviewCardDarkPreview() {
+    ScreenTimeTheme(darkTheme = true) {
+        val sample = remember {
+            androidx.compose.ui.graphics.ImageBitmap(width = 4, height = 4)
+        }
+        Box(modifier = Modifier.padding(16.dp)) {
+            WallpaperLivePreviewCard(
+                fallbackBitmap = sample,
+                dimPercent = 30,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 }

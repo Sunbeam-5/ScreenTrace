@@ -151,7 +151,11 @@ fun AppNav(
     launchPeriodType: com.screentrace.app.contract.PeriodType? = null,
     onConsumeLaunchPeriod: () -> Unit = {},
     launchOpenDiagnostics: Boolean = false,
-    onConsumeLaunchDiagnostics: () -> Unit = {}
+    onConsumeLaunchDiagnostics: () -> Unit = {},
+    launchDebugRoute: DebugLaunchRoute? = null,
+    onConsumeLaunchDebugRoute: () -> Unit = {},
+    launchDebugLanguage: com.screentrace.app.data.prefs.AppLanguage? = null,
+    onConsumeLaunchDebugLanguage: () -> Unit = {}
 ) {
     com.screentrace.app.uikit.PerfProbe.tick("Compose/AppNav")
     val context = LocalContext.current
@@ -278,6 +282,13 @@ fun AppNav(
         if (launchOpenDiagnostics) {
             viewModel.openDiagnosticsFromAlert()
             onConsumeLaunchDiagnostics()
+        }
+    }
+    // 仅 Debug：同步调试 Intent 指定的语言到 DataStore（Release 恒为 null）
+    LaunchedEffect(launchDebugLanguage) {
+        if (com.screentrace.app.BuildConfig.DEBUG && launchDebugLanguage != null) {
+            viewModel.setAppLanguage(launchDebugLanguage)
+            onConsumeLaunchDebugLanguage()
         }
     }
     // CR-15 B：今日页与统计页各自持有日期状态，互不影响
@@ -415,6 +426,76 @@ fun AppNav(
     var showWallpaperEditor by rememberSaveable { mutableStateOf(false) }
     // 14a 余项（v4）：设置首页独立「分享长图」实时预览页
     var showSharePoster by rememberSaveable { mutableStateOf(false) }
+
+    // 仅 Debug：冷启动/热启动直达指定页面（供模拟器自动截屏自检，Release 恒忽略）
+    LaunchedEffect(launchDebugRoute, onboardingDone) {
+        if (!com.screentrace.app.BuildConfig.DEBUG || launchDebugRoute == null) return@LaunchedEffect
+        when (onboardingDone) {
+            null -> return@LaunchedEffect
+            false -> {
+                viewModel.completeOnboarding()
+                return@LaunchedEffect
+            }
+            true -> Unit
+        }
+        showDateSheet = false
+        showStyleSheet = false
+        showDevicePanel = false
+        showSharePoster = false
+        when (launchDebugRoute) {
+            DebugLaunchRoute.TODAY -> viewModel.selectMain(AppPage.Today)
+            DebugLaunchRoute.STATS -> viewModel.selectMain(AppPage.Stats)
+            DebugLaunchRoute.CALENDAR -> viewModel.selectMain(AppPage.Calendar)
+            DebugLaunchRoute.SETTINGS_HOME -> viewModel.openSettings()
+            DebugLaunchRoute.SETTINGS_DATA -> {
+                viewModel.openSettings()
+                viewModel.openSettingsCategory(SettingsCategory.DATA)
+            }
+            DebugLaunchRoute.SETTINGS_APPEARANCE -> {
+                viewModel.openSettings()
+                viewModel.openSettingsCategory(SettingsCategory.APPEARANCE)
+            }
+            DebugLaunchRoute.SETTINGS_BACKUP -> {
+                viewModel.openSettings()
+                viewModel.openSettingsCategory(SettingsCategory.BACKUP)
+            }
+            DebugLaunchRoute.SETTINGS_REMINDERS -> {
+                viewModel.openSettings()
+                viewModel.openSettingsCategory(SettingsCategory.REMINDERS)
+            }
+            DebugLaunchRoute.SETTINGS_AI -> {
+                viewModel.openSettings()
+                viewModel.openSettingsCategory(SettingsCategory.AI)
+            }
+            DebugLaunchRoute.SETTINGS_ABOUT -> {
+                viewModel.openSettings()
+                viewModel.openSettingsCategory(SettingsCategory.ABOUT)
+            }
+            DebugLaunchRoute.SETTINGS_SYNC -> {
+                viewModel.openSettings()
+                viewModel.openSettingsCategory(SettingsCategory.BACKUP)
+                viewModel.openCloudSync()
+            }
+            DebugLaunchRoute.ASSISTANT -> viewModel.openAssistant()
+            DebugLaunchRoute.SHARE_POSTER -> {
+                viewModel.openSettings()
+                showSharePoster = true
+            }
+            DebugLaunchRoute.DATE_SHEET -> {
+                viewModel.selectMain(AppPage.Stats)
+                kotlinx.coroutines.delay(150L)
+                dateSheetMode = DateSheetMode.RANGE.name
+                showDateSheet = true
+            }
+            DebugLaunchRoute.DATE_SHEET_DAY -> {
+                viewModel.selectMain(AppPage.Today)
+                kotlinx.coroutines.delay(150L)
+                dateSheetMode = DateSheetMode.DAY.name
+                showDateSheet = true
+            }
+        }
+        onConsumeLaunchDebugRoute()
+    }
 
     // §5.5 / §7-22：二级页容器变换的起点（最近一次在主页面层按下的位置）。
     // 进入与退出共用同一起点，所以「返回手势」和「返回按钮」缩回的是同一个地方。

@@ -773,3 +773,39 @@ private fun FilterChipBarPreview() {
         }
     }
 }
+
+@Preview(widthDp = 360, showBackground = true, name = "RangePresets & Capsules")
+@Composable
+private fun RangePickerHeaderPreview() {
+    ScreenTimeTheme {
+        Column(
+            modifier = Modifier.padding(vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            RangeQuickPresetRow(onApply = {})
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                RangeReadOnlyCapsule(
+                    label = "Start Date",
+                    value = "2026-12-16",
+                    hasValue = true,
+                    highlighted = false,
+                    onClick = {},
+                    modifier = Modifier.weight(1f)
+                )
+                RangeReadOnlyCapsule(
+                    label = "End Date",
+                    value = "Tap calendar",
+                    hasValue = false,
+                    highlighted = true,
+                    onClick = {},
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
