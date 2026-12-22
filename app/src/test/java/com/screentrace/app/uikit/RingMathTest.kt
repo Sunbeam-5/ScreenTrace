@@ -1,5 +1,6 @@
 package com.screentrace.app.uikit
 
+import com.screentrace.app.data.prefs.AppLanguage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -76,6 +77,22 @@ class RingMathTest {
         assertEquals(
             "今日亮屏 0分钟，目标 4小时，完成 0%",
             RingMath.description("今日亮屏", usageMinutes = 0, goalMinutes = 240)
+        )
+    }
+
+    @Test
+    fun `圆环读屏 英文模式无中文字符且语义准确`() {
+        assertEquals(
+            "Today's Screen Time 1h 6m, goal 8h, 13% done",
+            RingMath.description("Today's Screen Time", usageMinutes = 66, goalMinutes = 480, language = AppLanguage.EN)
+        )
+        assertEquals(
+            "Today's Screen Time 5h 42m, 1h 42m over goal",
+            RingMath.description("Today's Screen Time", usageMinutes = 342, goalMinutes = 240, language = AppLanguage.EN)
+        )
+        assertEquals(
+            "Daily avg 2h 2m, no goal set",
+            RingMath.description("Daily avg", usageMinutes = 122, goalMinutes = 0, language = AppLanguage.EN)
         )
     }
 }

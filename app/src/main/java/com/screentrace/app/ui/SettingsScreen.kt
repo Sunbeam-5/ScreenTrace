@@ -427,6 +427,7 @@ fun SettingsScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LanguageGroup(
     appLanguage: com.screentrace.app.data.prefs.AppLanguage,
@@ -445,7 +446,10 @@ private fun LanguageGroup(
             style = FreshType.label,
             color = palette.onSurfaceVariant
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             ChoiceChip(
                 label = systemLabel,
                 selected = appLanguage == com.screentrace.app.data.prefs.AppLanguage.SYSTEM,
@@ -659,13 +663,18 @@ private fun SettingsNavCard(
         categories.forEachIndexed { idx, cat ->
             val catTitle = androidx.compose.ui.res.stringResource(cat.titleRes())
             val catSubtitle = androidx.compose.ui.res.stringResource(cat.subtitleRes())
+            val catCd = androidx.compose.ui.res.stringResource(
+                com.screentrace.app.R.string.settings_cat_row_cd,
+                catTitle,
+                summaries[cat].orEmpty()
+            )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
                     .semantics {
                         role = Role.Button
-                        contentDescription = "$catTitle，${summaries[cat]}"
+                        contentDescription = catCd
                     }
                     .clickable { onSelectCategory(cat) }
                     .padding(vertical = 13.dp),
@@ -2191,13 +2200,18 @@ internal fun SettingSwitchRow(
 @Composable
 internal fun ActionRow(label: String, value: String, onClick: () -> Unit) {
     val palette = LocalFreshPalette.current
+    val actionCd = androidx.compose.ui.res.stringResource(
+        com.screentrace.app.R.string.settings_action_row_cd,
+        label,
+        value
+    )
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .semantics {
                 role = Role.Button
-                contentDescription = "$label，当前 $value"
+                contentDescription = actionCd
             }
             .clickable(onClick = onClick)
             .padding(vertical = 12.dp),
@@ -2276,6 +2290,11 @@ private fun ThemeModePreviewRow(
     ) {
         com.screentrace.app.data.prefs.ThemeMode.entries.forEach { mode ->
             val isSelected = mode == selected
+            val modeLabel = mode.localizedLabel()
+            val modeCd = androidx.compose.ui.res.stringResource(
+                com.screentrace.app.R.string.theme_mode_option_cd,
+                modeLabel
+            )
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -2288,7 +2307,7 @@ private fun ThemeModePreviewRow(
                     .background(if (isSelected) palette.primaryContainer.copy(alpha = 0.25f) else palette.track.copy(alpha = 0.45f))
                     .semantics {
                         role = Role.RadioButton
-                        contentDescription = "${mode.label}模式"
+                        contentDescription = modeCd
                     }
                     .clickable { onSelect(mode) }
                     .padding(8.dp),
@@ -2309,7 +2328,7 @@ private fun ThemeModePreviewRow(
                         )
                     }
                     Text(
-                        text = mode.label,
+                        text = modeLabel,
                         style = FreshType.label,
                         color = if (isSelected) palette.primary else palette.onSurfaceVariant,
                         maxLines = 1

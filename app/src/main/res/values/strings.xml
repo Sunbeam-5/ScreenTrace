@@ -594,7 +594,7 @@
     <string name="sync_clear_pass_confirm">确认清除</string>
     <string name="sync_clear_pass_done">已清除云端加密口令</string>
     <string name="sync_gdrive_client_hint">零 GMS 纯 OAuth 2.0 PKCE，备份仅存隐藏应用数据区（appDataFolder），不出现在网盘文件列表</string>
-    <string name="sync_gdrive_save_client_id">保存 Client ID</string>
+    <string name="sync_gdrive_save_client_id">保存 ID</string>
     <string name="sync_gdrive_client_saved">Google Drive Client ID 已保存</string>
     <string name="sync_gdrive_hide_guide">收起配置指引</string>
     <string name="sync_gdrive_show_guide">查看配置指引</string>
@@ -794,4 +794,14 @@
     <string name="month_short_1">1月</string>
     <string name="month_short_6">6月</string>
     <string name="month_short_12">12月</string>
+
+    <!-- Phase 6 真机验收补齐：圆环、顶栏、设置行、主题预览与日历翻月 -->
+    <string name="ring_goal_clock">目标 %1$s</string>
+    <string name="theme_mode_option_cd">%1$s模式</string>
+    <string name="header_action_date_cd">选择日期</string>
+    <string name="header_action_style_cd">界面风格</string>
+    <string name="settings_action_row_cd">%1$s，当前 %2$s</string>
+    <string name="settings_cat_row_cd">%1$s，%2$s</string>
+    <string name="calendar_prev_month_cd">上一个月</string>
+    <string name="calendar_next_month_cd">下一个月</string>
 </resources>

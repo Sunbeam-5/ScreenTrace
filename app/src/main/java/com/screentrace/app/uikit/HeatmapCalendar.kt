@@ -30,9 +30,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.screentrace.app.R
 import com.screentrace.app.contract.CalendarLevel
+import com.screentrace.app.data.prefs.AppLanguage
+import com.screentrace.app.data.prefs.AppLocale
 import com.screentrace.app.theme.FreshType
 import com.screentrace.app.theme.LocalFreshPalette
 import com.screentrace.app.theme.ScreenTimeTheme
+import com.screentrace.app.ui.LocalAppLanguage
 import java.time.LocalDate
 
 /**
@@ -54,7 +57,9 @@ fun HeatmapCalendar(
     onDayClick: (CalendarLevel) -> Unit = {}
 ) {
     val palette = LocalFreshPalette.current
+    val appLanguage = LocalAppLanguage.current
     val heatRamp = listOf(palette.heat0, palette.heat1, palette.heat2, palette.heat3, palette.heat4)
+    val rowWeekdayLabels = if (appLanguage.isEnglish()) weekdayLabelsEn else weekdayLabelsZh
     // §7-24：年视图必须**完整落在卡片可视区内且水平居中**。
     // 原来固定 9dp 格 + 网格区 horizontalScroll：宽屏上整个 Row 是 wrap-content 靠左，
     // 窄屏上右半被滚动裁掉——真机反馈「年视图截断且偏左」就是这两件事叠在一起。
@@ -80,7 +85,7 @@ fun HeatmapCalendar(
         ) {
             // 星期列固定（一/三/五/日 行标）
             Column(verticalArrangement = Arrangement.spacedBy(gap)) {
-                weekdayLabels.forEach { label ->
+                rowWeekdayLabels.forEach { label ->
                     Box(
                         modifier = Modifier.size(width = labelWidth, height = effectiveCell),
                     contentAlignment = Alignment.Center
@@ -111,7 +116,7 @@ fun HeatmapCalendar(
                                     .clip(RoundedCornerShape(3.dp))
                                     .background(heatRamp[cell.level.coerceIn(0, 4)])
                                     .semantics {
-                                        contentDescription = heatmapCellDescription(cell)
+                                        contentDescription = heatmapCellDescription(cell, appLanguage)
                                     }
                                     .clickable { onDayClick(cell) }
                             )
@@ -129,10 +134,26 @@ fun HeatmapCalendar(
 /** 极窄屏的格子下限：再小就看不清了，此时退化为网格区横向滚动。 */
 private val MIN_CELL_SIZE = 4.dp
 
-private val weekdayLabels = listOf("一", "", "三", "", "五", "", "日")
+private val weekdayLabelsZh = listOf("一", "", "三", "", "五", "", "日")
+private val weekdayLabelsEn = listOf("M", "", "W", "", "F", "", "S")
 
 /** §5.9：逐格播报真实日期 + 记录状态（色档换算为时长区间）。 */
-private fun heatmapCellDescription(cell: CalendarLevel): String {
+private fun heatmapCellDescription(
+    cell: CalendarLevel,
+    language: AppLanguage = AppLanguage.ZH_CN
+): String {
+    if (language.isEnglish()) {
+        val dateText = "${AppLocale.formatMonthDay(cell.date, language)}, ${cell.date.year}"
+        val stateText = when {
+            !cell.recorded -> "no data"
+            cell.level == 0 -> "0m"
+            cell.level == 1 -> "under 2h"
+            cell.level == 2 -> "2–4h"
+            cell.level == 3 -> "4–6h"
+            else -> "6h+"
+        }
+        return "$dateText, $stateText"
+    }
     val dateText = "${cell.date.year}年${cell.date.monthValue}月${cell.date.dayOfMonth}日"
     val stateText = when {
         !cell.recorded -> "无记录"

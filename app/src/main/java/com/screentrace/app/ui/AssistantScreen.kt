@@ -710,7 +710,7 @@ private fun HighlightedAppRow(apps: List<AssistantAppChip>) {
             ) {
                 AppIcon(pkg = app.pkg, name = app.name, size = 18.dp)
                 val label = if (app.minutes > 0) {
-                    "${app.name} ${UsageCalculator.formatDuration(app.minutes)}"
+                    "${app.name} ${localizedDuration(app.minutes)}"
                 } else {
                     app.name
                 }

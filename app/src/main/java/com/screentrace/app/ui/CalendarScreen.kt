@@ -432,11 +432,14 @@ private fun FlameIcon(modifier: Modifier = Modifier, tint: Color) {
 @Composable
 private fun MonthArrow(isNext: Boolean, onClick: () -> Unit) {
     val palette = LocalFreshPalette.current
+    val arrowCd = stringResource(
+        if (isNext) R.string.calendar_next_month_cd else R.string.calendar_prev_month_cd
+    )
     Box(
         modifier = Modifier
             .size(48.dp)
             .semantics {
-                contentDescription = if (isNext) "下一个月" else "上一个月"
+                contentDescription = arrowCd
                 role = Role.Button
             }
             .clickable(onClick = onClick),

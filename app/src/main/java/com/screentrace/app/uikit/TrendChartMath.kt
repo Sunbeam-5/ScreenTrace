@@ -78,7 +78,16 @@ object TrendChartMath {
      * 同格式）。**无记录与真实 0 必须可区分**——「不伪造数值」的红线在读屏侧同样成立：
      * recorded=false 一律报「无记录」，即使 minutes 有脏值。
      */
-    fun barDescription(point: DailyPoint): String {
+    fun barDescription(
+        point: DailyPoint,
+        language: com.screentrace.app.data.prefs.AppLanguage = com.screentrace.app.data.prefs.AppLanguage.ZH_CN
+    ): String {
+        if (language.isEnglish()) {
+            val dateText = "${com.screentrace.app.data.prefs.AppLocale.formatMonthDay(point.date, language)}, ${point.date.year}"
+            val state = if (!point.recorded) "no data"
+            else com.screentrace.app.data.prefs.AppLocale.formatDuration(point.minutes, language)
+            return "$dateText, $state"
+        }
         val dateText = "${point.date.year}年${point.date.monthValue}月${point.date.dayOfMonth}日"
         val state = if (!point.recorded) "无记录"
         else com.screentrace.app.contract.UsageCalculator.formatDuration(point.minutes)

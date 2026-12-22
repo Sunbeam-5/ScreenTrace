@@ -224,7 +224,7 @@ private fun AppRow(
             }
         }
         Text(
-            text = UsageCalculator.formatDuration(app.minutes),
+            text = localizedDuration(app.minutes),
             style = FreshType.label,
             color = palette.onSurfaceVariant,
             textAlign = TextAlign.End

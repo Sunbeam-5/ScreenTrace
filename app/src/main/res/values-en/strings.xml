@@ -594,7 +594,7 @@
     <string name="sync_clear_pass_confirm">Clear</string>
     <string name="sync_clear_pass_done">Cloud encryption passphrase cleared</string>
     <string name="sync_gdrive_client_hint">Zero-GMS pure OAuth 2.0 PKCE. Backups live in hidden appDataFolder and never clutter your Drive file list.</string>
-    <string name="sync_gdrive_save_client_id">Save Client ID</string>
+    <string name="sync_gdrive_save_client_id">Save ID</string>
     <string name="sync_gdrive_client_saved">Google Drive Client ID saved</string>
     <string name="sync_gdrive_hide_guide">Hide Setup Guide</string>
     <string name="sync_gdrive_show_guide">Setup Guide</string>
@@ -794,4 +794,14 @@
     <string name="month_short_1">Jan</string>
     <string name="month_short_6">Jun</string>
     <string name="month_short_12">Dec</string>
+
+    <!-- Phase 6 on-device acceptance: ring, header, settings rows, theme previews & calendar arrows -->
+    <string name="ring_goal_clock">Goal %1$s</string>
+    <string name="theme_mode_option_cd">%1$s mode</string>
+    <string name="header_action_date_cd">Select date</string>
+    <string name="header_action_style_cd">Theme style</string>
+    <string name="settings_action_row_cd">%1$s, current %2$s</string>
+    <string name="settings_cat_row_cd">%1$s, %2$s</string>
+    <string name="calendar_prev_month_cd">Previous month</string>
+    <string name="calendar_next_month_cd">Next month</string>
 </resources>

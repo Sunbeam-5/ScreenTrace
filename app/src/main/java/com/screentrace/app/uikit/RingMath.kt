@@ -1,6 +1,8 @@
 package com.screentrace.app.uikit
 
 import com.screentrace.app.contract.UsageCalculator
+import com.screentrace.app.data.prefs.AppLanguage
+import com.screentrace.app.data.prefs.AppLocale
 
 /**
  * CR-07（新规格 §4.2）：**目标环双层**几何——`progress = 当日使用 / 每日目标`，
@@ -31,7 +33,22 @@ object RingMath {
      * 时长文案与页面同源（[UsageCalculator.formatDuration]）；超目标单说超出多少，
      * 未设目标如实说「未设置目标」，不编造百分比。
      */
-    fun description(caption: String, usageMinutes: Int, goalMinutes: Int): String {
+    fun description(
+        caption: String,
+        usageMinutes: Int,
+        goalMinutes: Int,
+        language: AppLanguage = AppLanguage.ZH_CN
+    ): String {
+        if (language.isEnglish()) {
+            val usage = AppLocale.formatDuration(usageMinutes, language)
+            return when {
+                goalMinutes <= 0 -> "$caption $usage, no goal set"
+                usageMinutes > goalMinutes ->
+                    "$caption $usage, ${AppLocale.formatDuration(usageMinutes - goalMinutes, language)} over goal"
+                else ->
+                    "$caption $usage, goal ${AppLocale.formatDuration(goalMinutes, language)}, ${usageMinutes * 100 / goalMinutes}% done"
+            }
+        }
         val usage = UsageCalculator.formatDuration(usageMinutes)
         return when {
             goalMinutes <= 0 -> "$caption $usage，未设置目标"

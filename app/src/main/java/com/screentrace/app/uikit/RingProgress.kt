@@ -26,11 +26,14 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.sp
+import com.screentrace.app.R
 import com.screentrace.app.contract.UsageCalculator
 import com.screentrace.app.theme.FreshType
 import com.screentrace.app.theme.LocalFreshPalette
 import com.screentrace.app.theme.ScreenTimeTheme
+import com.screentrace.app.ui.LocalAppLanguage
 
 /**
  * §5.3 / §5.7 hero 圆环（CR-07 **目标环双层**，新规格 §4.2）：
@@ -52,6 +55,7 @@ fun RingProgress(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalFreshPalette.current
+    val appLanguage = LocalAppLanguage.current
     val reduceMotion = rememberReduceMotion()
     val hasGoal = goalMinutes > 0
     val clamped = RingMath.clampProgress(progress)
@@ -70,7 +74,7 @@ fun RingProgress(
             .size(184.dp)
             // §7.3 读屏：圆环整体一句话（替换内部三行逐条朗读），文案见 [RingMath.description]
             .clearAndSetSemantics {
-                contentDescription = RingMath.description(caption, usageMinutes, goalMinutes)
+                contentDescription = RingMath.description(caption, usageMinutes, goalMinutes, appLanguage)
             },
         contentAlignment = Alignment.Center
     ) {
@@ -124,7 +128,7 @@ fun RingProgress(
             if (hasGoal) {
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "目标 ${UsageCalculator.formatClock(goalMinutes)}",
+                    text = stringResource(R.string.ring_goal_clock, UsageCalculator.formatClock(goalMinutes)),
                     style = FreshType.label,
                     color = palette.onSurfaceVariant
                 )

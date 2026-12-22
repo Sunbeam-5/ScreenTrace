@@ -34,6 +34,8 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.screentrace.app.ui.AccessibilityDescriptions
+import com.screentrace.app.ui.LocalAppLanguage
+import com.screentrace.app.ui.localizedDuration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -63,11 +65,12 @@ fun AppBreakdownSection(
 ) {
     if (rows.isEmpty()) return
     val palette = LocalFreshPalette.current
+    val appLanguage = LocalAppLanguage.current
     val colors = listOf(palette.chart1, palette.chart2, palette.chart3, palette.chart4, palette.chart5)
 
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         // 色带：高 14、每段圆角 7、段间距 3，按分钟权重
-        val barSummary = AccessibilityDescriptions.appBreakdownSummary(rows)
+        val barSummary = AccessibilityDescriptions.appBreakdownSummary(rows, appLanguage)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -102,6 +105,7 @@ private fun BreakdownRowItem(
     onAppClick: ((pkg: String, name: String) -> Unit)? = null
 ) {
     val palette = LocalFreshPalette.current
+    val displayName = if (row.pkg == "_other_") stringResource(R.string.cat_other) else row.name
     val clickable = onAppClick != null && row.pkg.isNotBlank() && row.pkg != "_other_" && row.pkg != "other"
     Row(
         modifier = Modifier
@@ -125,9 +129,9 @@ private fun BreakdownRowItem(
         Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(dotColor))
         // AppIcon 自带 size×0.36 圆角（28dp → 约 10dp），与规格 9dp 同量级；
         // 取不到图标时回退首字母占位，不因包可见性限制崩页面。
-        AppIcon(pkg = row.pkg, name = row.name, size = 28.dp)
+        AppIcon(pkg = row.pkg, name = displayName, size = 28.dp)
         Text(
-            text = row.name,
+            text = displayName,
             style = FreshType.body,
             color = palette.onSurface,
             maxLines = 1,
@@ -135,7 +139,7 @@ private fun BreakdownRowItem(
             modifier = Modifier.weight(1f)
         )
         Text(
-            text = UsageCalculator.formatDuration(row.minutes),
+            text = localizedDuration(row.minutes),
             style = FreshType.numberBody,
             color = palette.onSurface,
             maxLines = 1
@@ -171,7 +175,7 @@ private fun DayNightBar(dayPercent: Int?) {
     }
     val left = split.dayPercent
     val right = split.nightPercent
-    val dayNightDesc = AccessibilityDescriptions.dayNightBarSummary(dayPercent)
+    val dayNightDesc = AccessibilityDescriptions.dayNightBarSummary(dayPercent, LocalAppLanguage.current)
     Column(
         modifier = Modifier
             .fillMaxWidth()

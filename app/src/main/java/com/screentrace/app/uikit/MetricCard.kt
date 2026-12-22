@@ -40,9 +40,12 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.screentrace.app.contract.UsageCalculator
+import com.screentrace.app.data.prefs.AppLanguage
+import com.screentrace.app.data.prefs.AppLocale
 import com.screentrace.app.theme.FreshType
 import com.screentrace.app.theme.LocalFreshPalette
 import com.screentrace.app.theme.ScreenTimeTheme
+import com.screentrace.app.ui.LocalAppLanguage
 
 /** tonal 双卡的两个变体（§5.5 MetricCard / §5.7 tonal 双卡）。 */
 enum class MetricCardVariant { Secondary, Primary }
@@ -57,8 +60,20 @@ enum class MetricCardVariant { Secondary, Primary }
 internal fun metricCardDescription(
     label: String,
     value: MetricValue,
-    note: String? = null
+    note: String? = null,
+    language: AppLanguage = AppLanguage.ZH_CN
 ): String {
+    if (language.isEnglish()) {
+        val valueText = when (value) {
+            is MetricValue.Number -> value.text
+            is MetricValue.Duration -> AppLocale.formatDuration(value.minutes, language)
+        }
+        return buildString {
+            append(label).append(' ').append(valueText)
+            if (note != null) append(", ").append(note)
+            append(", view details")
+        }
+    }
     val valueText = when (value) {
         is MetricValue.Number -> value.text
         is MetricValue.Duration -> UsageCalculator.formatDuration(value.minutes)
@@ -123,6 +138,7 @@ fun MetricCard(
     // 否则只有内容在缩、底板不动，按下去会露出边。
     // CR-07/§4.1：可下钻卡最小高 124、统计型 104（heightIn 不写死，1.3 倍字体可增高）
     val minH = if (onClick != null) 124.dp else if (compact) 104.dp else 0.dp
+    val appLanguage = LocalAppLanguage.current
     val base = if (onClick == null) {
         modifier
             .heightIn(min = minH)
@@ -148,8 +164,8 @@ fun MetricCard(
             // 无法激活），重新声明动作后恢复 clickable=true。
             .clearAndSetSemantics {
                 role = Role.Button
-                contentDescription = clickDescription ?: metricCardDescription(label, value, note)
-                onClick(label = "查看详情") {
+                contentDescription = clickDescription ?: metricCardDescription(label, value, note, appLanguage)
+                onClick(label = if (appLanguage.isEnglish()) "View details" else "查看详情") {
                     onClick()
                     true
                 }

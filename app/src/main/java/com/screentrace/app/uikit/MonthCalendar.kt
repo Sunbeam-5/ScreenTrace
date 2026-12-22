@@ -30,10 +30,13 @@ import androidx.compose.ui.unit.dp
 import com.screentrace.app.R
 import com.screentrace.app.contract.CalendarLevel
 import com.screentrace.app.contract.UsageCalculator
+import com.screentrace.app.data.prefs.AppLanguage
+import com.screentrace.app.data.prefs.AppLocale
 import com.screentrace.app.theme.FreshType
 import com.screentrace.app.theme.LocalFreshPalette
 import com.screentrace.app.theme.ScreenTimeTheme
 import com.screentrace.app.theme.contrastRatio
+import com.screentrace.app.ui.LocalAppLanguage
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
@@ -95,6 +98,7 @@ fun MonthCalendar(
         }
     }
 
+    val appLanguage = LocalAppLanguage.current
     // §7-24：网格必须水平居中；§5.9：360dp 下不溢出 → 格子按可用宽度收缩
     BoxWithConstraints(
         modifier = modifier.fillMaxWidth(),
@@ -118,7 +122,7 @@ fun MonthCalendar(
                         val fill = cellColor(level)
                         val dayNumber = date.dayOfMonth.toString()
                         val desc = if (inMonth && cell != null) {
-                            monthCellDescription(cell)
+                            monthCellDescription(cell, appLanguage)
                         } else {
                             null // 补位日不可点、不播报（§4.8：补位日只是布局补齐）
                         }
@@ -188,7 +192,19 @@ private val MIN_MONTH_CELL = 30.dp
  * §5.9 / §6.2：真实日期 + 记录状态；0 分钟与无记录文案区分；着色档位的读屏文案
  * 直接播报**真实时长**——旧版写死「低于 2 小时」的档位文案在新比值口径下不再成立。
  */
-private fun monthCellDescription(cell: CalendarLevel): String {
+private fun monthCellDescription(
+    cell: CalendarLevel,
+    language: AppLanguage = AppLanguage.ZH_CN
+): String {
+    if (language.isEnglish()) {
+        val dateText = "${AppLocale.formatMonthDay(cell.date, language)}, ${cell.date.year}"
+        val stateText = when {
+            !cell.recorded -> "no data"
+            cell.minutes == null || cell.minutes <= 0 -> "0m"
+            else -> AppLocale.formatDuration(cell.minutes, language)
+        }
+        return "$dateText, $stateText"
+    }
     val dateText = "${cell.date.year}年${cell.date.monthValue}月${cell.date.dayOfMonth}日"
     val stateText = when {
         !cell.recorded -> "无记录"

@@ -44,6 +44,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import com.screentrace.app.ui.AccessibilityDescriptions
+import com.screentrace.app.ui.LocalAppLanguage
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Constraints
@@ -131,7 +132,8 @@ fun CapsuleBarChart(
     val safeIndex = TrendSelectionMath.step(selectedIndex, 0, count)
     val selectedPoint = points[safeIndex]
 
-    val chartSummary = AccessibilityDescriptions.trendChartSummary(points, average)
+    val appLanguage = LocalAppLanguage.current
+    val chartSummary = AccessibilityDescriptions.trendChartSummary(points, average, appLanguage)
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -264,7 +266,7 @@ fun CapsuleBarChart(
                                             .fillMaxHeight()
                                             // §7.3 读屏：逐柱播报日期与状态（无记录 ≠ 0）
                                             .semantics {
-                                                contentDescription = TrendChartMath.barDescription(point)
+                                                contentDescription = TrendChartMath.barDescription(point, appLanguage)
                                             }
                                             .clickable(
                                                 interactionSource = remember { MutableInteractionSource() },

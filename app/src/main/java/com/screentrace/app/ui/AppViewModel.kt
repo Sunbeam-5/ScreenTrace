@@ -911,6 +911,7 @@ class AppViewModel(
     fun setAppLanguage(language: com.screentrace.app.data.prefs.AppLanguage) {
         if (language == _appLanguage.value) return
         _appLanguage.value = language
+        assistant.refreshWelcomeIfEmpty()
         persist { it.setAppLanguage(language) }
         onLanguageChanged?.invoke(language)
     }

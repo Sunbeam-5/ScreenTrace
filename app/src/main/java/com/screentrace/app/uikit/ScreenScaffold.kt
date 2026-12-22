@@ -37,12 +37,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.screentrace.app.R
 import com.screentrace.app.theme.FreshType
 import com.screentrace.app.data.wallpaper.WallpaperCropMath
 import com.screentrace.app.theme.LocalFreshPalette
@@ -232,7 +234,7 @@ fun AppHeader(
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (onBack != null) {
-            HeaderActionButton(contentDescription = "返回", onClick = onBack) {
+            HeaderActionButton(contentDescription = stringResource(R.string.action_back), onClick = onBack) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                     contentDescription = null,
@@ -271,7 +273,7 @@ fun AppHeader(
         }
         if (onAssistantClick != null) {
             HeaderActionButton(
-                contentDescription = "助手",
+                contentDescription = stringResource(R.string.assistant_short_title),
                 onClick = onAssistantClick
             ) {
                 HeaderActionIcon(HeaderAction.Assistant)
@@ -293,19 +295,19 @@ fun AppHeader(
                     androidx.compose.animation.shrinkHorizontally(tween(180))
         ) {
             HeaderActionButton(
-                contentDescription = "选择日期",
+                contentDescription = stringResource(R.string.header_action_date_cd),
                 onClick = { lastDateClick.value?.invoke() }
             ) {
                 HeaderActionIcon(HeaderAction.Date)
             }
         }
         if (onStyleClick != null) {
-            HeaderActionButton(contentDescription = "界面风格", onClick = onStyleClick) {
+            HeaderActionButton(contentDescription = stringResource(R.string.header_action_style_cd), onClick = onStyleClick) {
                 HeaderActionIcon(HeaderAction.Theme)
             }
         }
         if (onSettingsClick != null) {
-            HeaderActionButton(contentDescription = "设置", onClick = onSettingsClick) {
+            HeaderActionButton(contentDescription = stringResource(R.string.page_settings), onClick = onSettingsClick) {
                 HeaderActionIcon(HeaderAction.Settings)
             }
         }

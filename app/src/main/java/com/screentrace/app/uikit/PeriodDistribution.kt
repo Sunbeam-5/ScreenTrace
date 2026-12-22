@@ -33,6 +33,7 @@ import com.screentrace.app.contract.UsageCalculator
 import com.screentrace.app.theme.FreshType
 import com.screentrace.app.theme.LocalFreshPalette
 import com.screentrace.app.theme.ScreenTimeTheme
+import com.screentrace.app.ui.LocalAppLanguage
 import com.screentrace.app.ui.localizedDuration
 
 /**
@@ -79,7 +80,7 @@ fun PeriodDistribution(
             EmptyState(title = stringResource(R.string.period_dist_empty))
         } else {
             // 首末段外侧 18dp、内侧 8dp；段间距 3dp
-            val periodSummary = AccessibilityDescriptions.periodDistributionSummary(values, percents)
+            val periodSummary = AccessibilityDescriptions.periodDistributionSummary(values, percents, LocalAppLanguage.current)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -184,7 +185,7 @@ private fun PeriodLegendCell(
                 )
             }
             Text(
-                text = UsageCalculator.formatDuration(shownMinutes),
+                text = localizedDuration(shownMinutes),
                 style = FreshType.numberBodyLarge,
                 color = palette.onSurface,
                 maxLines = 1

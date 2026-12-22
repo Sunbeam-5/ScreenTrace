@@ -3,9 +3,13 @@ package com.screentrace.app.ui
 import com.screentrace.app.contract.Coverage
 import com.screentrace.app.contract.DailyPoint
 import com.screentrace.app.contract.MetricKind
+import com.screentrace.app.data.prefs.AppLanguage
 import com.screentrace.app.ui.detail.MetricTableRow
 import com.screentrace.app.uikit.BreakdownRow
+import com.screentrace.app.uikit.MetricValue
 import com.screentrace.app.uikit.RingMath
+import com.screentrace.app.uikit.TrendChartMath
+import com.screentrace.app.uikit.metricCardDescription
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -75,5 +79,56 @@ class AccessibilityAndFontScaleTest {
         assertTrue("1.3x 视觉字号不应超过 1.22 倍基准", at13 * 1.3f <= 46f * 1.22f + 0.05f)
         assertTrue("1.5x 视觉字号不应超过 1.22 倍基准", at15 * 1.5f <= 46f * 1.22f + 0.05f)
         assertTrue("1.5x 下应明显小于未钳制时的 46sp", at15 < 40f)
+    }
+
+    @Test
+    fun `Phase6_英文读屏摘要与卡片与柱状图不含中文字符`() {
+        val cjk = Regex("[\\u4E00-\\u9FFF]")
+        val points = listOf(
+            DailyPoint(LocalDate.of(2026, 12, 19), 664, recorded = true),
+            DailyPoint(LocalDate.of(2026, 12, 20), 0, recorded = false)
+        )
+        val trendEn = AccessibilityDescriptions.trendChartSummary(points, averageMinutes = 664, language = AppLanguage.EN)
+        assertTrue(trendEn.contains("1 day recorded"))
+        assertTrue(trendEn.contains("11h 4m"))
+        assertFalse("Unexpected CJK in: $trendEn", cjk.containsMatchIn(trendEn))
+
+        val dayNightEn = AccessibilityDescriptions.dayNightBarSummary(68, language = AppLanguage.EN)
+        assertEquals("Daytime 68%, nighttime 32%", dayNightEn)
+        assertFalse(cjk.containsMatchIn(dayNightEn))
+
+        val periodEn = AccessibilityDescriptions.periodDistributionSummary(
+            listOf(60, 120, 60, 0),
+            listOf(25, 50, 25, 0),
+            language = AppLanguage.EN
+        )
+        assertTrue(periodEn.contains("6am–12pm"))
+        assertFalse("Unexpected CJK in: $periodEn", cjk.containsMatchIn(periodEn))
+
+        val breakdownEn = AccessibilityDescriptions.appBreakdownSummary(
+            listOf(
+                BreakdownRow("Bing", "com.microsoft.bing", 30, 60, 0),
+                BreakdownRow("其他", "_other_", 20, 40, 1)
+            ),
+            language = AppLanguage.EN
+        )
+        assertTrue(breakdownEn.contains("Other 40%"))
+        assertFalse("Unexpected CJK in: $breakdownEn", cjk.containsMatchIn(breakdownEn))
+
+        val barEn = TrendChartMath.barDescription(points[0], AppLanguage.EN)
+        val barEmptyEn = TrendChartMath.barDescription(points[1], AppLanguage.EN)
+        assertTrue(barEn.contains("11h 4m"))
+        assertTrue(barEmptyEn.contains("no data"))
+        assertFalse(cjk.containsMatchIn(barEn))
+        assertFalse(cjk.containsMatchIn(barEmptyEn))
+
+        val cardEn = metricCardDescription(
+            label = "Unlocks",
+            value = MetricValue.Number("14"),
+            note = "Viewed 94 times",
+            language = AppLanguage.EN
+        )
+        assertEquals("Unlocks 14, Viewed 94 times, view details", cardEn)
+        assertFalse(cjk.containsMatchIn(cardEn))
     }
 }
