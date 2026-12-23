@@ -5,7 +5,7 @@
 ## 1. 项目与构建
 - 路径：`E:\project\ScreenTrace`，包名：`com.screentrace.app`；Kotlin 1.9.24 + Jetpack Compose（BOM 2024.06.00）+ Room 2.6.1 + DataStore + WorkManager + Glance 1.1.0。
 - 编译环境：`compileSdk = 34` / `targetSdk = 34` / `minSdk = 26`，`jvmTarget = "17"`（Gradle 8.7 可运行于 JDK 17 或 `C:\Users\Administrator\.jdks\jbr-21.0.11`）。
-- 当前主线基线（**2026-12-22**）：`v1.2.0` 本地收口待审阅（`versionCode = 120` / Room `v13` / Backup `schemaVersion = 7`），Debug & Release 双变体单测 **139 suites / 918 tests / 0 fail / 0 err / 0 skip**。
+- 当前主线基线（**2026-12-23**）：`v1.2.0` 本地收口待审阅（`versionCode = 120` / Room `v13` / Backup `schemaVersion = 7`），Debug & Release 双变体单测 **146 suites / 943 tests / 0 fail / 0 err / 0 skip**。
 
 ## 2. 先读什么
 1. [docs/需求文档-屏幕使用时间App.md](docs/需求文档-屏幕使用时间App.md) —— 数据口径、UI 规范与验收标准。

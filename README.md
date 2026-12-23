@@ -56,7 +56,7 @@ cd ScreenTrace
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-运行全量单元测试（Debug / Release 双变体均包含 139 个测试类、918 条 JVM/Robolectric 用例，无需真机）：
+运行全量单元测试（Debug / Release 双变体均包含 146 个测试类、943 条 JVM/Robolectric 用例，无需真机）：
 
 ```bash
 ./gradlew :app:testDebugUnitTest :app:testReleaseUnitTest -Pksp.incremental=false
