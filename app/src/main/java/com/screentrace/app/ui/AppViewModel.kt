@@ -1156,8 +1156,10 @@ class AppViewModel(
                 ignoredTag = ignored,
                 ignoreFilter = false
             )
-            lastUpdateCheckAtMs = now
-            runCatching { store.setLastUpdateCheckAtMs(now) }
+            if (result !is com.screentrace.app.data.update.UpdateCheckResult.Error) {
+                lastUpdateCheckAtMs = now
+                runCatching { store.setLastUpdateCheckAtMs(now) }
+            }
             if (result is com.screentrace.app.data.update.UpdateCheckResult.Available) {
                 _availableUpdate.value = result.release
                 _updateStatus.value = UpdateUiStatus.AVAILABLE

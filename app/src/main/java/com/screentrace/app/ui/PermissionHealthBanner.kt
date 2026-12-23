@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
@@ -160,18 +161,36 @@ private fun isBatteryOptimizationEnabled(context: Context): Boolean {
 }
 
 private fun openAppNotificationSettings(context: Context) {
-    runCatching {
+    val launched = runCatching {
         val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
             putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         context.startActivity(intent)
+    }.isSuccess
+    if (!launched) {
+        openAppDetailsFallback(context)
     }
 }
 
 private fun openBatteryOptimizationSettings(context: Context) {
-    runCatching {
+    val launched = runCatching {
         val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
+    }.isSuccess
+    if (!launched) {
+        openAppDetailsFallback(context)
+    }
+}
+
+private fun openAppDetailsFallback(context: Context) {
+    runCatching {
+        val intent = Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.fromParts("package", context.packageName, null)
+        ).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         context.startActivity(intent)

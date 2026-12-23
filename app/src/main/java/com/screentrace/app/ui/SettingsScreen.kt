@@ -943,20 +943,6 @@ private fun localizedPullTimeText(atMs: Long?): String {
     }
 }
 
-/** 最近一次成功拉取：今天/昨天用相对说法，更早给具体日期。 */
-private fun pullTimeText(atMs: Long?): String {
-    if (atMs == null || atMs <= 0L) return "还没有成功拉取过"
-    val zone = ZoneId.systemDefault()
-    val time = Instant.ofEpochMilli(atMs).atZone(zone).toLocalDateTime()
-    val date = time.toLocalDate()
-    val today = LocalDate.now()
-    return when {
-        date == today -> "今天 ${time.format(DateTimeFormatter.ofPattern("HH:mm"))}"
-        date == today.minusDays(1) -> "昨天 ${time.format(DateTimeFormatter.ofPattern("HH:mm"))}"
-        else -> time.format(PULL_TIME_FORMAT)
-    }
-}
-
 // ---------------------------------------------------------------- 权限与数据
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -1099,18 +1085,6 @@ private fun localizedCoverageText(coverage: HistoryCoverage?): String {
         localizedMonthDay(last),
         coverage.dayCount
     )
-}
-
-private fun coverageText(coverage: HistoryCoverage?): String {
-    if (coverage == null || !coverage.hasAny) {
-        return "本机还没有入库的历史数据。"
-    }
-    val first = coverage.firstDate
-    val last = coverage.lastDate
-    if (first == null || last == null) return "本机还没有入库的历史数据。"
-    return "已入库 ${first.monthValue}月${first.dayOfMonth}日 – " +
-        "${last.monthValue}月${last.dayOfMonth}日，共 ${coverage.dayCount} 天。" +
-        "系统只保留约 9–10 天记录，越早拉取越完整。"
 }
 
 // ---------------------------------------------------------------- 统计口径
@@ -1722,8 +1696,13 @@ private fun CollectionDiagnosticsGroup(
     val gapDates = snapshot?.recentGapDates.orEmpty()
     var showTechDetails by remember { mutableStateOf(false) }
 
-    val stateTitle = verdict?.title ?: if (pulling) "正在采集数据…" else "通道检测中"
+    val stateTitle = verdict?.let { localizedVerdictTitle(it) }
+        ?: androidx.compose.ui.res.stringResource(
+            if (pulling) com.screentrace.app.R.string.diag_collecting
+            else com.screentrace.app.R.string.diag_checking_channels
+        )
     val stateOk = verdict?.state == com.screentrace.app.data.pull.DataCollectionState.NORMAL
+    val isEnglish = LocalAppLanguage.current.isEnglish()
 
     // ① 顶部状态 Hero 卡片（柔和色块 + 双操作胶囊）
     Column(
@@ -1766,9 +1745,9 @@ private fun CollectionDiagnosticsGroup(
                     style = FreshType.body,
                     color = if (stateOk) palette.downOn else palette.overTarget
                 )
-                verdict?.detailReason?.let { reason ->
+                verdict?.let {
                     Text(
-                        text = reason,
+                        text = localizedVerdictDetailReason(it),
                         style = FreshType.label,
                         color = (if (stateOk) palette.downOn else palette.overTarget).copy(alpha = 0.85f)
                     )
@@ -1781,13 +1760,16 @@ private fun CollectionDiagnosticsGroup(
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             PrimaryButton(
-                text = if (pulling) "拉取中…" else "立即拉取",
+                text = androidx.compose.ui.res.stringResource(
+                    if (pulling) com.screentrace.app.R.string.settings_pulling
+                    else com.screentrace.app.R.string.settings_pull_now
+                ),
                 enabled = !pulling,
                 onClick = onPullNow,
                 modifier = Modifier.weight(1f)
             )
             SecondaryButton(
-                text = "重新检测",
+                text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_recheck_channels),
                 onClick = onRefreshStatuses,
                 modifier = Modifier.weight(1f)
             )
@@ -1798,22 +1780,30 @@ private fun CollectionDiagnosticsGroup(
     SettingsGroup(androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_grp_channels)) {
         val shizukuOk = shizuku == ProviderStatus.AVAILABLE
         DiagnosticChannelTile(
-            title = "Shizuku 主通道",
-            subtitle = when (shizuku) {
-                ProviderStatus.AVAILABLE -> "亮屏会话、解锁与通知完整可用"
-                ProviderStatus.NOT_INSTALLED -> "未检测到运行中的 Shizuku 服务"
-                ProviderStatus.PERMISSION_DENIED -> "服务已运行，尚未授予屏迹权限"
-                ProviderStatus.TEMPORARILY_UNAVAILABLE, null -> "服务暂时不可用，可重新检测"
-                ProviderStatus.USAGE_ACCESS_DENIED -> "未授权"
-            },
-            badgeText = if (shizukuOk) "已连接" else "待处理",
+            title = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_shizuku_title),
+            subtitle = androidx.compose.ui.res.stringResource(
+                when (shizuku) {
+                    ProviderStatus.AVAILABLE -> com.screentrace.app.R.string.settings_shizuku_ok
+                    ProviderStatus.NOT_INSTALLED -> com.screentrace.app.R.string.settings_shizuku_not_installed
+                    ProviderStatus.PERMISSION_DENIED -> com.screentrace.app.R.string.settings_shizuku_denied
+                    ProviderStatus.TEMPORARILY_UNAVAILABLE, null -> com.screentrace.app.R.string.settings_shizuku_unavailable
+                    ProviderStatus.USAGE_ACCESS_DENIED -> com.screentrace.app.R.string.onboarding_shizuku_usage_denied
+                }
+            ),
+            badgeText = androidx.compose.ui.res.stringResource(
+                if (shizukuOk) com.screentrace.app.R.string.settings_badge_connected
+                else com.screentrace.app.R.string.settings_badge_pending
+            ),
             ok = shizukuOk,
-            actionText = if (shizukuOk) null else if (shizuku == ProviderStatus.NOT_INSTALLED) "打开 Shizuku" else "申请授权",
+            actionText = if (shizukuOk) null else androidx.compose.ui.res.stringResource(
+                if (shizuku == ProviderStatus.NOT_INSTALLED) com.screentrace.app.R.string.settings_open_shizuku
+                else com.screentrace.app.R.string.onboarding_request_auth
+            ),
             onAction = if (shizukuOk) null else {
                 {
                     val requested = ShizukuAuth.request()
                     if (!requested && !ShizukuAuth.launchShizukuApp(context)) {
-                        onNotice("Shizuku 服务未运行，请先安装并启动 Shizuku")
+                        onNotice(context.getString(com.screentrace.app.R.string.settings_shizuku_not_running))
                     }
                 }
             }
@@ -1823,17 +1813,22 @@ private fun CollectionDiagnosticsGroup(
 
         val usageOk = usageStats == ProviderStatus.AVAILABLE
         DiagnosticChannelTile(
-            title = "使用情况访问",
-            subtitle = when (usageStats) {
-                ProviderStatus.AVAILABLE -> "主通道断开时自动兜底应用与时段"
-                ProviderStatus.USAGE_ACCESS_DENIED, ProviderStatus.PERMISSION_DENIED ->
-                    "未授权 · 无法作为降级兜底通道"
-                ProviderStatus.NOT_INSTALLED -> "当前系统未提供该入口"
-                ProviderStatus.TEMPORARILY_UNAVAILABLE, null -> "暂时不可用"
-            },
-            badgeText = if (usageOk) "已授权" else "未开启",
+            title = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_usage_title),
+            subtitle = androidx.compose.ui.res.stringResource(
+                when (usageStats) {
+                    ProviderStatus.AVAILABLE -> com.screentrace.app.R.string.settings_usage_ok
+                    ProviderStatus.USAGE_ACCESS_DENIED, ProviderStatus.PERMISSION_DENIED ->
+                        com.screentrace.app.R.string.settings_usage_denied
+                    ProviderStatus.NOT_INSTALLED -> com.screentrace.app.R.string.settings_usage_not_installed
+                    ProviderStatus.TEMPORARILY_UNAVAILABLE, null -> com.screentrace.app.R.string.settings_usage_unavailable
+                }
+            ),
+            badgeText = androidx.compose.ui.res.stringResource(
+                if (usageOk) com.screentrace.app.R.string.settings_badge_granted
+                else com.screentrace.app.R.string.settings_badge_off
+            ),
             ok = usageOk,
-            actionText = if (usageOk) null else "去开启",
+            actionText = if (usageOk) null else androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_go_enable),
             onAction = if (usageOk) null else {
                 {
                     val intents = listOf(
@@ -1848,7 +1843,7 @@ private fun CollectionDiagnosticsGroup(
                             context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                         }.isSuccess
                     }
-                    if (!launched) onNotice("没有找到系统授权页，请手动到系统设置里开启")
+                    if (!launched) onNotice(context.getString(com.screentrace.app.R.string.settings_usage_page_missing))
                 }
             }
         )
@@ -1861,13 +1856,17 @@ private fun CollectionDiagnosticsGroup(
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             DiagnosticMetricTile(
-                label = "最近拉取",
-                value = pullTimeText(effectiveLastOk),
+                label = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.diag_last_pull),
+                value = localizedPullTimeText(effectiveLastOk),
                 modifier = Modifier.weight(1f)
             )
             DiagnosticMetricTile(
-                label = "近 7 天缺口",
-                value = if (gapDates.isEmpty()) "无缺口" else "${gapDates.size} 天",
+                label = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.diag_gaps_7d),
+                value = if (gapDates.isEmpty()) {
+                    androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.diag_no_gaps)
+                } else {
+                    androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.diag_gaps_days_fmt, gapDates.size)
+                },
                 accent = gapDates.isNotEmpty(),
                 modifier = Modifier.weight(1f)
             )
@@ -1882,7 +1881,10 @@ private fun CollectionDiagnosticsGroup(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                text = "已入库覆盖 · ${coverageText(activeCoverage)}",
+                text = androidx.compose.ui.res.stringResource(
+                    com.screentrace.app.R.string.diag_coverage_prefix_fmt,
+                    localizedCoverageText(activeCoverage)
+                ),
                 style = FreshType.label,
                 color = palette.onSurfaceVariant,
                 maxLines = 1,
@@ -1891,7 +1893,10 @@ private fun CollectionDiagnosticsGroup(
             )
             Icon(
                 imageVector = if (showTechDetails) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                contentDescription = if (showTechDetails) "收起技术明细" else "展开技术明细",
+                contentDescription = androidx.compose.ui.res.stringResource(
+                    if (showTechDetails) com.screentrace.app.R.string.diag_collapse_details
+                    else com.screentrace.app.R.string.diag_expand_details
+                ),
                 tint = palette.onSurfaceVariant,
                 modifier = Modifier.size(18.dp)
             )
@@ -1913,16 +1918,27 @@ private fun CollectionDiagnosticsGroup(
                     val statusTag = latestLog.collectionStatus ?: if (latestLog.ok) "OK" else "FAILED"
                     val noteSuffix = latestLog.note?.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
                     Text(
-                        text = "最近日志：${latestLog.source} · $statusTag$noteSuffix",
+                        text = androidx.compose.ui.res.stringResource(
+                            com.screentrace.app.R.string.diag_latest_log_fmt,
+                            "${latestLog.source} · $statusTag$noteSuffix"
+                        ),
                         style = FreshType.label,
                         color = palette.onSurfaceVariant
                     )
                 }
                 val gapText = if (gapDates.isEmpty()) {
-                    "近 7 天失败记录：${snapshot?.recentFailedCount7d ?: 0} 次"
+                    androidx.compose.ui.res.stringResource(
+                        com.screentrace.app.R.string.diag_recent_fails_7d_fmt,
+                        snapshot?.recentFailedCount7d ?: 0
+                    )
                 } else {
-                    val formatted = gapDates.joinToString("、") { "${it.monthValue}/${it.dayOfMonth}" }
-                    "缺口日期：$formatted（失败 ${snapshot?.recentFailedCount7d ?: 0} 次）"
+                    val sep = if (isEnglish) ", " else "、"
+                    val formatted = gapDates.joinToString(sep) { "${it.monthValue}/${it.dayOfMonth}" }
+                    androidx.compose.ui.res.stringResource(
+                        com.screentrace.app.R.string.diag_gap_dates_fmt,
+                        formatted,
+                        snapshot?.recentFailedCount7d ?: 0
+                    )
                 }
                 Text(
                     text = gapText,
@@ -2094,31 +2110,12 @@ private fun AboutGroup(
             onClick = { if (updateStatus != AppViewModel.UpdateUiStatus.CHECKING) onCheckForUpdates() }
         )
         FreshDivider()
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Text(
-                    text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.update_auto_check_title),
-                    style = FreshType.body,
-                    color = palette.onSurface
-                )
-                Text(
-                    text = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.update_auto_check_desc),
-                    style = FreshType.label,
-                    color = palette.onSurfaceVariant
-                )
-            }
-            FreshSwitch(
-                checked = autoCheckUpdate,
-                onCheckedChange = onAutoCheckUpdateChange
-            )
-        }
+        SettingSwitchRow(
+            label = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.update_auto_check_title),
+            subtitle = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.update_auto_check_desc),
+            checked = autoCheckUpdate,
+            onCheckedChange = onAutoCheckUpdateChange
+        )
         FreshDivider()
         ActionRow(
             label = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.about_privacy_row_title),
@@ -2174,7 +2171,10 @@ private fun ExpandableFaqRow(title: String, body: String) {
             )
             Icon(
                 imageVector = if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                contentDescription = if (expanded) "收起" else "展开",
+                contentDescription = androidx.compose.ui.res.stringResource(
+                    if (expanded) com.screentrace.app.R.string.diag_collapse
+                    else com.screentrace.app.R.string.diag_expand
+                ),
                 tint = palette.onSurfaceVariant,
                 modifier = Modifier.size(18.dp)
             )

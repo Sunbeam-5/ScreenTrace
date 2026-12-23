@@ -337,3 +337,46 @@ fun localizedVerdictActionLabel(
         com.screentrace.app.data.pull.CollectionQuickAction.NONE -> raw
     }
 }
+
+@Composable
+fun localizedVerdictDetailReason(
+    verdict: com.screentrace.app.data.pull.DataCollectionVerdict
+): String {
+    if (!LocalAppLanguage.current.isEnglish()) return verdict.detailReason
+    val rawBanner = verdict.bannerText
+    val rawReason = verdict.detailReason
+    return when (verdict.state) {
+        com.screentrace.app.data.pull.DataCollectionState.PULLING ->
+            stringResource(R.string.collect_reason_pulling)
+        com.screentrace.app.data.pull.DataCollectionState.UNAUTHORIZED ->
+            stringResource(R.string.collect_reason_unauthorized)
+        com.screentrace.app.data.pull.DataCollectionState.SERVICE_UNAVAILABLE ->
+            stringResource(R.string.collect_reason_unavailable)
+        com.screentrace.app.data.pull.DataCollectionState.FAILED ->
+            if (rawBanner.contains("已保留历史数据") || rawReason.contains("历史数据未受影响")) {
+                stringResource(R.string.collect_reason_failed_kept)
+            } else {
+                stringResource(R.string.collect_reason_failed)
+            }
+        com.screentrace.app.data.pull.DataCollectionState.NO_RECORD ->
+            stringResource(R.string.collect_reason_no_record)
+        com.screentrace.app.data.pull.DataCollectionState.STALE -> {
+            val hours = Regex("\\d+").find(rawReason)?.value?.toIntOrNull()
+                ?: Regex("\\d+").find(rawBanner)?.value?.toIntOrNull()
+                ?: 1
+            stringResource(R.string.collect_reason_stale_fmt, hours)
+        }
+        com.screentrace.app.data.pull.DataCollectionState.PARTIAL -> when {
+            rawBanner.contains("降级") || rawReason.contains("降级") ->
+                stringResource(R.string.collect_reason_partial_degraded)
+            rawBanner.contains("缺口") || rawReason.contains("缺口") ->
+                stringResource(R.string.collect_reason_partial_gaps)
+            rawBanner.contains("不完整") || rawReason.contains("不完整") ->
+                stringResource(R.string.collect_reason_partial_incomplete)
+            else ->
+                stringResource(R.string.collect_reason_partial_building)
+        }
+        com.screentrace.app.data.pull.DataCollectionState.NORMAL ->
+            stringResource(R.string.collect_reason_normal)
+    }
+}

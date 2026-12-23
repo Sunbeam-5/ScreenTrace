@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
@@ -1765,6 +1766,7 @@ fun AppNav(
         availableUpdate?.let { release ->
             androidx.compose.material3.AlertDialog(
                 onDismissRequest = viewModel::dismissAvailableUpdate,
+                containerColor = palette.panelSurface,
                 title = {
                     Text(
                         text = androidx.compose.ui.res.stringResource(
@@ -1779,6 +1781,7 @@ fun AppNav(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .heightIn(max = 320.dp)
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {

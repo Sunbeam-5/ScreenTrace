@@ -80,4 +80,41 @@ class UpdateCheckerTest {
         assertEquals(parsedFallback!!.htmlUrl, parsedFallback.downloadUrl)
         assertNull(UpdateChecker.parseLatestReleaseJson("{}"))
     }
+
+    @Test
+    fun `parseLatestReleaseJson rejects non-https html_url and ignores non-https apk asset`() {
+        val httpHtml = """
+            {
+              "tag_name": "v1.2.1",
+              "html_url": "http://example.com/release",
+              "assets": []
+            }
+        """.trimIndent()
+        assertNull(UpdateChecker.parseLatestReleaseJson(httpHtml))
+
+        val jsHtml = """
+            {
+              "tag_name": "v1.2.1",
+              "html_url": "javascript:alert(1)",
+              "assets": []
+            }
+        """.trimIndent()
+        assertNull(UpdateChecker.parseLatestReleaseJson(jsHtml))
+
+        val httpApk = """
+            {
+              "tag_name": "v1.2.2",
+              "html_url": "https://github.com/Sunbeam-5/ScreenTrace/releases/tag/v1.2.2",
+              "assets": [
+                {
+                  "name": "ScreenTrace-v1.2.2.apk",
+                  "browser_download_url": "http://example.com/ScreenTrace-v1.2.2.apk"
+                }
+              ]
+            }
+        """.trimIndent()
+        val parsed = UpdateChecker.parseLatestReleaseJson(httpApk)
+        assertNotNull(parsed)
+        assertEquals(parsed!!.htmlUrl, parsed.downloadUrl)
+    }
 }

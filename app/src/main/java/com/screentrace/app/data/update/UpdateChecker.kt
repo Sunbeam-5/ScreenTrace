@@ -2,6 +2,7 @@ package com.screentrace.app.data.update
 
 import java.net.HttpURLConnection
 import java.net.URL
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -71,7 +72,7 @@ object UpdateChecker {
         val obj = JSONObject(json)
         val tagName = obj.optString("tag_name").trim()
         val htmlUrl = obj.optString("html_url").trim()
-        if (tagName.isEmpty() || htmlUrl.isEmpty()) return@runCatching null
+        if (tagName.isEmpty() || !htmlUrl.startsWith("https://")) return@runCatching null
         val versionName = normalizeVersion(tagName)
         val title = obj.optString("name").trim().ifEmpty { tagName }
         val releaseNotes = obj.optString("body").trim()
@@ -131,8 +132,10 @@ object UpdateChecker {
                 return@withContext UpdateCheckResult.UpToDate(currentVersion)
             }
             UpdateCheckResult.Available(release)
-        } catch (t: Throwable) {
-            UpdateCheckResult.Error(t.message ?: "network")
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            UpdateCheckResult.Error(e.message ?: "network")
         } finally {
             conn.disconnect()
         }
