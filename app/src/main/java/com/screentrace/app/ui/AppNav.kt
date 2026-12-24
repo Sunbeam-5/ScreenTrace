@@ -442,6 +442,8 @@ fun AppNav(
     var showSharePoster by rememberSaveable { mutableStateOf(false) }
     // 仅 Debug：通过 debug_route=onboarding 预览首启五步向导而不清空 DataStore
     var debugForceOnboarding by rememberSaveable { mutableStateOf(false) }
+    // 仅 Debug：灌入演示 mock 数据时隐藏无权限条/拉取错误浮条，确保展示截图干净
+    var debugHideBannerForMock by rememberSaveable { mutableStateOf(false) }
 
     // 仅 Debug：冷启动/热启动灌入演示假数据（独立 key，避免 onboardingDone 切换取消事务）
     LaunchedEffect(launchDebugSeedMock) {
@@ -451,6 +453,7 @@ fun AppNav(
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             DebugMockSeeder.seed(container)
         }
+        debugHideBannerForMock = true
         viewModel.completeOnboarding()
         viewModel.reload()
         onConsumeLaunchDebugSeedMock()
@@ -917,8 +920,9 @@ fun AppNav(
                     // 三页各放一份既重复又会各自播一遍展开动画）。
                     // 底部固定留 12dp：没有提示条时就是标题与首卡之间的呼吸位，
                     // 有提示条时它随展开动画把内容整体下推，不会出现「啪地跳一格」。
-                    val stripVerdict = collectionVerdict
-                    val showStrip = stripVerdict?.showOnMainScreen == true || (stripVerdict == null && pulling)
+                    val stripVerdict = if (com.screentrace.app.BuildConfig.DEBUG && debugHideBannerForMock) null else collectionVerdict
+                    val showStrip = stripVerdict?.showOnMainScreen == true ||
+                        (stripVerdict == null && pulling && !(com.screentrace.app.BuildConfig.DEBUG && debugHideBannerForMock))
                     Box(
                         modifier = Modifier.fillMaxWidth(),
                         contentAlignment = Alignment.Center
@@ -1553,9 +1557,10 @@ fun AppNav(
             }
 
             // ---- 全局提示条：CR-30 阶段 D 单槽优先级替换（ERROR > INFO > SUCCESS），绝不叠放 ----
-            val suppressPullErrorBanner = isRootPage(page) &&
-                collectionVerdict?.showOnMainScreen == true &&
-                collectionVerdict?.state == com.screentrace.app.data.pull.DataCollectionState.FAILED
+            val suppressPullErrorBanner = (com.screentrace.app.BuildConfig.DEBUG && debugHideBannerForMock) ||
+                (isRootPage(page) &&
+                    collectionVerdict?.showOnMainScreen == true &&
+                    collectionVerdict?.state == com.screentrace.app.data.pull.DataCollectionState.FAILED)
             val retryLabel = androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.action_retry)
             val localizedPullErr = pullError?.let { localizedPullError(it) }
             val localizedNotice = notice?.let { localizedNoticeText(it) }

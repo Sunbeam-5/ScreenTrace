@@ -673,7 +673,7 @@
     <string name="settings_badge_off">未开启</string>
     <string name="settings_go_enable">去开启</string>
     <string name="settings_usage_page_missing">没有找到系统授权页，请手动到系统设置里开启</string>
-    <string name="settings_recheck_channels">重新检测通道</string>
+    <string name="settings_recheck_channels">重新检测</string>
     <string name="settings_app_categories">应用分类</string>
     <string name="settings_app_categories_val">按包名查看与修改</string>
     <string name="settings_excluded_apps">统计排除列表</string>
@@ -951,7 +951,7 @@
     <string name="diag_gaps_7d">近 7 天缺口</string>
     <string name="diag_no_gaps">无缺口</string>
     <string name="diag_gaps_days_fmt">%1$d 天</string>
-    <string name="diag_coverage_prefix_fmt">已入库覆盖 · %1$s</string>
+    <string name="diag_coverage_summary_fmt">已入库覆盖：%1$s – %2$s（共 %3$d 天）</string>
     <string name="diag_expand_details">展开技术明细</string>
     <string name="diag_collapse_details">收起技术明细</string>
     <string name="diag_latest_log_fmt">最近日志：%1$s</string>

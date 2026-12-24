@@ -1088,6 +1088,21 @@ private fun localizedCoverageText(coverage: HistoryCoverage?): String {
     )
 }
 
+@Composable
+private fun localizedCoverageSummary(coverage: HistoryCoverage?): String {
+    val first = coverage?.firstDate
+    val last = coverage?.lastDate
+    if (coverage == null || !coverage.hasAny || first == null || last == null) {
+        return androidx.compose.ui.res.stringResource(com.screentrace.app.R.string.settings_coverage_empty)
+    }
+    return androidx.compose.ui.res.stringResource(
+        com.screentrace.app.R.string.diag_coverage_summary_fmt,
+        localizedMonthDay(first),
+        localizedMonthDay(last),
+        coverage.dayCount
+    )
+}
+
 // ---------------------------------------------------------------- 统计口径
 
 @Composable
@@ -1884,10 +1899,7 @@ private fun CollectionDiagnosticsGroup(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                text = androidx.compose.ui.res.stringResource(
-                    com.screentrace.app.R.string.diag_coverage_prefix_fmt,
-                    localizedCoverageText(activeCoverage)
-                ),
+                text = localizedCoverageSummary(activeCoverage),
                 style = FreshType.label,
                 color = palette.onSurfaceVariant,
                 maxLines = 1,

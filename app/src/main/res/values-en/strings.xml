@@ -673,7 +673,7 @@
     <string name="settings_badge_off">Off</string>
     <string name="settings_go_enable">Enable</string>
     <string name="settings_usage_page_missing">Could not open system Usage Access page; enable it manually in System Settings</string>
-    <string name="settings_recheck_channels">Recheck Channels</string>
+    <string name="settings_recheck_channels">Recheck</string>
     <string name="settings_app_categories">App Categories</string>
     <string name="settings_app_categories_val">View &amp; edit by package</string>
     <string name="settings_excluded_apps">Excluded Apps</string>
@@ -951,7 +951,7 @@
     <string name="diag_gaps_7d">7-day gaps</string>
     <string name="diag_no_gaps">None</string>
     <string name="diag_gaps_days_fmt">%1$d d</string>
-    <string name="diag_coverage_prefix_fmt">Stored coverage · %1$s</string>
+    <string name="diag_coverage_summary_fmt">Stored: %1$s – %2$s (%3$d days)</string>
     <string name="diag_expand_details">Expand technical details</string>
     <string name="diag_collapse_details">Collapse technical details</string>
     <string name="diag_latest_log_fmt">Latest log: %1$s</string>
